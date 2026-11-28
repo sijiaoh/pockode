@@ -147,12 +147,8 @@ function BranchBar({ branchFailureSurface, mergeHandoff }: Props) {
 	);
 }
 
-/**
- * The branch icon and HEAD's name, as plain text: the top bar and the
- * sidebar's overview name the branch the same way. Each caller keeps its own
- * row around it.
- */
-export function CurrentBranch({
+/** The branch icon and HEAD's name, as plain text. */
+function CurrentBranch({
 	head,
 	rebasing,
 }: {

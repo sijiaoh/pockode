@@ -1,41 +1,10 @@
+import { useIsExpanded } from "@pockode/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-	ChevronRight,
-	FileDiff,
-	GitBranch,
-	History,
-	type LucideIcon,
-	TriangleAlert,
-} from "lucide-react";
-import {
-	type ReactNode,
-	type RefObject,
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invalidateGitQueries } from "../../hooks/gitQueries";
 import { useSharedMergeHandoff } from "../../hooks/useBranchMergeHandoff";
-import { useGitBranches } from "../../hooks/useGitBranches";
-import {
-	describeChangeCount,
-	describeChangeLines,
-	useGitChangeCount,
-	useGitChangeLines,
-} from "../../hooks/useGitChangeCount";
-import { useGitStatus } from "../../hooks/useGitStatus";
 import { useAutoFetch } from "../../hooks/useGitSync";
-import { useOrderedChanges } from "../../hooks/useOrderedChanges";
 import type { BranchRow } from "../../lib/gitBranches";
-import { type ChangedFile, reviewSideOf } from "../../lib/gitChanges";
-import {
-	describeOperation,
-	headBranchOf,
-	rebasingBranch,
-} from "../../lib/gitOperation";
-import { useSyncRun } from "../../lib/gitSyncStore";
 import { useWorktreeStore } from "../../lib/worktreeStore";
 import {
 	type BranchRef,
@@ -49,21 +18,10 @@ import {
 	type HistoryQuery,
 	historyQueryOf,
 } from "../../types/overlay";
-import {
-	describeSyncStatus,
-	describeSyncStep,
-	hasSyncStatus,
-	RUNNING_DESCRIPTION,
-} from "../../utils/gitSyncStatus";
 import { useSidebarRefresh } from "../Layout";
-import { formatBadgeCount, Spinner } from "../ui";
-import BranchBar, { CurrentBranch } from "./BranchBar";
-import ChangedFileRow from "./ChangedFileRow";
+import BranchBar from "./BranchBar";
 import GitSegmentList, { activeRowsOf } from "./GitSegmentList";
-import HeadPlaceholder from "./HeadPlaceholder";
-import LineCounts, { formatLineCounts } from "./LineCounts";
 import OperationBanner from "./OperationBanner";
-import { useRevealLitRow } from "./revealRow";
 
 /** The Git routes' navigations, as the app shell makes them. */
 export interface GitNavigation {
@@ -94,37 +52,37 @@ export interface GitNavigation {
 }
 
 interface Props {
-	isExpanded: boolean;
 	/** The sidebar is on screen: the drawer open, or the column not collapsed. */
 	isOpen: boolean;
 	/** The Git layer the route names, and null when it names none. */
 	layer: GitLayer | null;
 	navigation: GitNavigation;
 	/**
-	 * Told whether the list is on screen — `expanded`, this tab selected, the
-	 * column not collapsed — for the detail beside it, which shows its own
-	 * failures while it is not. Must be stable.
+	 * Called once a press here has put something new in the main area — a
+	 * row's detail, a conflicted file, `Open file` — so the drawer can come down
+	 * behind it. Left out where the list stays beside what it opens (the column
+	 * at `expanded`).
+	 */
+	onOpenInMainArea?: () => void;
+	/**
+	 * Told whether the list is on screen — this tab selected, the sidebar
+	 * open — for the detail beside it, which shows its own failures while it
+	 * is not. Must be stable.
 	 */
 	onListShownChange?: (shown: boolean) => void;
 }
 
 /**
- * The sidebar's Git tab, in one of two shapes (docs/sidebar-ui.md).
- *
- * At `expanded` it is the Git workspace's list — the branch bar, the segments
- * and the list under them — and the main area beside it shows what a row
- * opens, or the chat. Below `expanded` the drawer is too short for a list
- * that writes — its groups, stage buttons and pinned commit bar — and the
- * workspace is a page of its own, so the tab is where the worktree stands,
- * the changed files to read, and the doors into that page — the shape of the
- * Project tab. Either way each write is in one place: the sidebar's at
- * `expanded`, the page's below it.
+ * The sidebar's Git tab: the Git workspace's list — the branch bar, the
+ * operation banner, the segments and the list under them — at every width
+ * (docs/sidebar-ui.md). The main area shows what a row opens, or the chat:
+ * beside the column at `expanded`, under the drawer below it.
  */
 function GitTab({
-	isExpanded,
 	isOpen,
 	layer,
 	navigation,
+	onOpenInMainArea,
 	onListShownChange,
 }: Props) {
 	const queryClient = useQueryClient();
@@ -133,38 +91,29 @@ function GitTab({
 		[queryClient],
 	);
 	const { isActive } = useSidebarRefresh("git", refreshAll);
-	const listShown = isExpanded && isActive && isOpen;
+	const listShown = isActive && isOpen;
 	useEffect(() => {
 		onListShownChange?.(listShown);
 		return () => onListShownChange?.(false);
 	}, [listShown, onListShownChange]);
 
-	if (isExpanded) {
-		return (
-			<div className={isActive ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-				{listShown && <AutoFetch />}
-				<GitTabLists
-					layer={layer}
-					navigation={navigation}
-					listShown={listShown}
-				/>
-			</div>
-		);
-	}
 	return (
-		<Doorplate
-			isActive={isActive}
-			isOpen={isOpen}
-			layer={layer}
-			navigation={navigation}
-		/>
+		<div className={isActive ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+			{listShown && <AutoFetch />}
+			<GitTabLists
+				layer={layer}
+				navigation={navigation}
+				listShown={listShown}
+				onOpenInMainArea={onOpenInMainArea}
+			/>
+		</div>
 	);
 }
 
 /**
- * Arriving at the list is arriving in the workspace, as the page below
- * `expanded` is (`GitWorkspace`): the tab coming on screen decides once
- * whether to fetch.
+ * Arriving at the list is arriving in the workspace, as the `/git` page is
+ * (`GitWorkspace`): the tab coming on screen — the drawer opening on it, or
+ * the tab turned to while the sidebar is up — decides once whether to fetch.
  */
 function AutoFetch() {
 	useAutoFetch();
@@ -182,13 +131,16 @@ function GitTabLists({
 	layer,
 	navigation,
 	listShown,
+	onOpenInMainArea,
 }: {
 	layer: GitLayer | null;
 	navigation: GitNavigation;
 	listShown: boolean;
+	onOpenInMainArea?: () => void;
 }) {
 	const worktree = useWorktreeStore((s) => s.current);
 	const mergeHandoff = useSharedMergeHandoff();
+	const isExpanded = useIsExpanded();
 
 	// The route says which list when it arrives somewhere — another list or
 	// query, or a detail opened from outside one — and the tab stands there;
@@ -231,9 +183,14 @@ function GitTabLists({
 					segment: shown.segment,
 					history: { scope: shown.history.scope },
 				};
-	// While the route is the bare list the URL follows the segment, so Back
-	// walks the segments; beside anything else the tab turns on its own.
-	const routeIsList = layer?.type === "git";
+	// While the route is the bare list beside the column — the chat — the URL
+	// follows the segment, so Back walks the segments; beside anything else
+	// the tab turns on its own. Below `expanded` a bare list route is the
+	// `/git` page under the drawer, and a push from the drawer would take the
+	// drawer down with it (a navigation unwinds every layer), so the drawer's
+	// list turns on its own there too.
+	// TODO: Drop the width test once the `/git` list page is retired.
+	const routeIsList = layer?.type === "git" && isExpanded;
 	// The route carries exactly the list on screen, query and all.
 	const routeNamesPlace = routed !== null && samePlaceOrNone(routed, place);
 	const onSelectSegment = (segment: GitSegment) => {
@@ -262,17 +219,22 @@ function GitTabLists({
 		layer && routeNamesPlace
 			? layer
 			: { type: "git", segment: place.segment, history: place.history };
+	// The row of the file already under review opens nothing new, and still
+	// takes the drawer down: it is how the reader gets back to that file.
 	const onSelectFile = (path: string, staged: boolean) => {
 		onPress(litRowKey("changes", path));
 		navigation.onSelectFile(path, staged);
+		onOpenInMainArea?.();
 	};
 	const onSelectCommit = (hash: string) => {
 		onPress(litRowKey("history", hash));
 		navigation.onSelectCommit(hash, commitOriginOf(listLayer));
+		onOpenInMainArea?.();
 	};
 	const onSelectBranch = (branch: BranchRef) => {
 		onPress(litRowKey("branches", branchRowKey(branch)));
 		navigation.onSelectBranch(branch);
+		onOpenInMainArea?.();
 	};
 	// Where the route is the bare list, or the History layer whose query is
 	// on screen, the lists write the URL as the page's do; beside anything
@@ -293,14 +255,20 @@ function GitTabLists({
 		);
 
 	return (
-		<div ref={listRef} className="flex min-h-0 flex-1 flex-col">
+		// Scrolls only where even the banner's header and actions and the list's
+		// floor (`SEGMENT_LIST_SCROLLER`) do not fit — a landscape phone, the
+		// soft keyboard up — so that none of them is clipped.
+		<div ref={listRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
 			<BranchBar
 				branchFailureSurface={place.segment === "branches"}
 				mergeHandoff={mergeHandoff}
 			/>
 			<OperationBanner
 				compact={false}
-				onSelectFile={(path) => navigation.onSelectFile(path, false)}
+				onSelectFile={(path) => {
+					navigation.onSelectFile(path, false);
+					onOpenInMainArea?.();
+				}}
 			/>
 			<GitSegmentList
 				segment={place.segment}
@@ -315,6 +283,7 @@ function GitTabLists({
 				onCloseFile={navigation.onCloseFile}
 				onSelectCommit={onSelectCommit}
 				onShowFileHistory={onShowFileHistory}
+				onOpenedFile={onOpenInMainArea}
 				onShowHistory={onShowHistory}
 				onSelectBranch={onSelectBranch}
 				onBranchDeleted={onBranchDeleted}
@@ -388,361 +357,6 @@ function samePlaceOrNone(a: ListPlace | null, b: ListPlace | null): boolean {
 		a.history.scope === b.history.scope &&
 		a.history.q === b.history.q &&
 		a.history.file === b.history.file
-	);
-}
-
-/**
- * The tab below `expanded`: where the worktree stands, the changed files, and
- * the doors into the workspace's segments. Nothing here writes: below
- * `expanded` every write lives once, in the workspace. Nothing is pinned
- * either — the tab scrolls as one, since pinned rows around a list are what
- * left the drawer no room for it (docs/sidebar-ui.md).
- */
-function Doorplate({
-	isActive,
-	isOpen,
-	layer,
-	navigation,
-}: {
-	isActive: boolean;
-	isOpen: boolean;
-	layer: GitLayer | null;
-	navigation: GitNavigation;
-}) {
-	const worktree = useWorktreeStore((s) => s.current);
-	const scrollerRef = useRef<HTMLDivElement>(null);
-	// One thing lit in the tab: with a review open it is the file's row, and
-	// the Changes door only while the route is the list itself.
-	const activeSegment =
-		layer && layer.type !== "diff" ? gitSegmentOf(layer) : null;
-	const { activeFile } = activeRowsOf(layer);
-
-	return (
-		<div
-			ref={scrollerRef}
-			className={isActive ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}
-		>
-			<Overview />
-			<div className="space-y-1 p-2">
-				<ChangesDoor
-					isActive={activeSegment === "changes"}
-					onOpen={() => navigation.onSelectSegment("changes")}
-				/>
-				<DrawerChanges
-					key={worktree}
-					activeFile={activeFile}
-					isOpen={isOpen}
-					shown={isOpen && isActive}
-					scrollerRef={scrollerRef}
-					onSelectFile={navigation.onSelectFile}
-				/>
-				<Entry
-					icon={History}
-					label="History"
-					isActive={activeSegment === "history"}
-					onClick={() => navigation.onSelectSegment("history")}
-				/>
-				<Entry
-					icon={GitBranch}
-					label="Branches"
-					isActive={activeSegment === "branches"}
-					onClick={() => navigation.onSelectSegment("branches")}
-				/>
-			</div>
-		</div>
-	);
-}
-
-function ChangesDoor({
-	isActive,
-	onOpen,
-}: {
-	isActive: boolean;
-	onOpen: () => void;
-}) {
-	const changeCount = useGitChangeCount();
-	const changeLines = useGitChangeLines();
-	const hasLines = changeLines !== null && formatLineCounts(changeLines) !== "";
-
-	return (
-		<Entry
-			icon={FileDiff}
-			label="Changes"
-			isActive={isActive}
-			onClick={onOpen}
-			ariaLabel={
-				changeCount
-					? [
-							"Changes",
-							describeChangeCount(changeCount),
-							hasLines && describeChangeLines(changeLines),
-						]
-							.filter(Boolean)
-							.join(", ")
-					: undefined
-			}
-		>
-			{/* Nothing while the status has no answer: like the tab's badge,
-			    this is not where a failed read is reported — the workspace
-			    says it. */}
-			{changeCount === 0 ? (
-				<span className="ml-auto text-xs text-th-text-muted">No changes</span>
-			) : changeCount !== undefined ? (
-				<span className="ml-auto flex min-w-0 items-baseline gap-2">
-					<span className="text-xs tabular-nums text-th-text-secondary">
-						{formatBadgeCount(changeCount)}
-					</span>
-					{hasLines && <LineCounts lines={changeLines} />}
-				</span>
-			) : null}
-		</Entry>
-	);
-}
-
-/**
- * Rows shown before `Show all`, so History and Branches stay near the first
- * screen on a phone. One more file than this is drawn rather than a button
- * standing in for a single row.
- */
-const DRAWER_FILE_ROWS = 5;
-
-/**
- * The changed files under the Changes door, read-only, in the review's order:
- * row k is the review's `k / n`. Always flat — a folder row would be a second
- * thing to press that opens nothing.
- */
-function DrawerChanges({
-	activeFile,
-	isOpen,
-	shown,
-	scrollerRef,
-	onSelectFile,
-}: {
-	activeFile: { path: string; staged: boolean } | null;
-	isOpen: boolean;
-	/** The drawer open with this tab selected. */
-	shown: boolean;
-	scrollerRef: RefObject<HTMLDivElement | null>;
-	onSelectFile: (path: string, staged: boolean) => void;
-}) {
-	const { data: status, error } = useGitStatus();
-	const { files } = useOrderedChanges(status);
-	// By value: `activeFile` is a new object each render, and the rows are
-	// memoized on the press handler built from it.
-	const activePath = activeFile?.path;
-	const activeStaged = activeFile?.staged ?? false;
-
-	// Each opening starts collapsed: the tab stays mounted, and once opened
-	// for good the list would push History and Branches away for the rest of
-	// the visit.
-	const [expanded, setExpanded] = useState(false);
-	if (!isOpen && expanded) setExpanded(false);
-
-	// The drawer is opened from where the reader is, so it shows the file
-	// under review — past the cap too.
-	const litIndex = activePath
-		? files.findIndex((f) => f.path === activePath)
-		: -1;
-	const capped =
-		!expanded &&
-		files.length > DRAWER_FILE_ROWS + 1 &&
-		litIndex < DRAWER_FILE_ROWS;
-	const visible = capped ? files.slice(0, DRAWER_FILE_ROWS) : files;
-
-	const [revealPending, setRevealPending] = useState(false);
-	const [wasShown, setWasShown] = useState(false);
-	// Waits for the row while the status is still on its way.
-	if (shown !== wasShown) {
-		setWasShown(shown);
-		setRevealPending(shown && activePath !== undefined);
-	}
-	const revealed = useCallback(() => setRevealPending(false), []);
-	useRevealLitRow(scrollerRef, revealPending && shown ? revealed : undefined);
-
-	// `Show all` goes once pressed; the focus moves to the first row it
-	// brought rather than falling back to the body.
-	const listRef = useRef<HTMLUListElement>(null);
-	const focusFirstShown = useRef(false);
-	useLayoutEffect(() => {
-		if (!focusFirstShown.current || !expanded) return;
-		focusFirstShown.current = false;
-		listRef.current?.children[DRAWER_FILE_ROWS]
-			?.querySelector("button")
-			?.focus();
-	});
-
-	const selectFile = useCallback(
-		(file: ChangedFile) =>
-			onSelectFile(
-				file.path,
-				// The row of the file under review only closes the drawer: it
-				// stays on the side being read.
-				reviewSideOf(file, file.path === activePath && activeStaged),
-			),
-		[onSelectFile, activePath, activeStaged],
-	);
-
-	if (!status) {
-		// The reason and the retry are on the workspace's page; left blank,
-		// this would read as a clean tree that forgot to say so.
-		return error ? (
-			<p className="py-1 pr-3 pl-[38px] text-xs text-th-text-muted">
-				Changes unavailable
-			</p>
-		) : null;
-	}
-	if (files.length === 0) return null;
-
-	return (
-		<>
-			<ul ref={listRef} aria-label="Changed files" className="space-y-1">
-				{visible.map((file) => (
-					<li key={file.path}>
-						<ChangedFileRow
-							readOnly
-							file={file}
-							isActive={activePath === file.path}
-							onSelect={selectFile}
-						/>
-					</li>
-				))}
-			</ul>
-			{capped && (
-				<button
-					type="button"
-					onClick={() => {
-						focusFirstShown.current = true;
-						setExpanded(true);
-					}}
-					className="flex min-h-[44px] w-full items-center rounded-lg pr-3 pl-[38px] text-left text-sm text-th-text-muted transition-colors hover:bg-th-bg-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent"
-				>
-					Show all {files.length} files
-				</button>
-			)}
-		</>
-	);
-}
-
-/**
- * Read-only on purpose: something drawn like the chip that does nothing when
- * pressed is worse than no chip, and the entries below already go everywhere
- * it could.
- */
-function Overview() {
-	const { data: branches, isLoading, error } = useGitBranches();
-	const worktree = useWorktreeStore((s) => s.current);
-	const run = useSyncRun(worktree);
-	const { data: gitStatus } = useGitStatus();
-	const operation = gitStatus?.operation;
-
-	const head = branches?.head;
-	const sync = branches?.sync;
-
-	// Data first, as in the workspace's top bar: a failed refetch keeps the
-	// branch already known.
-	if (!head) {
-		return (
-			<div className="flex min-h-[44px] items-center border-b border-th-border px-2">
-				<HeadPlaceholder isLoading={isLoading} error={error} />
-			</div>
-		);
-	}
-
-	// The same description the workspace's sync chip is drawn from, so the two
-	// cannot disagree about what the branch needs.
-	const status = hasSyncStatus(head, sync)
-		? describeSyncStatus(sync, run)
-		: null;
-	// A repository stuck mid-operation is what the doorplate has to say, in
-	// place of the sync line (docs/git-conflict-ui.md).
-	const operationTitle = operation
-		? describeOperation(
-				operation,
-				gitStatus?.conflicted?.length ?? 0,
-				headBranchOf(head),
-			).title
-		: null;
-
-	return (
-		<div className="space-y-1 border-b border-th-border px-4 py-2.5">
-			<div className="flex min-w-0 items-center gap-2 text-th-text-primary">
-				<CurrentBranch head={head} rebasing={rebasingBranch(operation)} />
-			</div>
-			{operationTitle ? (
-				<div className="flex items-center gap-1.5 pl-6 text-xs text-th-text-secondary">
-					<TriangleAlert
-						className="h-3 w-3 shrink-0 text-th-warning"
-						aria-hidden="true"
-					/>
-					<span className="min-w-0 truncate">{operationTitle}</span>
-				</div>
-			) : (
-				status && (
-					<div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-6 text-xs text-th-text-secondary">
-						<span>{sentence(describeSyncStep(status.step))}</span>
-						{status.running && (
-							<span className="flex items-center gap-1">
-								<span aria-hidden="true">·</span>
-								<Spinner variant="current" size="h-3 w-3" srText={null} />
-								{sentence(RUNNING_DESCRIPTION[status.running])}
-							</span>
-						)}
-						{status.autoFetchFailed && (
-							<span className="flex items-center gap-1 text-th-warning">
-								<span aria-hidden="true">·</span>
-								<TriangleAlert className="h-3 w-3" aria-hidden="true" />
-								Automatic fetch failed
-							</span>
-						)}
-					</div>
-				)
-			)}
-		</div>
-	);
-}
-
-function sentence(text: string): string {
-	return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-interface EntryProps {
-	icon: LucideIcon;
-	label: string;
-	isActive: boolean;
-	onClick: () => void;
-	ariaLabel?: string;
-	children?: ReactNode;
-}
-
-function Entry({
-	icon: Icon,
-	label,
-	isActive,
-	onClick,
-	ariaLabel,
-	children,
-}: EntryProps) {
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			aria-label={ariaLabel}
-			// Still pressable while lit: it is the way back to that segment's list.
-			aria-current={isActive ? "page" : undefined}
-			className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm text-th-text-primary transition-colors hover:bg-th-bg-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent active:scale-[0.98] ${
-				isActive ? "bg-th-bg-tertiary" : ""
-			}`}
-		>
-			<Icon className="size-4 shrink-0 text-th-text-muted" aria-hidden="true" />
-			{label}
-			{children}
-			{/* A door goes to a page, where the file rows under Changes go to a
-			    file. */}
-			<ChevronRight
-				className={`size-4 shrink-0 text-th-text-muted ${children ? "" : "ml-auto"}`}
-				aria-hidden="true"
-			/>
-		</button>
 	);
 }
 

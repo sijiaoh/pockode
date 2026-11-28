@@ -140,7 +140,7 @@ it *off* screen (closes the drawer, or collapses the column). Anything that once
 read `isExpanded` as "the sidebar is visible" reads `isOpen` now — the
 [`git.changed` watch](git-ui.md#who-subscribes-to-gitchanged) is the case that
 had to change. The `if (!isExpanded) onClose()` after picking a session, a file
-or one of the Git tab's entries is the opposite case and stays: it means "close the drawer behind the
+or a Git tab row that opens a detail is the opposite case and stays: it means "close the drawer behind the
 pick", and without the guard every pick on a wide screen would collapse the
 column.
 
@@ -1081,6 +1081,13 @@ boundary, and copying it onto the next list would not hold one either.) So when
 a wheel moves something you did not expect: find the ancestor that is
 scrollable and should not be, rather than stopping the chain one level below
 it.
+
+One ancestor is scrollable on purpose: the Git list's column, in the sidebar's
+Git tab and on the `/git` page below its header. It scrolls only where even the
+operation banner's header and actions and the list's floor do not fit — a
+landscape phone, the soft keyboard up — so that none of them is clipped out of
+reach, and at ordinary heights it never moves
+([git-conflict-ui.md](git-conflict-ui.md#how-the-banner-gives-way)).
 
 The screens that **are** the page keep scrolling, on purpose. Loading, error and
 password each fill the window and own it; a server error of any length has to

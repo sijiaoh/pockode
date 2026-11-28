@@ -21,9 +21,7 @@ export type SyncStep =
 	| { kind: "synced" };
 
 /**
- * How this branch stands against its upstream, as every place that reports it
- * says it — the sync chip and the sidebar's Git overview. One description so
- * the two cannot disagree about what the branch needs.
+ * How this branch stands against its upstream, as the sync chip reports it.
  */
 export interface SyncStatus {
 	step: SyncStep;
@@ -71,17 +69,14 @@ function syncStep(sync: GitSync): SyncStep {
 	return sync.last_fetch === null ? { kind: "unfetched" } : { kind: "synced" };
 }
 
-export const RUNNING_DESCRIPTION: Record<SyncOperation, string> = {
+const RUNNING_DESCRIPTION: Record<SyncOperation, string> = {
 	fetch: "fetching…",
 	pull: "pulling…",
 	push: "pushing…",
 };
 
-/**
- * The step as words. The sidebar's overview shows it as its line of text, the
- * chip only speaks it: one sentence per state, wherever it is said.
- */
-export function describeSyncStep(step: SyncStep): string {
+/** The step as words, which the chip speaks. */
+function describeSyncStep(step: SyncStep): string {
 	switch (step.kind) {
 		case "publish":
 			return "branch not published";
@@ -109,9 +104,7 @@ export const AUTO_FETCH_AFTER_MS = 10 * 60 * 1000;
  * Whether entering the workspace should fetch by itself.
  *
  * Only where the chip is on screen: an automatic fetch reports its failure on
- * the chip — and in the sidebar's Git overview, which reads the same
- * `SyncStatus` and hides it in the same cases — so without one a failure would
- * go unseen.
+ * the chip, so without one a failure would go unseen.
  * `last_fetch` is the server's clock and `now` the browser's; a skew between
  * them moves the threshold by the same amount, which costs a fetch too many or
  * too few and nothing more.

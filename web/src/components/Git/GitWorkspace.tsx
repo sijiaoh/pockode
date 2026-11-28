@@ -88,7 +88,7 @@ function GitWorkspace({
 	const urlWorktree = useCurrentWorktree();
 	// Here rather than in BranchBar: it belongs to arriving in the workspace,
 	// which this component lives exactly as long as; the bar is only where its
-	// failure is shown. At `expanded` the Git tab arrives too, and the two
+	// failure is shown. The sidebar's Git tab arrives too, and the two
 	// cannot both start one: a fetch running is never started again.
 	useAutoFetch();
 	const mergeHandoff = useSharedMergeHandoff();
@@ -191,65 +191,76 @@ function GitWorkspace({
 				<PageHeader back={{ to: "chat", onClick: goUp }} title="Git" />
 			)}
 
-			{/* Only over a list: a layer is for reading, and a sync's progress
-			    and failure wait for the list, which is one Back away — the store
-			    keeps the outcome until it is shown. The Branches list pins the
-			    branch failures itself; any other list leaves them here. Wide,
-			    the bar is the Git tab's. */}
-			{listOnScreen && (
-				<BranchBar
-					branchFailureSurface={segment === "branches"}
-					mergeHandoff={mergeHandoff}
+			{/* Scrolls only where the banner's header and actions and the
+			    list's floor do not fit — a landscape phone, the soft keyboard
+			    up — so that none of them is clipped; the header with Back stays
+			    above it. Not a `PageBody`: there is no reading position here to
+			    keep, the list keeps its own. */}
+			<div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+				{/* Only over a list: a layer is for reading, and a sync's progress
+				    and failure wait for a list — the Git tab's, or this page's one
+				    Back away — the store keeps the outcome until it is shown. The
+				    Branches list pins the branch failures itself; any other list
+				    leaves them here. */}
+				{listOnScreen && (
+					<BranchBar
+						branchFailureSurface={segment === "branches"}
+						mergeHandoff={mergeHandoff}
+					/>
+				)}
+
+				{/* A layer has no room for the whole banner over its content; its
+				    actions are over the list — in the drawer, or beside it in the
+				    sidebar at `expanded` — so they are never a second form. */}
+				<OperationBanner
+					compact={!listOnScreen}
+					onSelectFile={(path) => onSelectFile(path, false)}
 				/>
-			)}
 
-			{/* A layer has no room for the whole banner over its content; its
-			    actions are over the list — one Back away, or beside it in the
-			    sidebar at `expanded`, so they are never a second form. */}
-			<OperationBanner
-				compact={!listOnScreen}
-				onSelectFile={(path) => onSelectFile(path, false)}
-			/>
-
-			<div className="relative flex min-h-0 flex-1">
-				{/* Covered rather than unmounted under a layer: the list's scroll
-				    position is what Back returns the reader to. And covered with
-				    `invisible`, not `hidden`: `display: none` destroys the scroll
-				    box it is kept for (docs/answering-ui.md, the transcript under
-				    an overlay). */}
-				{hasList && (
-					<div
-						inert={!listOnScreen}
-						className={
-							listOnScreen
-								? "flex min-w-0 flex-1 flex-col"
-								: "invisible absolute inset-0 flex flex-col"
-						}
-					>
-						<CoveredSurface covered={!listOnScreen}>
-							<GitSegmentList
-								segment={segment}
-								history={historyQueryOf(layer)}
-								activeFile={activeFile}
-								activeHash={activeHash}
-								// Never lit: a branch's detail covers the list here.
-								activeBranchKey={null}
-								mergeHandoff={mergeHandoff}
-								onSelectSegment={onSelectSegment}
-								onSelectFile={onSelectFile}
-								onCloseFile={onCloseFile}
-								onSelectCommit={onSelectCommit}
-								onSelectBranch={onSelectBranch}
-								onBranchDeleted={onBranchDeleted}
-							/>
-						</CoveredSurface>
-					</div>
-				)}
-				{detail && (
-					<div className="flex min-w-0 flex-1 flex-col">
-						{renderDetail(detail)}
-					</div>
-				)}
+				{/* Over the list, no `min-h-0`: the list's floor is this box's too,
+				    so the banner gives way before it (`SEGMENT_LIST_SCROLLER`). */}
+				<div
+					className={`relative flex flex-1 ${listOnScreen ? "" : "min-h-0"}`}
+				>
+					{/* Covered rather than unmounted under a layer: the list's scroll
+					    position is what Back returns the reader to. And covered with
+					    `invisible`, not `hidden`: `display: none` destroys the scroll
+					    box it is kept for (docs/answering-ui.md, the transcript under
+					    an overlay). */}
+					{hasList && (
+						<div
+							inert={!listOnScreen}
+							className={
+								listOnScreen
+									? "flex min-w-0 flex-1 flex-col"
+									: "invisible absolute inset-0 flex flex-col"
+							}
+						>
+							<CoveredSurface covered={!listOnScreen}>
+								<GitSegmentList
+									segment={segment}
+									history={historyQueryOf(layer)}
+									activeFile={activeFile}
+									activeHash={activeHash}
+									// Never lit: a branch's detail covers the list here.
+									activeBranchKey={null}
+									mergeHandoff={mergeHandoff}
+									onSelectSegment={onSelectSegment}
+									onSelectFile={onSelectFile}
+									onCloseFile={onCloseFile}
+									onSelectCommit={onSelectCommit}
+									onSelectBranch={onSelectBranch}
+									onBranchDeleted={onBranchDeleted}
+								/>
+							</CoveredSurface>
+						</div>
+					)}
+					{detail && (
+						<div className="flex min-w-0 flex-1 flex-col">
+							{renderDetail(detail)}
+						</div>
+					)}
+				</div>
 			</div>
 		</div>
 	);

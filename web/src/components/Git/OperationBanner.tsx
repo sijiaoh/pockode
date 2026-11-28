@@ -50,8 +50,8 @@ interface Props {
 	/**
 	 * Over a detail: one line, no actions — they are over the list, one Back
 	 * away or in the sidebar beside it, and the diff needs the room. The whole
-	 * banner is only ever over a list, and is laid out for the narrowest one:
-	 * the page below `expanded`, the sidebar at it.
+	 * banner is only ever over a list, and is laid out for the narrowest of
+	 * them: the sidebar, and the `/git` page.
 	 */
 	compact: boolean;
 	/** Opens a conflicted file's review layer. */
@@ -200,11 +200,14 @@ function FullBanner({
 
 	const actions = (
 		<div className="flex shrink-0 items-center gap-2">
+			{/* In a 264px drawer (a 320px phone) the label does not fit beside
+			    Abort: it wraps to two lines, which `py-1` keeps inside the 44px
+			    row, rather than truncating. */}
 			<button
 				type="button"
 				onClick={resolve}
 				disabled={handoff.isPending || isAborting || switching}
-				className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-th-accent px-4 py-2 text-sm font-medium text-th-accent-text transition-colors hover:bg-th-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+				className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-th-accent px-4 py-1 text-center text-sm leading-tight font-medium text-th-accent-text transition-colors hover:bg-th-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
 			>
 				{handoff.isPending ? (
 					<Spinner variant="current" size="h-4 w-4" srText={null} />
@@ -254,9 +257,15 @@ function FullBanner({
 	return (
 		<section
 			aria-labelledby={titleId}
-			className="shrink-0 border-b border-l-[3px] border-b-th-border border-l-th-warning bg-th-bg-secondary"
+			// With its details open, the banner is taller than a phone leaves the list, so its
+			// details give way first: they shrink and scroll between the header
+			// and the actions, down to the list's floor. Its minimum is what
+			// stays: the header's 44px, the actions row's 4 + 44 + 8 and the 1px
+			// border. Where even that does not fit, the tab or page around it
+			// scrolls; it scrolls itself only for a failure shown at that size.
+			className="flex min-h-[101px] flex-col overflow-y-auto border-b border-l-[3px] border-b-th-border border-l-th-warning bg-th-bg-secondary"
 		>
-			<div className="flex items-center gap-2 pr-1 pl-1">
+			<div className="flex shrink-0 items-center gap-2 pr-1 pl-1">
 				<button
 					type="button"
 					onClick={() =>
@@ -264,7 +273,8 @@ function FullBanner({
 					}
 					aria-expanded={!collapsed}
 					aria-label={collapsed ? "Show details" : "Hide details"}
-					className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded px-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent"
+					// Inset: the banner scrolls, and clips what is drawn outside it.
+					className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded px-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset"
 				>
 					<TriangleAlert
 						className="h-4 w-4 shrink-0 text-th-warning"
@@ -291,45 +301,49 @@ function FullBanner({
 			</div>
 
 			{!collapsed && (
-				<div className="space-y-2 px-3 pb-2 pl-9">
-					<ContextLines description={description} />
-					{files.length > 0 ? (
-						<div>
-							<ul
-								className={`rounded-lg border border-th-border ${
-									showAllFiles ? "max-h-[242px] overflow-y-auto" : ""
-								}`}
-							>
-								{visibleFiles.map((path) => (
-									<li key={path}>
-										<ConflictRow path={path} onSelect={onSelectFile} />
-									</li>
-								))}
-							</ul>
-							{hiddenFiles > 0 && !showAllFiles && (
-								<button
-									type="button"
-									onClick={() => setShowAllFiles(true)}
-									className="inline-flex min-h-[44px] items-center px-2 text-sm text-th-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent"
+				// No padding of its own, which would be a floor under it: it goes
+				// down to nothing before the header and the actions give way.
+				<div className="min-h-0 overflow-y-auto">
+					<div className="space-y-2 px-3 pb-2 pl-9">
+						<ContextLines description={description} />
+						{files.length > 0 ? (
+							<div>
+								<ul
+									className={`rounded-lg border border-th-border ${
+										showAllFiles ? "max-h-[242px] overflow-y-auto" : ""
+									}`}
 								>
-									Show all {files.length} files
-								</button>
-							)}
-						</div>
-					) : (
+									{visibleFiles.map((path) => (
+										<li key={path}>
+											<ConflictRow path={path} onSelect={onSelectFile} />
+										</li>
+									))}
+								</ul>
+								{hiddenFiles > 0 && !showAllFiles && (
+									<button
+										type="button"
+										onClick={() => setShowAllFiles(true)}
+										className="inline-flex min-h-[44px] items-center px-2 text-sm text-th-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent"
+									>
+										Show all {files.length} files
+									</button>
+								)}
+							</div>
+						) : (
+							<p className="text-xs text-th-text-muted">
+								{description.noConflictsLine}
+							</p>
+						)}
 						<p className="text-xs text-th-text-muted">
-							{description.noConflictsLine}
+							{description.pauseSentence}
 						</p>
-					)}
-					<p className="text-xs text-th-text-muted">
-						{description.pauseSentence}
-					</p>
+					</div>
 				</div>
 			)}
 
-			{failures}
+			<div className="shrink-0">{failures}</div>
 
-			<div className="px-3 pt-1 pb-2">{actions}</div>
+			<div className="shrink-0 px-3 pt-1 pb-2">{actions}</div>
 
 			{confirming && !switching && (
 				<ConfirmDialog

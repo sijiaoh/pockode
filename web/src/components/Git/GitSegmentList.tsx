@@ -50,8 +50,8 @@ interface Props {
 	activeBranchKey: string | null;
 	/**
 	 * Set while the lit row is wanted on screen; called once the list has
-	 * scrolled to it. Left out where the list keeps its own place (the page
-	 * below `expanded`).
+	 * scrolled to it. Left out where the list keeps its own place (the `/git`
+	 * page).
 	 */
 	reveal?: () => void;
 	mergeHandoff: BranchMergeHandoff;
@@ -69,14 +69,15 @@ interface Props {
 	 */
 	onShowFileHistory?: (path: string) => void;
 	onShowHistory?: (next: HistoryQuery) => void;
+	/** See `ChangesSection`'s. */
+	onOpenedFile?: () => void;
 	onSelectBranch: (branch: BranchRef) => void;
 	onBranchDeleted: (row: BranchRow) => void;
 }
 
 /**
- * The segment control and the list under it: the Git workspace's page below
- * `expanded`, and the sidebar's Git tab at `expanded` — one list, wherever the
- * width puts it, so each of its writes is on screen in one place.
+ * The segment control and the list under it: the sidebar's Git tab, and the
+ * `/git` page — one list wherever it is drawn, so the two cannot drift.
  */
 function GitSegmentList({
 	segment,
@@ -92,6 +93,7 @@ function GitSegmentList({
 	onSelectCommit,
 	onShowFileHistory,
 	onShowHistory,
+	onOpenedFile,
 	onSelectBranch,
 	onBranchDeleted,
 }: Props) {
@@ -103,7 +105,9 @@ function GitSegmentList({
 				selected={segment}
 				onSelect={onSelectSegment}
 			/>
-			<div className="flex min-h-0 flex-1 flex-col">
+			{/* No `min-h-0`: its automatic minimum, the bases of what is in it,
+			    is the list's floor (`SEGMENT_LIST_SCROLLER`). */}
+			<div className="flex flex-1 flex-col">
 				{segment === "changes" ? (
 					<ChangesSection
 						onSelectFile={onSelectFile}
@@ -111,6 +115,7 @@ function GitSegmentList({
 						activeFile={activeFile}
 						reveal={reveal}
 						onShowFileHistory={onShowFileHistory}
+						onOpenedFile={onOpenedFile}
 					/>
 				) : segment === "history" ? (
 					<HistorySection

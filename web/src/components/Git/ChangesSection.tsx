@@ -55,6 +55,7 @@ import ChangesHeader from "./ChangesHeader";
 import CommitBar from "./CommitBar";
 import ErrorBanner from "./ErrorBanner";
 import LineCounts from "./LineCounts";
+import { SEGMENT_LIST_SCROLLER, useListFloor } from "./listFloor";
 import { useRevealLitRow } from "./revealRow";
 import StageButton, { StageGutter } from "./StageButton";
 
@@ -78,9 +79,14 @@ interface Props {
 	/**
 	 * Takes `History of this file` in place of navigating to that list: set
 	 * where the route names a page the list must leave alone (the sidebar's
-	 * list at `expanded`, beside anything but the bare list).
+	 * list, except beside the bare list at `expanded`).
 	 */
 	onShowFileHistory?: (path: string) => void;
+	/**
+	 * Called once `Open file` has put the file in the main area, for the
+	 * drawer the list is drawn in to come down behind it.
+	 */
+	onOpenedFile?: () => void;
 }
 
 /**
@@ -95,6 +101,7 @@ function ChangesSection({
 	activeFile,
 	reveal,
 	onShowFileHistory,
+	onOpenedFile,
 }: Props) {
 	const navigate = useNavigate();
 	const { worktree: routeWorktree, sessionId } = useRouteState();
@@ -118,6 +125,7 @@ function ChangesSection({
 	const groups = useMemo(() => groupChanges(files), [files]);
 	const scrollerRef = useRef<HTMLDivElement>(null);
 	useRevealLitRow(scrollerRef, reveal);
+	useListFloor(scrollerRef);
 
 	// A discard answers after the press; what follows a file then is read from
 	// the list as it is then.
@@ -215,8 +223,9 @@ function ChangesSection({
 			navigate(
 				overlayToNavigation({ type: "file", path }, routeWorktree, sessionId),
 			);
+			onOpenedFile?.();
 		},
-		[navigate, routeWorktree, sessionId],
+		[navigate, routeWorktree, sessionId, onOpenedFile],
 	);
 
 	const openHistory = useCallback(
@@ -275,10 +284,7 @@ function ChangesSection({
 			{/* No vertical padding here: the sticky header pins to this box's
 			    padding edge, and would leave a gap above it for rows to show
 			    through. */}
-			<div
-				ref={scrollerRef}
-				className="@container min-h-0 flex-1 overflow-y-auto"
-			>
+			<div ref={scrollerRef} className={`@container ${SEGMENT_LIST_SCROLLER}`}>
 				{isLoading ? (
 					<div className="flex items-center justify-center p-8">
 						<Spinner variant="current" className="text-th-text-muted" />

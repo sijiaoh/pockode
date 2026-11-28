@@ -159,6 +159,44 @@ describe("Back closes the topmost layer", () => {
 		expect(screen.getByText("no sheet")).toBeInTheDocument();
 	});
 
+	// The sidebar's Git list on a phone: a row's `⋯` sheet over the drawer,
+	// and `Open file` in it navigates and then takes both down
+	// (docs/sidebar-ui.md).
+	it("leaves no entry behind a sheet and the drawer under it closed by a navigation", async () => {
+		const user = userEvent.setup();
+		function DrawerWithSheet({ push }: { push: (to: string) => void }) {
+			const [drawer, setDrawer] = useState(true);
+			const [sheet, setSheet] = useState(true);
+			useCoverPage(drawer, { onBack: () => setDrawer(false) });
+			if (!drawer) return <p>no drawer</p>;
+			return sheet ? (
+				<Sheet title="Sheet" onClose={() => setSheet(false)}>
+					<button
+						type="button"
+						onClick={() => {
+							setSheet(false);
+							push("/file");
+							setDrawer(false);
+						}}
+					>
+						Open file
+					</button>
+				</Sheet>
+			) : null;
+		}
+		const history = setup((h) => <DrawerWithSheet push={h.push} />);
+		await layersUp(history, 2);
+
+		await user.click(screen.getByRole("button", { name: "Open file" }));
+		await waitFor(() => expect(history.location.pathname).toBe("/file"));
+		expect(index(history)).toBe(2);
+		expect(screen.getByText("no drawer")).toBeInTheDocument();
+
+		back(history);
+		expect(history.location.pathname).toBe("/page");
+		expect(depth(history)).toBe(0);
+	});
+
 	it("makes no step of a navigation from a sheet to the page under it", async () => {
 		const user = userEvent.setup();
 		const history = setup((h) => (

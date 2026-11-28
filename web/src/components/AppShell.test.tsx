@@ -10,6 +10,7 @@ import { JSONRPCErrorCode, JSONRPCErrorException } from "json-rpc-2.0";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gitStatusQueryKey } from "../hooks/gitQueries";
 import { useAuthStore } from "../lib/authStore";
+import { inputActions } from "../lib/inputStore";
 import { FRESH_VISIT_STATE } from "../lib/scrollMemory";
 import { useSessionDetailStore } from "../lib/sessionDetailStore";
 import type { SessionListExclusions } from "../lib/sessionFilter";
@@ -892,6 +893,25 @@ describe("AppShell sidebar form and its switch", () => {
 		resize(false);
 		expect(sidebarOpen()).toBe("false");
 		expect(document.querySelector("[inert]")).toBeNull();
+	});
+
+	// A handoff from the drawer's Git list lands in a composer the drawer
+	// covers (docs/agent-handoff-ui.md §1.3). The landing is the reveal the
+	// handoff asks for; a create still pending or failed asks for none, and
+	// leaves the drawer where the press was.
+	it("brings the drawer down once a handoff lands in the composer", async () => {
+		const user = userEvent.setup();
+		setExpanded(false);
+		renderAppShell("/w/A/s/a1");
+		await user.click(
+			await screen.findByRole("button", { name: "Open sidebar" }),
+		);
+		expect(sidebarOpen()).toBe("true");
+
+		act(() => inputActions.requestReveal("a1", { landed: "ready" }));
+
+		expect(sidebarOpen()).toBe("false");
+		expect(screen.getByTestId("chat-panel").closest("[inert]")).toBeNull();
 	});
 
 	// docs/git-ui.md: at `expanded` a Git list is the sidebar's Git tab, so

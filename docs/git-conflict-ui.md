@@ -36,16 +36,14 @@ Below, *incoming* is `commit.ref` or else `commit`'s short hash, and *onto* like
 
 ## The banner
 
-Fixed, across the full width of the list — the page below `expanded`, the sidebar's Git tab at it — directly under the top bar's own error banners and above the segmented control, at every segment. It is not an error banner: no `✕`, no `role="alert"`; it is a `role="region"` labelled by its title, and it is there for as long as the state is. Its appearance is not announced (as with the change count, an agent working the repository would make a screen reader narrate it).
+Fixed, across the full width of the list — the sidebar's Git tab at every width, and the `/git` list page — directly under the top bar's own error banners and above the segmented control, at every segment. It is not an error banner: no `✕`, no `role="alert"`; it is a `role="region"` labelled by its title, and it is there for as long as the state is. Its appearance is not announced (as with the change count, an agent working the repository would make a screen reader narrate it).
 
 ### Below `expanded`
 
-The page's layout; at `expanded` the same banner is the sidebar's ([below](#at-expanded)).
+The drawer's layout, and the `/git` page's, which draws the same list full width; at `expanded` the same banner is the column's ([below](#at-expanded)).
 
 ```
 ┌──────────────────────────────────┐
-│ ←  Git                           │
-├──────────────────────────────────┤
 │ ⑂ feature/git-ui · rebasing      │  top bar (see below)
 ├──────────────────────────────────┤
 │ ⚠ Rebase stopped on conflicts  ⌃ │  header row — 44px, disclosure
@@ -72,7 +70,7 @@ The page's layout; at `expanded` the same banner is the sidebar's ([below](#at-e
 - **Expanded by default.** While an operation is in progress the workspace's ordinary work is paused, so this is the most important thing on the screen and earns the space. Collapsing keeps the header row and the actions; the choice is remembered in memory per worktree **and per operation** (its kind and `commit` hash — for a rebase, its `branch` and `onto`, since its `commit` changes at every step), so a new operation opens expanded again. Not persisted: it is a reading state of this visit.
 - **Conflicted files.** Each row: the `TriangleAlert` glyph, the file name (tail-truncated, extension kept, as the Changes row does), the directory muted and head-truncated, a `ChevronRight`. Up to **three** rows; past that a text button `Show all n files` expands the list in place — one way, for as long as the operation lasts — into a box capped at five and a half rows that scrolls on its own (the half row says there is more). Order is the Changes list's flat order (`compareChangePaths`), whatever view the list is in — the banner is not a tree. Tapping a row opens that file's review layer, which draws the conflict ([Viewing a conflicted file](#viewing-a-conflicted-file)); its name is `Review <path>, conflicted`, as the Changes row's. The press is a list row's press, `handleSelectDiffFile`, from any segment: pushed, and — the row of the file already under review — no step at all. Leaving the review goes up to the Changes list ([git-changes-ui.md](git-changes-ui.md#what-the-two-bottom-buttons-say)): back to the list's entry when the press was made on it, and from History or Branches the Changes list in the review's place — a segment the review did not come from is not its parent, so the walk stops there and Back then returns to it.
 - **The pause sentence** — `Commits and branch switches are paused until the <kind> is finished or aborted.` — says once, where the state is described, why several controls further down have stopped. It is part of the details: collapsing hides it, and the controls that stop each still carry a reason of their own.
-- **Actions.** `Resolve with agent` is the L1 primary (`th-accent`, `Sparkles` icon, `flex-1`); `Abort` a secondary (`bg-th-bg-tertiary`) in `text-th-error`, `shrink-0` — the `Push (force)` treatment, since it throws work away. At 320px the pair is about 190 + 80px and fits. Both `min-h-[44px]`.
+- **Actions.** `Resolve with agent` is the L1 primary (`th-accent`, `Sparkles` icon, `flex-1`); `Abort` a secondary (`bg-th-bg-tertiary`) in `text-th-error`, `shrink-0` — the `Push (force)` treatment, since it throws work away. At 320px the pair is about 190 + 80px and fits. In a 264px drawer (a 320px phone) it does not, so `Resolve with agent` wraps to two lines (`text-center leading-tight`, `py-1`) that still fit its 44px, level with `Abort`, rather than truncating. Both `min-h-[44px]`.
 
 ### Copy
 
@@ -105,13 +103,23 @@ The context line is the part that truncates (at the tail); the progress after it
 
 The pause sentence and `Abort` are unchanged: the repository is still mid-operation, and everything that was paused stays paused.
 
+### How the banner gives way
+
+Expanded, the whole banner is about 400px: header, context lines, three conflicted rows, `Show all`, the pause sentence and the actions. In a phone's drawer, under the tab's fixed head and over a commit bar with its paused line, that would leave the list about nothing. So **the banner's details give way before the list does**, in plain flex, with no mode of its own:
+
+- **The details shrink and scroll.** The header row, any failure and the actions row are `shrink-0`; the details between them are a `min-h-0 overflow-y-auto` box, which scrolls once it is squeezed. The banner's minimum is its header and actions (`min-h-[101px]`: header 44, the actions row 4 + 44 + 8, the border). "Expanded by default" is kept: the details are there, in less room.
+- **The list keeps a floor.** Each list's scroll box (`SEGMENT_LIST_SCROLLER` in `Git/listFloor.ts`) has a flex basis of what it pins to its own top plus 160px — about three rows. What it pins (the Changes header, the Branches filter and its refusals) comes and goes with the data, so `useListFloor` measures it rather than assuming it. The commit bar and History's header and search sit on top of the floor, not inside it. It is a basis and not `flex-1`'s 0%, because a 0% basis of a height still being worked out counts as the content's full height, and the floor would be the whole list.
+- **Past that, the column scrolls.** Where even the banner's minimum and the list's floor do not fit — a landscape phone, the soft keyboard up, a short phone, Branches with expanded failures — the Git tab scrolls as a whole, and so does the `/git` page below its header, so nothing is clipped and Back never scrolls away. At ordinary heights neither scrolls. This is a deliberate exception to the one scroll owner ([responsive-ui.md](responsive-ui.md#who-owns-the-scroll-boundary)), recorded there.
+
+Measured at 375×667 mid-rebase: the Changes list keeps 204px (its 44px header plus the floor) in the drawer and on the page, and the details get about 88px in the drawer and 141px on the page. On a desktop's height the floor is never reached. After `Show all n files`, the list's own five-and-a-half-row cap scrolls inside the details' scroller.
+
 ### At `expanded`
 
 The same banner, laid out the same way, at the top of the sidebar's Git tab: the list is the sidebar's there ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)), and the banner goes with it, at the sidebar's width. It used to have a wide arrangement of its own — the actions in the header row, the context and commit lines joined, the file rows in an auto-fill grid — for when it spanned a list column and a detail column in the main area; with the list in a 280–500px column there is nothing left for it to use.
 
 ### On detail layers
 
-A detail has no room for the whole banner over a diff, and the actions are not lost by leaving them off: they are on the list — one `←` away below `expanded`, in the sidebar beside it at `expanded` — and the conflict view carries the handoff in its own action bar (`Ask agent`). So at the top of a layer, under the app header — a layer has no top bar ([git-ui.md](git-ui.md#the-top-bar)) — it draws, at every width, one non-interactive line, `min-h-[36px]`, on the banner's surface — the title, which truncates, and the progress, which does not:
+A detail has no room for the whole banner over a diff, and the actions are not lost by leaving them off: they are on the list — in the drawer below `expanded`, in the sidebar beside it at `expanded` — and the conflict view carries the handoff in its own action bar (`Ask agent`). So at the top of a layer, under the app header — a layer has no top bar ([git-ui.md](git-ui.md#the-top-bar)) — it draws, at every width, one non-interactive line, `min-h-[36px]`, on the banner's surface — the title, which truncates, and the progress, which does not:
 
 ```
 │ ⚠ Rebase stopped on conflicts · 3 of 7 │
@@ -231,7 +239,7 @@ Who deleted it is deliberately not named: in a rebase "ours" is the branch being
 | Conflicted, markers present, or a card | `✨ Ask agent` | `Next`; on the last file `Back to changes` |
 | Conflicted content, no marker left | `✨ Ask agent` | `Mark resolved` |
 
-- **`Next` stays on the right**, where `Stage & next` is on every other file, so the thumb's "go on" never moves. The handoff is the secondary here because the banner's primary is one Back away; it is the same press with the same text ([above](#resolve-with-agent)). Conflicts with no operation in progress (a `git stash pop`) have no banner but still open here, so the text then opens `The repository has unresolved conflicts in:` and asks only to resolve and stage — there is nothing to continue. Its label is shortened to `Ask agent` (accessible name `Ask agent to resolve the conflicts`, which keeps the visible words) so that at 320px it sits beside the primary: `Resolve with agent` would take more than half the bar.
+- **`Next` stays on the right**, where `Stage & next` is on every other file, so the thumb's "go on" never moves. The handoff is the secondary here because the banner's primary is on the list — in the drawer below `expanded`, beside the review at it; it is the same press with the same text ([above](#resolve-with-agent)). Conflicts with no operation in progress (a `git stash pop`) have no banner but still open here, so the text then opens `The repository has unresolved conflicts in:` and asks only to resolve and stage — there is nothing to continue. Its label is shortened to `Ask agent` (accessible name `Ask agent to resolve the conflicts`, which keeps the visible words) so that at 320px it sits beside the primary: `Resolve with agent` would take more than half the bar.
 - **`Mark resolved`** is `git.add` with `resolve` through the write queue — the review's `Stage` by another name, and the one stage the server lets through for a conflicted path, offered only when the text no longer contains an opening, closing or diff3 base (`|||||||`) marker of any length, paired or not (a bare `=======` is a setext heading, and allowed), so it cannot record markers as a resolution. It is not offered while the file is being re-read — the primary is `Next` until the read settles, except after its own press, where it stays in place, disabled — and the text is read once more at the press — the cached text may be a moment behind the disk — staging nothing if markers are back. Spinner and `Marking…` while queued; a failure goes to the layer's banner as a stage failure does. It **stays on the file**, as the last file's `Stage` does: the file is no longer conflicted, so the page becomes its ordinary review, on the staged side — the resolution as it will be committed — with the ordinary review's primary on the right: `Next`, or on the last file the commit button, disabled while the operation lasts. It is the one way to finish a file resolved by hand; it stages and does not continue anything. A marker that is really part of the file (a test fixture) is the agent's case.
 - **No discard.** git refuses to check out an unmerged path, and picking a side is out of scope.
 - The whitespace toggle, the split toggle and the side row are absent: there is no diff to filter or split and no second side. So are the review's hunk bars and line selection, which need a diff ([git-changes-ui.md](git-changes-ui.md#which-hunks-have-a-stage-button)).
@@ -293,13 +301,13 @@ The chat's review row is unchanged; a conflict-aware version of it is left for l
 
 ## The sidebar's Git tab
 
-At `expanded` the tab holds the list, and with it the banner itself ([above](#at-expanded)). Below it the tab is the workspace's doorplate ([sidebar-ui.md](sidebar-ui.md#the-git-tab)), and a repository stuck mid-rebase is exactly what its overview should say. While an operation is in progress, the overview's second line becomes the banner's title — `⚠ Rebase stopped on conflicts`, glyph in `th-warning`, text in the line's usual token — in place of the sync line, and its branch name follows the top bar's (`feature/git-ui · rebasing`). Still read-only; the `Changes` door is where to go. A conflicted file is one of the read-only rows under that door, with `TriangleAlert` in `th-warning` where the list's row has its gutter and `Conflict` among its status words, and a press opens its review, which draws the conflict. The banner and its actions are not drawn there: they write. The tab badge is unchanged: conflicted files are already in its count.
+The tab holds the list at every width, and with it the whole banner and its actions ([above](#the-banner)). A conflicted file is one press away: its row in the banner, or the Conflicts group of the Changes list. In the drawer, a press on either closes the drawer onto the file's review, which draws the conflict; `Resolve with agent` closes it once the draft lands ([sidebar-ui.md](sidebar-ui.md#which-presses-close-the-drawer)). The tab badge is unchanged: conflicted files are already in its count.
 
 ## Where it lives
 
 | Piece | Place | Note |
 |---|---|---|
-| The banner | `Git/OperationBanner.tsx`, rendered above the segments by `GitWorkspace` below `expanded` and by the sidebar's Git tab at it, and as its one-line form on layers at every width | Always mounted, and owns the handoff hook and the abort request, so their pending state and errors outlive the press and a rebase's next step |
+| The banner | `Git/OperationBanner.tsx`, rendered above the segments by the sidebar's Git tab and by `GitWorkspace` over the `/git` list, and as its one-line form on layers at every width | Always mounted, and owns the handoff hook and the abort request, so their pending state and errors outlive the press and a rebase's next step |
 | Title, context, prompt text, abort copy, conflict regions, paused reasons | `lib/gitOperation.ts` — `describeOperation`, `describeOperationPrompt`, `describeAbort`, `describeAbortFailure`, `describeHeadKept`, `findConflictRegions`, `hasConflictMarkers`, `branchSwitchPausedReason`, `pullPausedReason`; the commit's reason is `commitPausedReason` in `types/git.ts`, beside `describeCommitAction` | Pure, so every sentence is testable without a screen |
 | The prompt at the press | `operationPromptAtPress` in `hooks/gitQueries.ts` | Reads the status cache at the press; the banner and the conflict view share it |
 | The conflict view | `Git/ConflictView.tsx` (`useConflictFile` reads the working tree), a branch of `DiffView` for a file whose record carries `conflict` | Same page per path, so a file the agent stages turns into its ordinary review in place |

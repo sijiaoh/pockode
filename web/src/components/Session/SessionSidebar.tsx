@@ -17,7 +17,7 @@ import { useSidebarUIConfig } from "../../lib/registries/sidebarUIRegistry";
 import { SidebarContainerContext } from "../../lib/sidebarContainerContext";
 import { useHasUnfinishedUploads } from "../../lib/uploadStore";
 import { useIsGitRepo } from "../../lib/worktreeStore";
-import type { GitLayer, GitSegment } from "../../types/overlay";
+import type { GitLayer } from "../../types/overlay";
 import { FilesTab } from "../Files";
 import { GitTab } from "../Git";
 import type { GitNavigation } from "../Git/GitTab";
@@ -190,17 +190,17 @@ function SessionSidebar({
 		],
 	);
 
-	// At `expanded` a Git route is this tab beside the main area — the chat
-	// for a list URL, a detail for a layer — so arriving at one turns to the
-	// tab, whatever made the arrival (the chat's review row, a link, Back):
-	// without it a list URL shows nothing of Git, and a detail's lit row is off
-	// screen. Arriving is coming to Git at all, or opening a detail from a list
-	// URL, which is the chat. Moving between details, or leaving one for the
-	// chat, is not: the user may have turned elsewhere since, and is not pulled
-	// back. Waits for the repository to be confirmed, since a link opened on
-	// load arrives before the tab does.
+	// A Git route goes with this tab — a detail's row is lit in it, and at
+	// `expanded` a list URL is the chat beside it — so arriving at one turns
+	// to the tab, whatever made the arrival (the chat's review row, a link,
+	// Back): without it the lit row is off screen. Below `expanded` it turns
+	// behind the closed drawer, without opening it. Arriving is coming to Git
+	// at all, or opening a detail from a list URL. Moving between details, or
+	// leaving one for the chat, is not: the user may have turned elsewhere
+	// since, and is not pulled back. Waits for the repository to be confirmed,
+	// since a link opened on load arrives before the tab does.
 	const gitPlace =
-		isGitRepo && isExpanded && gitLayer
+		isGitRepo && gitLayer
 			? gitLayer.type === "git"
 				? "list"
 				: "detail"
@@ -226,27 +226,6 @@ function SessionSidebar({
 			if (!isExpanded) onClose();
 		},
 		[onSelectSession, isExpanded, onClose],
-	);
-
-	// Below `expanded` the tab's doors and file rows lead to a page under the
-	// drawer, which closes for it; at `expanded` the list stays where it is
-	// beside what a row opens.
-	const tabGitNavigation = useMemo(
-		() =>
-			isExpanded
-				? gitNavigation
-				: {
-						...gitNavigation,
-						onSelectSegment: (segment: GitSegment) => {
-							gitNavigation.onSelectSegment(segment);
-							onClose();
-						},
-						onSelectFile: (path: string, staged: boolean) => {
-							gitNavigation.onSelectFile(path, staged);
-							onClose();
-						},
-					},
-		[gitNavigation, isExpanded, onClose],
 	);
 
 	const handleSelectFile = useCallback(
@@ -309,10 +288,12 @@ function SessionSidebar({
 			/>
 			{isGitRepo && (
 				<GitTab
-					isExpanded={isExpanded}
 					isOpen={isOpen}
 					layer={gitLayer}
-					navigation={tabGitNavigation}
+					navigation={gitNavigation}
+					// Below `expanded` what a row opens is under the drawer, which
+					// comes down for it; at `expanded` the list stays beside it.
+					onOpenInMainArea={isExpanded ? undefined : onClose}
 					onListShownChange={onGitListShownChange}
 				/>
 			)}

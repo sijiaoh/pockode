@@ -148,6 +148,11 @@ the page:
 | The target is the route's session, on a page without the composer — a Git list | The target session's chat route is **pushed**, in the workspace's worktree |
 | A new session ([§1.4](#14-no-current-session)) | Pushed, from any page: whatever composer is on the page is not the target's |
 
+**From the drawer.** Below `expanded` the sidebar's Git list is a drawer over
+the page, so "the page" in the table is the one under the drawer. The drawer
+comes down once the draft lands, not at the press; when and why is
+[sidebar-ui.md](sidebar-ui.md#a-handoff-closes-the-drawer-when-it-lands)'s.
+
 The push keeps Back meaningful: Back returns to the Git screen the user came
 from, with its selection and scroll (a diff's selected lines excepted,
 [git-changes-ui.md](git-changes-ui.md#selecting)), if the user decides not to send
