@@ -5146,22 +5146,6 @@ describe("ChatPanel", () => {
 			expect(screen.getByTestId("git-workspace")).toBeInTheDocument();
 		});
 
-		// A list's bottom is its commit bar, and a list holds no code to talk
-		// about.
-		it("draws no composer under a Git list", async () => {
-			worktreeActions.setIsGitRepo(true);
-			render(
-				<ChatPanel
-					{...defaultProps}
-					overlay={{ type: "git", segment: "changes" }}
-				/>,
-			);
-			await waitForHistoryLoad();
-
-			expect(screen.getByTestId("git-workspace")).toBeInTheDocument();
-			expect(screen.queryByRole("textbox")).toBeNull();
-		});
-
 		// A detail is where the user reads what the agent changed and tells it
 		// what to change next, so the chat's own composer is there — and a send
 		// leaves them on the page, which `git.changed` keeps up to date.

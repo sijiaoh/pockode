@@ -21,7 +21,7 @@ const RETIRED = /(?<![\w@-])((?:max-)?(?:md|xl|2xl)):/g;
 // Container queries are not the ladder, but Tailwind's default container sizes
 // read like it: `@sm:` is 384, not 640. They cannot be retired — `max-w-sm`
 // reads the same tokens — so they are turned away here instead. A row that
-// switches on its list's width uses that list's named size (`@git-row:`, see
+// switches on its list's width uses that list's named size (`@git-commit-row:`, see
 // the `--container-*` tokens in src/index.css).
 const DEFAULT_CONTAINER =
 	/(?<![\w-])(@(?:max-)?(?:3xs|2xs|xs|sm|md|lg|xl|[2-7]xl)):/g;

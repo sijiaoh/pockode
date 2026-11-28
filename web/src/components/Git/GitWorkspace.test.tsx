@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { GitLayer } from "../../types/overlay";
+import type { GitDetail } from "../../types/overlay";
 import GitWorkspace from "./GitWorkspace";
 
 const layout = vi.hoisted(() => ({ expanded: false }));
@@ -28,30 +28,10 @@ vi.mock("../../hooks/useGoToParent", () => ({
 vi.mock("../../hooks/useRouteState", () => ({
 	useCurrentWorktree: () => "A",
 }));
-const upFrom = (overlay: GitLayer) => ({ worktree: "A", overlay });
+const upFrom = (overlay: GitDetail) => ({ worktree: "A", overlay });
 
-// What is under test is which layers are on screen and that their ways back
-// go up; the sections and pages themselves have tests of their own.
-vi.mock("./BranchBar", () => ({
-	default: ({ branchFailureSurface }: { branchFailureSurface: boolean }) => (
-		<>
-			<div>top bar</div>
-			{!branchFailureSurface && <div>top bar holds switch failures</div>}
-		</>
-	),
-}));
-vi.mock("./ChangesSection", () => ({
-	default: ({
-		activeFile,
-	}: {
-		activeFile: { path: string; staged: boolean } | null;
-	}) => <div>changes list, active {activeFile?.path ?? "none"}</div>,
-}));
-vi.mock("./HistorySection", () => ({
-	default: ({ activeHash }: { activeHash: string | null }) => (
-		<div>history list, active {activeHash ?? "none"}</div>
-	),
-}));
+// What is under test is which detail is on screen and that its ways back go
+// up; the pages themselves have tests of their own.
 // The app shell's; it has the prefill handoff's own tests behind it.
 vi.mock("../../hooks/useBranchMergeHandoff", () => ({
 	useSharedMergeHandoff: () => ({
@@ -62,42 +42,24 @@ vi.mock("../../hooks/useBranchMergeHandoff", () => ({
 	}),
 }));
 const TOPIC_ROW = { key: "local:topic", label: "topic", remote: false };
-vi.mock("./BranchesSection", () => ({
-	default: ({
-		activeKey,
-		onSelectBranch,
-		onBranchDeleted,
-	}: {
-		activeKey: string | null;
-		onSelectBranch: (row: typeof TOPIC_ROW) => void;
-		onBranchDeleted: (row: typeof TOPIC_ROW) => void;
-	}) => (
-		<div>
-			branches list, active {activeKey ?? "none"}
-			<button type="button" onClick={() => onSelectBranch(TOPIC_ROW)}>
-				open topic
-			</button>
-			<button type="button" onClick={() => onBranchDeleted(TOPIC_ROW)}>
-				topic deleted
-			</button>
-		</div>
-	),
-}));
 vi.mock("./BranchDetail", async () => {
 	const Page = page("branch");
 	return {
 		default: ({
 			onBack,
-			backToChat,
 			holdsFailures,
+			onBranchDeleted,
 		}: {
 			onBack: () => void;
-			backToChat?: boolean;
 			holdsFailures: boolean;
+			onBranchDeleted: (row: typeof TOPIC_ROW) => void;
 		}) => (
 			<>
-				<Page onBack={onBack} backToChat={backToChat} />
+				<Page onBack={onBack} />
 				{holdsFailures && <div>branch page holds failures</div>}
+				<button type="button" onClick={() => onBranchDeleted(TOPIC_ROW)}>
+					topic deleted
+				</button>
 			</>
 		),
 	};
@@ -105,15 +67,7 @@ vi.mock("./BranchDetail", async () => {
 const page = vi.hoisted(
 	() =>
 		(name: string) =>
-		({
-			onBack,
-			backToChat,
-			actionsAt,
-		}: {
-			onBack?: () => void;
-			backToChat?: boolean;
-			actionsAt?: string;
-		}) => (
+		({ onBack, actionsAt }: { onBack?: () => void; actionsAt?: string }) => (
 			<div>
 				{name} page
 				{actionsAt && (
@@ -123,7 +77,7 @@ const page = vi.hoisted(
 				)}
 				{onBack && (
 					<button type="button" onClick={onBack}>
-						{name} back{backToChat && " to chat"}
+						{name} back
 					</button>
 				)}
 			</div>
@@ -134,21 +88,12 @@ vi.mock("./DiffView", async () => {
 	const { useEffect } = await import("react");
 	const Page = page("diff");
 	return {
-		// The review leaves by itself; all it is told is how to draw its way
-		// back.
-		default: ({
-			backToChat,
-			actionsAt,
-		}: {
-			backToChat?: boolean;
-			actionsAt?: string;
-		}) => {
+		// The review leaves by itself.
+		default: ({ actionsAt }: { actionsAt?: string }) => {
 			useEffect(() => {
 				diffMounts.count++;
 			}, []);
-			return (
-				<Page onBack={() => {}} backToChat={backToChat} actionsAt={actionsAt} />
-			);
+			return <Page actionsAt={actionsAt} />;
 		},
 	};
 });
@@ -170,142 +115,66 @@ vi.mock("./CommitDiffView", () => ({ default: page("commit diff") }));
 vi.mock("./CommitFileView", () => ({ default: page("commit file") }));
 
 function renderWorkspace(
-	layer: GitLayer,
-	{ keyboardUp = false, listBeside = false } = {},
+	detail: GitDetail,
+	{ keyboardUp = false, listShown = false } = {},
 ) {
 	const props = {
-		onSelectSegment: vi.fn(),
 		onSelectFile: vi.fn(),
 		onSelectCommit: vi.fn(),
-		onSelectBranch: vi.fn(),
 		onRepointBranch: vi.fn(),
-		onCloseFile: vi.fn(),
 	};
 	const view = render(
 		<GitWorkspace
-			layer={layer}
+			detail={detail}
 			keyboardUp={keyboardUp}
-			listBeside={listBeside}
+			listShown={listShown}
 			{...props}
 		/>,
 	);
 	return { ...props, ...view };
 }
 
-const segmentControl = () =>
-	screen.queryByRole("group", { name: "Which part of the repository to show" });
-
-const topBar = () => screen.queryByText("top bar");
-
-const DIFF: GitLayer = { type: "diff", path: "src/a.ts", staged: false };
-const TOPIC: GitLayer = { type: "branch", ref: "topic", remote: false };
+const DIFF: GitDetail = { type: "diff", path: "src/a.ts", staged: false };
+const TOPIC: GitDetail = { type: "branch", ref: "topic", remote: false };
+const COMMIT: GitDetail = {
+	type: "commit",
+	hash: "abc1234",
+	branch: { ref: "origin/topic", remote: true },
+};
 
 beforeEach(() => {
 	layout.expanded = false;
 	goToParent.mockReset();
 });
 
-describe("GitWorkspace below expanded", () => {
-	it("shows a list under the segment control, with the way back to the chat", async () => {
+describe("GitWorkspace", () => {
+	// Every way back goes up from the detail on screen, at every width.
+	it.each([
+		false,
+		true,
+	])("goes up from each detail (expanded: %s)", async (expanded) => {
 		const user = userEvent.setup();
-		const { onSelectSegment } = renderWorkspace({
-			type: "git",
-			segment: "history",
-		});
-
-		expect(screen.getByRole("heading", { name: "Git" })).toBeInTheDocument();
-		expect(topBar()).toBeInTheDocument();
-		expect(screen.getByText(/history list/)).toBeVisible();
-		expect(
-			screen.getByRole("button", { name: "History", pressed: true }),
-		).toBeInTheDocument();
-
-		await user.click(screen.getByRole("button", { name: "Branches" }));
-		expect(onSelectSegment).toHaveBeenLastCalledWith("branches");
-
-		await user.click(screen.getByRole("button", { name: "Back to chat" }));
-		expect(goToParent).toHaveBeenCalledWith(
-			upFrom({ type: "git", segment: "history" }),
-		);
-	});
-
-	// A switch's failure is shown by the Branches list while it is on screen,
-	// by a branch's detail covering it, and by the top bar over any other
-	// list.
-	it("tells the top bar whether a branch surface is holding a switch's failure", () => {
-		const { rerender, ...props } = renderWorkspace({
-			type: "git",
-			segment: "branches",
-		});
-		expect(screen.queryByText("top bar holds switch failures")).toBeNull();
-
-		rerender(<GitWorkspace layer={TOPIC} {...props} />);
-		expect(screen.getByText("branch page holds failures")).toBeInTheDocument();
-
-		rerender(
-			<GitWorkspace layer={{ type: "git", segment: "history" }} {...props} />,
-		);
-		expect(
-			screen.getByText("top bar holds switch failures"),
-		).toBeInTheDocument();
-	});
-
-	// A layer is for reading; what the bar reports waits for the list, which
-	// the stores keep it for.
-	it("has no top bar over a layer", () => {
-		const { rerender, ...props } = renderWorkspace(DIFF);
-		expect(topBar()).toBeNull();
-
-		for (const layer of [
-			TOPIC,
-			{ type: "commit", hash: "abc1234" },
-			{ type: "commit-diff", hash: "abc1234", path: "a.ts" },
-			{ type: "commit-file", hash: "abc1234", path: "a.ts" },
+		layout.expanded = expanded;
+		const { rerender, ...props } = renderWorkspace(TOPIC);
+		for (const [detail, name] of [
+			[TOPIC, "branch"],
+			[COMMIT, "commit"],
 		] as const) {
-			rerender(<GitWorkspace layer={layer} {...props} />);
-			expect(topBar()).toBeNull();
+			rerender(<GitWorkspace detail={detail} {...props} />);
+			await user.click(screen.getByRole("button", { name: `${name} back` }));
+			expect(goToParent).toHaveBeenLastCalledWith(upFrom(detail));
 		}
 	});
 
-	// The composer is under a detail, so its bar stands above it — and gives
-	// way to the soft keyboard, which leaves no room for three bars.
-	it("puts a detail's actions above the composer, and away for the keyboard", () => {
-		const layers = [
-			[DIFF, "diff"],
-			[{ type: "commit-diff", hash: "abc1234", path: "a.ts" }, "commit diff"],
-			[{ type: "commit-file", hash: "abc1234", path: "a.ts" }, "commit file"],
-		] as const;
-		const { rerender, ...props } = renderWorkspace(DIFF);
-		for (const [layer, name] of layers) {
-			rerender(<GitWorkspace layer={layer} {...props} />);
-			expect(screen.getByText(`${name} actions bottom`)).toBeInTheDocument();
-			rerender(<GitWorkspace layer={layer} keyboardUp {...props} />);
-			expect(screen.getByText(`${name} actions hidden`)).toBeInTheDocument();
-		}
-	});
-
-	// A row selects; switching is an action of the branch's.
-	it("opens a branch from its row, and goes back from it to the list", async () => {
+	// A detail has no room for the whole banner over its content; the whole
+	// banner, and its actions, are the sidebar's.
+	it("draws the operation banner in one line, opening the conflicted file", async () => {
 		const user = userEvent.setup();
-		const { onSelectBranch, rerender, ...props } = renderWorkspace({
-			type: "git",
-			segment: "branches",
-		});
+		const { onSelectFile } = renderWorkspace(COMMIT);
 
-		await user.click(screen.getByRole("button", { name: "open topic" }));
-		expect(onSelectBranch).toHaveBeenCalledWith({
-			ref: "topic",
-			remote: false,
-		});
-
-		rerender(
-			<GitWorkspace layer={TOPIC} onSelectBranch={onSelectBranch} {...props} />,
-		);
-		expect(screen.getByText("branch page")).toBeVisible();
-		// Covered: nothing is lit under a page.
-		expect(screen.getByText(/branches list/)).toHaveTextContent("active none");
-		await user.click(screen.getByRole("button", { name: "branch back" }));
-		expect(goToParent).toHaveBeenCalledWith(upFrom(TOPIC));
+		await user.click(screen.getByRole("button", { name: "one-line banner" }));
+		// The conflicted file's working-tree side: what its review shows.
+		expect(onSelectFile).toHaveBeenCalledWith("src/c.ts", false);
 	});
 
 	// Whichever surface it was pressed in: the route is the workspace's to
@@ -322,158 +191,52 @@ describe("GitWorkspace below expanded", () => {
 		);
 	});
 
-	// A layer is the page: no segment control, no list, and its way back is the
-	// list it was opened from rather than the chat.
-	it("shows a diff on its own, with a way back", () => {
-		renderWorkspace(DIFF);
-
-		expect(screen.getByText("diff page")).toBeVisible();
-		// Still mounted under the layer, for its scroll position, but covered:
-		// `invisible` rather than `hidden`, since `display: none` would destroy
-		// the scroll box it is kept for (jsdom applies neither class, hence the
-		// class itself is what is asserted).
-		const covered = screen.getByText(/changes list/).closest("[inert]");
-		expect(covered).toHaveClass("invisible");
-		expect(covered).not.toHaveAttribute("hidden");
-		expect(covered).toContainElement(segmentControl());
-		expect(screen.queryByRole("heading", { name: "Git" })).toBeNull();
-
-		expect(
-			screen.getByRole("button", { name: "diff back" }),
-		).toBeInTheDocument();
+	// The composer is under a detail, so below `expanded` its bar stands
+	// above it — and gives way to the soft keyboard, which leaves no room for
+	// three bars.
+	it("puts a detail's actions above the composer, and away for the keyboard", () => {
+		const details = [
+			[DIFF, "diff"],
+			[{ type: "commit-diff", hash: "abc1234", path: "a.ts" }, "commit diff"],
+			[{ type: "commit-file", hash: "abc1234", path: "a.ts" }, "commit file"],
+		] as const;
+		const { rerender, ...props } = renderWorkspace(DIFF);
+		for (const [detail, name] of details) {
+			rerender(<GitWorkspace detail={detail} {...props} />);
+			expect(screen.getByText(`${name} actions bottom`)).toBeInTheDocument();
+			rerender(<GitWorkspace detail={detail} keyboardUp {...props} />);
+			expect(screen.getByText(`${name} actions hidden`)).toBeInTheDocument();
+		}
 	});
 
-	// A layer has no room for the whole banner over its content; the list does.
-	it("draws the operation banner whole on a list and in one line on a layer", async () => {
-		const user = userEvent.setup();
-		const { rerender, onSelectFile, ...props } = renderWorkspace({
-			type: "git",
-			segment: "history",
-		});
-
-		await user.click(screen.getByRole("button", { name: "full banner" }));
-		// The conflicted file's working-tree side: what its review shows.
-		expect(onSelectFile).toHaveBeenCalledWith("src/c.ts", false);
-
-		rerender(
-			<GitWorkspace layer={DIFF} onSelectFile={onSelectFile} {...props} />,
-		);
-		expect(
-			screen.getByRole("button", { name: "one-line banner" }),
-		).toBeInTheDocument();
-	});
-
-	it("goes up from a commit", async () => {
-		const user = userEvent.setup();
-		const commit: GitLayer = {
-			type: "commit",
-			hash: "abc1234",
-			branch: { ref: "origin/topic", remote: true },
-		};
-		const { onSelectBranch, onSelectSegment } = renderWorkspace(commit);
-
-		await user.click(screen.getByRole("button", { name: "commit back" }));
-		expect(goToParent).toHaveBeenCalledWith(upFrom(commit));
-		expect(onSelectBranch).not.toHaveBeenCalled();
-		expect(onSelectSegment).not.toHaveBeenCalled();
-	});
-});
-
-describe("GitWorkspace at expanded", () => {
-	beforeEach(() => {
+	// At `expanded` the bottom is the composer's alone, keyboard or not.
+	it("puts a detail's actions at its top at expanded", () => {
 		layout.expanded = true;
-	});
-
-	// The bottom is the composer's alone, keyboard or not.
-	it("puts a detail's actions at its top", () => {
 		renderWorkspace(DIFF, { keyboardUp: true });
 		expect(screen.getByText("diff actions top")).toBeInTheDocument();
 	});
 
-	// The list is the sidebar's Git tab: the main area is the detail alone,
-	// naming itself in the app header, and its way back lands on the list's
-	// URL, which is the chat here.
-	it("draws a detail alone, its way back leading to the chat", () => {
-		renderWorkspace(DIFF);
-
-		expect(screen.getByText("diff page")).toBeVisible();
-		expect(screen.queryByText(/changes list/)).toBeNull();
-		expect(segmentControl()).toBeNull();
-		expect(topBar()).toBeNull();
-		expect(screen.queryByRole("heading", { name: "Git" })).toBeNull();
-		expect(
-			screen.getByRole("button", { name: "diff back to chat" }),
-		).toBeInTheDocument();
-		// The whole banner, and its actions, are the sidebar's.
-		expect(
-			screen.getByRole("button", { name: "one-line banner" }),
-		).toBeInTheDocument();
-	});
-
-	// Drawn as the way to the chat, and still the same way up: the target is
-	// the list's URL at every width.
-	it("goes up from a commit by the way drawn to the chat", async () => {
-		const user = userEvent.setup();
-		const commit: GitLayer = { type: "commit", hash: "abc1234" };
-		renderWorkspace(commit);
-
-		await user.click(
-			screen.getByRole("button", { name: "commit back to chat" }),
-		);
-		expect(goToParent).toHaveBeenCalledWith(upFrom(commit));
-	});
-
-	// The sidebar's list, and its pinned area, are on screen: the failures stay
-	// with them.
-	it("leaves a branch's failures to the sidebar's list beside it", async () => {
-		const user = userEvent.setup();
-		renderWorkspace(TOPIC, { listBeside: true });
-
-		expect(screen.getByText("branch page")).toBeVisible();
+	// While the sidebar's list is on screen — the column, or the drawer over
+	// the detail — its pinned area shows the failures; otherwise a press in
+	// the detail would fail in silence. Only one of the two is ever on screen.
+	it("leaves a branch's failures to the list only while it is on screen", () => {
+		const { rerender, ...props } = renderWorkspace(TOPIC, {
+			listShown: true,
+		});
 		expect(screen.queryByText("branch page holds failures")).toBeNull();
-		await user.click(
-			screen.getByRole("button", { name: "branch back to chat" }),
-		);
-		expect(goToParent).toHaveBeenCalledWith(upFrom(TOPIC));
-	});
 
-	// A sidebar collapsed, or on another tab, shows nothing: a press in the
-	// detail would fail in silence.
-	it("holds a branch's failures while the sidebar's list is off the screen", () => {
-		renderWorkspace(TOPIC);
+		rerender(<GitWorkspace detail={TOPIC} {...props} />);
 		expect(screen.getByText("branch page holds failures")).toBeInTheDocument();
 	});
 
-	// History follows the URL alone: a resize between opening a detail and
-	// leaving it changes how the way up is drawn, never where it goes.
-	it("goes up from the same page however the width changed on the way", async () => {
-		const user = userEvent.setup();
-		layout.expanded = false;
-		const { rerender, ...props } = renderWorkspace(TOPIC);
-
-		layout.expanded = true;
-		rerender(<GitWorkspace layer={TOPIC} {...props} />);
-		await user.click(
-			screen.getByRole("button", { name: "branch back to chat" }),
-		);
-
-		layout.expanded = false;
-		rerender(<GitWorkspace layer={TOPIC} {...props} />);
-		await user.click(screen.getByRole("button", { name: "branch back" }));
-
-		expect(goToParent.mock.calls).toEqual([[upFrom(TOPIC)], [upFrom(TOPIC)]]);
-		expect(props.onSelectSegment).not.toHaveBeenCalled();
-	});
-
-	// Rotating a tablet takes the list away from under the diff; the diff
-	// itself — its scroll, its state — must not start over.
+	// Rotating a tablet changes where the list is; the diff itself — its
+	// scroll, its state — must not start over.
 	it("keeps the open diff mounted across a resize", () => {
-		layout.expanded = false;
 		diffMounts.count = 0;
 		const { rerender, ...props } = renderWorkspace(DIFF);
 
 		layout.expanded = true;
-		rerender(<GitWorkspace layer={DIFF} {...props} />);
+		rerender(<GitWorkspace detail={DIFF} {...props} />);
 
 		expect(screen.getByText("diff page")).toBeVisible();
 		expect(diffMounts.count).toBe(1);

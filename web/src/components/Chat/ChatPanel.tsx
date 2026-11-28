@@ -64,8 +64,8 @@ import type {
 } from "../../types/message";
 import {
 	type BranchRef,
-	type GitSegment,
 	isGitOverlay,
+	type MainAreaOverlay,
 	type OverlayState,
 	overlayKeepsComposer,
 	type WorkSegment,
@@ -215,7 +215,8 @@ interface Props {
 	sidebarKind?: SidebarKind;
 	sidebarToggleRef?: Ref<HTMLButtonElement>;
 	onOpenSettings?: () => void;
-	overlay?: OverlayState;
+	/** What of the route the main area draws (`mainAreaOverlay`). */
+	overlay?: MainAreaOverlay;
 	/**
 	 * The ← of the overlay on screen: up to its parent, or to `to` where the
 	 * page names a parent its URL cannot (`useGoToParent`).
@@ -235,22 +236,15 @@ interface Props {
 	onOpenAgentRoleDetail?: (roleId: string) => void;
 	onOpenScheduleDetail?: (scheduleId: string) => void;
 	/** The Git workspace's navigations; see `GitWorkspace`. */
-	onSelectGitSegment?: (segment: GitSegment) => void;
 	onSelectDiffFile?: (path: string, staged: boolean) => void;
 	onSelectCommit?: (hash: string) => void;
-	onSelectBranch?: (branch: BranchRef) => void;
 	onRepointBranch?: (
 		from: BranchRef,
 		to: BranchRef | null,
 		worktree: string,
 	) => void;
-	onCloseGitFile?: (
-		path: string,
-		worktree: string,
-		next: { path: string; staged: boolean } | null,
-	) => void;
 	/** Whether the sidebar's Git list is on screen; see `GitWorkspace`. */
-	gitListBeside?: boolean;
+	gitListShown?: boolean;
 	/**
 	 * Set when the session's data is being read out of another worktree, which
 	 * is the whole of what makes this screen read-only: the data comes from
@@ -288,13 +282,10 @@ function ChatPanel({
 	onSelectWorkSegment,
 	onOpenAgentRoleDetail,
 	onOpenScheduleDetail,
-	onSelectGitSegment,
 	onSelectDiffFile,
 	onSelectCommit,
-	onSelectBranch,
 	onRepointBranch,
-	onCloseGitFile,
-	gitListBeside = false,
+	gitListShown = false,
 	view = null,
 	onOpenSessionThere,
 	onOpenReview,
@@ -1616,11 +1607,10 @@ function ChatPanel({
 	// The pointer gate is the answer panel's yield's: a fine pointer has no
 	// soft keyboard to make room for.
 	const keyboardUp = composerTyping && isPrimaryPointerCoarse;
-	const renderOverlay = (overlay: NonNullable<OverlayState>) => {
+	const renderOverlay = (overlay: NonNullable<MainAreaOverlay>) => {
 		switch (overlay.type) {
-			// One element for every layer, so that moving between a list and its
-			// layers keeps the workspace — and the list's place — mounted.
-			case "git":
+			// One element for every detail, so that moving between them keeps the
+			// workspace mounted.
 			case "diff":
 			case "branch":
 			case "commit":
@@ -1628,14 +1618,11 @@ function ChatPanel({
 			case "commit-file":
 				return (
 					<GitWorkspace
-						layer={overlay}
-						onSelectSegment={onSelectGitSegment ?? noop}
+						detail={overlay}
 						onSelectFile={onSelectDiffFile ?? noop}
 						onSelectCommit={onSelectCommit ?? noop}
-						onSelectBranch={onSelectBranch ?? noop}
 						onRepointBranch={onRepointBranch ?? noop}
-						onCloseFile={onCloseGitFile ?? noop}
-						listBeside={gitListBeside}
+						listShown={gitListShown}
 						keyboardUp={keyboardUp}
 					/>
 				);

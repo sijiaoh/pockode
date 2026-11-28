@@ -29,6 +29,7 @@ import {
 } from "../test/sessionFixtures";
 import type { GitStatus } from "../types/git";
 import type { SessionListChangedNotification } from "../types/message";
+import type { GitNavigation } from "./Git/GitTab";
 
 // ChatPanel is the attach point; render the session it was handed and whether
 // that session has resolved, which together are what the panel needs to show
@@ -52,12 +53,9 @@ vi.mock("./Chat", () => ({
 		onOpenWorkDetail,
 		onNavigateToSession,
 		onOpenScheduleDetail,
-		onSelectGitSegment,
 		onSelectDiffFile,
-		onSelectBranch,
 		onSelectCommit,
 		onRepointBranch,
-		onCloseGitFile,
 		onGoUp,
 		onOpenReview,
 		onReviewRowCanShowChange,
@@ -74,19 +72,12 @@ vi.mock("./Chat", () => ({
 		onOpenWorkDetail?: (workId: string) => void;
 		onNavigateToSession?: (sessionId: string, worktree: string) => void;
 		onOpenScheduleDetail?: (scheduleId: string) => void;
-		onSelectGitSegment?: (segment: "changes" | "history" | "branches") => void;
 		onSelectDiffFile?: (path: string, staged: boolean) => void;
-		onSelectBranch?: (branch: { ref: string; remote: boolean }) => void;
 		onSelectCommit?: (hash: string) => void;
 		onRepointBranch?: (
 			from: { ref: string; remote: boolean },
 			to: { ref: string; remote: boolean } | null,
 			worktree: string,
-		) => void;
-		onCloseGitFile?: (
-			path: string,
-			worktree: string,
-			next: { path: string; staged: boolean } | null,
 		) => void;
 		onGoUp?: (to?: { type: string; workId?: string; segment?: string }) => void;
 		onOpenReview?: () => void;
@@ -122,7 +113,6 @@ vi.mock("./Chat", () => ({
 					: undefined
 			}
 			data-schedule-id={overlay?.scheduleId}
-			data-git-segment={overlay?.type === "git" ? overlay.segment : undefined}
 			data-branch={
 				overlay?.type === "branch"
 					? `${overlay.remote ? "remote" : "local"}:${overlay.ref}`
@@ -174,12 +164,6 @@ vi.mock("./Chat", () => ({
 			<button type="button" onClick={() => onGoUp?.()}>
 				Back to schedules
 			</button>
-			<button type="button" onClick={() => onSelectGitSegment?.("changes")}>
-				Git Changes
-			</button>
-			<button type="button" onClick={() => onSelectGitSegment?.("history")}>
-				Git History
-			</button>
 			<button
 				type="button"
 				onClick={() => onSelectDiffFile?.("src/b.ts", false)}
@@ -191,34 +175,6 @@ vi.mock("./Chat", () => ({
 				onClick={() => onSelectDiffFile?.("src/b.ts", true)}
 			>
 				Review staged src/b.ts
-			</button>
-			<button
-				type="button"
-				onClick={() => onCloseGitFile?.("src/a.ts", "A", null)}
-			>
-				Discarded src/a.ts
-			</button>
-			<button
-				type="button"
-				onClick={() =>
-					onCloseGitFile?.("src/a.ts", "A", { path: "src/b.ts", staged: true })
-				}
-			>
-				Discarded src/a.ts before src/b.ts
-			</button>
-			<button
-				type="button"
-				onClick={() => onCloseGitFile?.("src/a.ts", "B", null)}
-			>
-				Discarded src/a.ts in B
-			</button>
-			<button
-				type="button"
-				onClick={() =>
-					onSelectBranch?.({ ref: "origin/colleague", remote: true })
-				}
-			>
-				Open origin/colleague
 			</button>
 			<button type="button" onClick={() => onSelectCommit?.("a".repeat(40))}>
 				Open commit aaaaaaa
@@ -266,10 +222,15 @@ vi.mock("./Chat", () => ({
 // the manual "+" path. Its rows can also belong to another worktree now, so it
 // offers one of each: what opening and deleting them mean is the shell's.
 // Whether it is open is the shell's too, so it reports that and offers a close.
+// The Git list is its tab's, so it reports the list the route names and asks
+// for the list's navigations, and tells the shell when a list URL arrives.
 vi.mock("./Session", () => ({
 	SessionSidebar: ({
 		isOpen,
 		onClose,
+		gitLayer,
+		gitNavigation,
+		onGitListArrival,
 		currentSessionId,
 		onCreateSession,
 		onSelectSession,
@@ -289,13 +250,54 @@ vi.mock("./Session", () => ({
 		onOpenScheduleList: () => void;
 		onSelectFile: (path: string, line?: number) => void;
 		isExpanded: boolean;
+		gitLayer: { type: string; segment?: string } | null;
+		gitNavigation: GitNavigation;
+		onGitListArrival?: () => void;
 	}) => (
 		<div
 			data-testid="session-sidebar"
 			data-current-session={currentSessionId}
 			data-expanded={String(isExpanded)}
 			data-open={String(isOpen)}
+			data-git-segment={gitLayer?.type === "git" ? gitLayer.segment : undefined}
 		>
+			<button type="button" onClick={() => onGitListArrival?.()}>
+				A Git list arrives
+			</button>
+			<button
+				type="button"
+				onClick={() => gitNavigation.onCloseFile("src/a.ts", "A", null)}
+			>
+				Discarded src/a.ts
+			</button>
+			<button
+				type="button"
+				onClick={() =>
+					gitNavigation.onCloseFile("src/a.ts", "A", {
+						path: "src/b.ts",
+						staged: true,
+					})
+				}
+			>
+				Discarded src/a.ts before src/b.ts
+			</button>
+			<button
+				type="button"
+				onClick={() => gitNavigation.onCloseFile("src/a.ts", "B", null)}
+			>
+				Discarded src/a.ts in B
+			</button>
+			<button
+				type="button"
+				onClick={() =>
+					gitNavigation.onSelectBranch({
+						ref: "origin/colleague",
+						remote: true,
+					})
+				}
+			>
+				Open origin/colleague
+			</button>
 			<button type="button" onClick={onClose}>
 				{isExpanded ? "Collapse sidebar" : "Close sidebar"}
 			</button>
@@ -914,11 +916,13 @@ describe("AppShell sidebar form and its switch", () => {
 		expect(screen.getByTestId("chat-panel").closest("[inert]")).toBeNull();
 	});
 
-	// docs/git-ui.md: at `expanded` a Git list is the sidebar's Git tab, so
-	// its URL leaves the main area to the chat. The same URL is the list page
-	// once the window is narrow.
-	it("leaves the main area to the chat beside a Git list at expanded", async () => {
-		setExpanded(true);
+	// docs/git-ui.md: a Git list is the sidebar's Git tab at every width, so
+	// its URL leaves the main area to the chat.
+	it.each([
+		true,
+		false,
+	])("leaves the main area to the chat under a Git list (expanded: %s)", async (expanded) => {
+		setExpanded(expanded);
 		renderAppShell("/w/A/git?session=a1");
 		await waitFor(() => {
 			expect(screen.getByTestId("chat-panel")).toHaveTextContent("a1");
@@ -926,12 +930,40 @@ describe("AppShell sidebar form and its switch", () => {
 		expect(screen.getByTestId("chat-panel")).not.toHaveAttribute(
 			"data-overlay",
 		);
+	});
 
-		resize(false);
-		expect(screen.getByTestId("chat-panel")).toHaveAttribute(
-			"data-overlay",
-			"git",
+	// Below `expanded` the list is in the drawer, so a list URL arriving opens
+	// it — on the arrival only: closing it leaves the reader on the chat.
+	it("opens the drawer for a Git list arriving, and lets it be closed", async () => {
+		const user = userEvent.setup();
+		renderAppShell("/w/A/s/a1");
+		await screen.findByRole("button", { name: "Open sidebar" });
+		expect(sidebarOpen()).toBe("false");
+
+		await user.click(
+			screen.getByRole("button", { name: "A Git list arrives" }),
 		);
+		expect(sidebarOpen()).toBe("true");
+
+		await user.click(screen.getByRole("button", { name: "Close sidebar" }));
+		expect(sidebarOpen()).toBe("false");
+	});
+
+	// The column's collapsed state is the reader's preference, kept across a
+	// route arriving at Git.
+	it("leaves a collapsed column collapsed when a Git list arrives", async () => {
+		const user = userEvent.setup();
+		setExpanded(true);
+		renderAppShell("/w/A/s/a1");
+		await user.click(
+			await screen.findByRole("button", { name: "Collapse sidebar" }),
+		);
+		expect(sidebarOpen()).toBe("false");
+
+		await user.click(
+			screen.getByRole("button", { name: "A Git list arrives" }),
+		);
+		expect(sidebarOpen()).toBe("false");
 	});
 });
 
@@ -975,9 +1007,9 @@ describe("AppShell git views outside a git repository", () => {
 	});
 });
 
-// The Git workspace follows the project list's rules (docs/project-ui.md §5):
-// the segment is in the URL, `changes` is the absence of the parameter, Back
-// walks the segments, and the last Back returns to the chat. Worktree A, for
+// The Git workspace's navigations (docs/git-ui.md#routes-segments-and-back).
+// The sidebar's segment control navigates nothing, so a list URL is reached
+// here as a link or the chat's review row reaches it: pushed. Worktree A, for
 // the same session adoption as below.
 describe("AppShell Git workspace", () => {
 	beforeEach(() => {
@@ -999,8 +1031,19 @@ describe("AppShell Git workspace", () => {
 	});
 
 	const panel = () => screen.getByTestId("chat-panel");
+	// A list URL is the chat, with the sidebar's Git tab on the list it names.
+	const gitSidebar = () => screen.getByTestId("session-sidebar");
 	const search = (router: ReturnType<typeof renderAppShell>) =>
 		router.state.location.search as { segment?: string; session?: string };
+	const pushList = async (
+		router: ReturnType<typeof renderAppShell>,
+		path: string,
+	) => {
+		await act(() => router.history.push(path));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(path.split("?")[0]),
+		);
+	};
 
 	it("opens the segment the URL names, and keeps it through the session redirect", async () => {
 		const router = renderAppShell("/w/A/git?segment=history");
@@ -1008,100 +1051,7 @@ describe("AppShell Git workspace", () => {
 		await waitFor(() => expect(search(router).session).toBe("a1"));
 		expect(router.state.location.pathname).toBe("/w/A/git");
 		expect(search(router).segment).toBe("history");
-		expect(panel()).toHaveAttribute("data-git-segment", "history");
-	});
-
-	it("leaves a history entry per segment, and the last Back returns to the chat", async () => {
-		const user = userEvent.setup();
-		const router = renderAppShell("/w/A/s/a1");
-		await waitFor(() => expect(panel()).toHaveTextContent("a1"));
-
-		await user.click(screen.getByRole("button", { name: "Git Changes" }));
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/git"),
-		);
-		// Changes is the absence of the parameter, never `segment=changes`.
-		expect(search(router)).toEqual({ session: "a1" });
-
-		await user.click(screen.getByRole("button", { name: "Git History" }));
-		await waitFor(() => expect(search(router).segment).toBe("history"));
-
-		router.history.back();
-		await waitFor(() =>
-			expect(panel()).toHaveAttribute("data-git-segment", "changes"),
-		);
-
-		router.history.back();
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/s/a1"),
-		);
-	});
-
-	// Otherwise a second press of the lit segment would cost the reader one more
-	// Back to get out.
-	it("adds no entry for the segment already on screen", async () => {
-		const user = userEvent.setup();
-		const router = renderAppShell("/w/A/s/a1");
-		await waitFor(() => expect(panel()).toHaveTextContent("a1"));
-
-		await user.click(screen.getByRole("button", { name: "Git Changes" }));
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/git"),
-		);
-		await user.click(screen.getByRole("button", { name: "Git Changes" }));
-
-		router.history.back();
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/s/a1"),
-		);
-	});
-
-	// docs/git-history-ui.md#url: back from a commit is the list it was picked
-	// from; History entered from another segment is History's default.
-	it("returns from a commit to History with the list's range and search", async () => {
-		const user = userEvent.setup();
-		const router = renderAppShell(
-			`/w/A/commit/${"a".repeat(40)}?session=a1&scope=all&q=lane`,
-		);
-		await waitFor(() =>
-			expect(panel()).toHaveAttribute("data-overlay", "commit"),
-		);
-
-		await user.click(screen.getByRole("button", { name: "Git History" }));
-
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/git"),
-		);
-		expect(search(router)).toEqual({
-			session: "a1",
-			segment: "history",
-			scope: "all",
-			q: "lane",
-		});
-
-		await user.click(screen.getByRole("button", { name: "Git Changes" }));
-		await waitFor(() => expect(search(router)).toEqual({ session: "a1" }));
-		await user.click(screen.getByRole("button", { name: "Git History" }));
-		await waitFor(() =>
-			expect(search(router)).toEqual({ session: "a1", segment: "history" }),
-		);
-	});
-
-	// A diff's way back goes up to its list: one reached from a link has no
-	// list behind it in the history, so the list takes the diff's place.
-	it("goes back from a diff opened by link to the list it belongs to", async () => {
-		const user = userEvent.setup();
-		const router = renderAppShell("/w/A/unstaged/src/a.ts?session=a1");
-		await waitFor(() =>
-			expect(panel()).toHaveAttribute("data-overlay", "diff"),
-		);
-
-		await user.click(screen.getByRole("button", { name: "Git Changes" }));
-
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/git"),
-		);
-		expect(search(router)).toEqual({ session: "a1" });
+		expect(gitSidebar()).toHaveAttribute("data-git-segment", "history");
 	});
 
 	it("replaces a discarded diff with the list, so Back skips it", async () => {
@@ -1165,7 +1115,9 @@ describe("AppShell Git workspace", () => {
 	it("pushes the review from the list, and again from another row", async () => {
 		const user = userEvent.setup();
 		const router = renderAppShell("/w/A/git?session=a1");
-		await waitFor(() => expect(panel()).toHaveAttribute("data-overlay", "git"));
+		await waitFor(() =>
+			expect(gitSidebar()).toHaveAttribute("data-git-segment", "changes"),
+		);
 
 		await user.click(screen.getByRole("button", { name: "Review src/b.ts" }));
 		await waitFor(() =>
@@ -1207,10 +1159,7 @@ describe("AppShell Git workspace", () => {
 		const user = userEvent.setup();
 		const router = renderAppShell("/w/A/s/a1");
 		await waitFor(() => expect(panel()).toHaveTextContent("a1"));
-		await user.click(screen.getByRole("button", { name: "Git Changes" }));
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/git"),
-		);
+		await pushList(router, "/w/A/git?session=a1");
 		await user.click(screen.getByRole("button", { name: "Review src/b.ts" }));
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe("/w/A/unstaged/src/b.ts"),
@@ -1339,10 +1288,7 @@ describe("AppShell Git workspace", () => {
 		const user = userEvent.setup();
 		const router = renderAppShell("/w/A/s/a1");
 		await waitFor(() => expect(panel()).toHaveTextContent("a1"));
-		await user.click(screen.getByRole("button", { name: "Git Changes" }));
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/git"),
-		);
+		await pushList(router, "/w/A/git?session=a1");
 
 		await user.click(screen.getByRole("button", { name: "Review src/b.ts" }));
 		await waitFor(() =>
@@ -1383,7 +1329,7 @@ describe("AppShell Git workspace", () => {
 		await user.click(
 			screen.getByRole("button", { name: "Discarded src/a.ts" }),
 		);
-		await expectPageKept(user, router, "/w/A/unstaged/src/b.ts");
+		await expectPageKept(router, "/w/A/unstaged/src/b.ts");
 	});
 
 	// The same path in another worktree is another file: a discard in B that
@@ -1399,7 +1345,7 @@ describe("AppShell Git workspace", () => {
 		await user.click(
 			screen.getByRole("button", { name: "Discarded src/a.ts in B" }),
 		);
-		await expectPageKept(user, router, "/w/A/unstaged/src/a.ts");
+		await expectPageKept(router, "/w/A/unstaged/src/a.ts");
 	});
 
 	/**
@@ -1408,14 +1354,10 @@ describe("AppShell Git workspace", () => {
 	 * there before the press only if nothing replaced it.
 	 */
 	async function expectPageKept(
-		user: ReturnType<typeof userEvent.setup>,
 		router: ReturnType<typeof renderAppShell>,
 		pathname: string,
 	) {
-		await user.click(screen.getByRole("button", { name: "Git History" }));
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/git"),
-		);
+		await pushList(router, "/w/A/git?segment=history&session=a1");
 		router.history.back();
 		await waitFor(() => expect(router.state.location.pathname).toBe(pathname));
 	}
@@ -1424,7 +1366,7 @@ describe("AppShell Git workspace", () => {
 		const user = userEvent.setup();
 		const router = renderAppShell("/w/A/git?segment=branches&session=a1");
 		await waitFor(() =>
-			expect(panel()).toHaveAttribute("data-git-segment", "branches"),
+			expect(gitSidebar()).toHaveAttribute("data-git-segment", "branches"),
 		);
 
 		await user.click(screen.getByRole("button", { name: "Leave the page" }));
@@ -1440,7 +1382,7 @@ describe("AppShell Git workspace", () => {
 		const user = userEvent.setup();
 		const router = renderAppShell("/w/A/git?segment=branches&session=a1");
 		await waitFor(() =>
-			expect(panel()).toHaveAttribute("data-git-segment", "branches"),
+			expect(gitSidebar()).toHaveAttribute("data-git-segment", "branches"),
 		);
 
 		await user.click(
@@ -1522,7 +1464,7 @@ describe("AppShell Git workspace", () => {
 		const user = userEvent.setup();
 		const router = renderAppShell("/w/A/git?segment=branches&session=a1");
 		await waitFor(() =>
-			expect(panel()).toHaveAttribute("data-git-segment", "branches"),
+			expect(gitSidebar()).toHaveAttribute("data-git-segment", "branches"),
 		);
 		await user.click(
 			screen.getByRole("button", { name: "Open origin/colleague" }),
@@ -1540,7 +1482,7 @@ describe("AppShell Git workspace", () => {
 
 		router.history.back();
 		await waitFor(() =>
-			expect(panel()).toHaveAttribute("data-git-segment", "branches"),
+			expect(gitSidebar()).toHaveAttribute("data-git-segment", "branches"),
 		);
 	});
 
@@ -1570,7 +1512,7 @@ describe("AppShell Git workspace", () => {
 		await openBranch("topic");
 		await user.click(screen.getByRole("button", { name: "Deleted topic" }));
 		await waitFor(() =>
-			expect(panel()).toHaveAttribute("data-git-segment", "branches"),
+			expect(gitSidebar()).toHaveAttribute("data-git-segment", "branches"),
 		);
 		expect(router.state.location.search).toEqual({
 			session: "a1",
@@ -2152,6 +2094,15 @@ describe("AppShell correcting the session under a page", () => {
 	const panel = () => screen.getByTestId("chat-panel");
 	const search = (router: ReturnType<typeof renderAppShell>) =>
 		router.state.location.search as { segment?: string; session?: string };
+	const pushList = async (
+		router: ReturnType<typeof renderAppShell>,
+		path: string,
+	) => {
+		await act(() => router.history.push(path));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(path.split("?")[0]),
+		);
+	};
 
 	// A switch made from the Git workspace stays in it — also into a worktree
 	// whose first session is still being made, as a just-created one's is.
@@ -2206,10 +2157,7 @@ describe("AppShell correcting the session under a page", () => {
 		const user = userEvent.setup();
 		const router = renderAppShell("/w/B/s/b1");
 		await waitFor(() => expect(panel()).toHaveTextContent("b1"));
-		await user.click(screen.getByRole("button", { name: "Git Changes" }));
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/B/git"),
-		);
+		await pushList(router, "/w/B/git?session=b1");
 		const length = router.history.length;
 
 		await user.click(

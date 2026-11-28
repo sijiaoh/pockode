@@ -22,13 +22,14 @@ A path listed in `conflicted` — a merge, rebase, cherry-pick, revert or stash 
 
 ## The Changes segment
 
-### Below `expanded`
+### The list
 
-The list is the drawer's — the sidebar's Git tab, the drawer's width, under the worktree switcher and the tab bar ([sidebar-ui.md](sidebar-ui.md#the-git-tab)) — and the `/git` list page draws the same list full width while it is being retired. The page is drawn here:
+The list is the sidebar's Git tab ([sidebar-ui.md](sidebar-ui.md#the-git-tab)), drawn here in the drawer, under the worktree switcher and the tab bar; in the column [at `expanded`](#at-expanded) it is the same list:
 
 ```
 ┌──────────────────────────────────┐
-│ ←  Git                           │  app header
+│ ▣ review                       ✕ │  worktree switcher
+│ Sessions  Files  [Git]  Project  │  tab bar
 ├──────────────────────────────────┤
 │ ⑂ feature/git-ui      ↓ Pull 2   │  top bar (unchanged)
 ├──────────────────────────────────┤
@@ -80,18 +81,7 @@ Top to bottom: **Conflicts**, only while there are any; **Unstaged**; **Staged**
 
 The row is the L4 row (`SidebarListItem` with `min-h-[44px]`, here two lines tall), with the usual active treatment while its side is open in the review — in the main area beside the list at `expanded`, or under the drawer below it. Of a partly staged file's two rows only the one on the side under review is lit; a conflict's row is lit whenever its file is open. The stage button and `⋯` are siblings of the row's button, never nested inside it.
 
-**In a list 600px wide or more** (`@git-row:`, measured on the list's scroll box — the threshold and why are [git-ui.md](git-ui.md#rows-follow-their-columns-width)'s) the row is one line, its details on the name's baseline:
-
-```
-+  name.tsx   …/components/Git · Renamed from x  ……………  +12 −3  ⋯
-```
-
-- The name keeps its natural width up to **60% of the text cell**, then its stem truncates as before.
-- The details — the same element, so `aria-describedby` still points at it — take the rest, 12px after the name. Inside them nothing changes: the directory still gives way first, from the head, and the status words last. Past their natural width the room is left blank before the counts.
-- **The path is not a column.** File names vary too much: a fixed name column would cut long names and leave holes after short ones, and in tree mode the indent already staggers where rows start. What lines up is the right side: the counts stay against the `⋯`, as in the narrow row.
-- Unchanged: the stage button's gutter, the tree indent, `min-h-[44px]`, folder rows (already one line) and the `line-through` on a deleted file's name alone.
-
-**`title`s**, in both layouts: the name span carries the file name, the directory span the directory, the status words span the whole words (`Renamed from <old path>`) — each is what that span may cut.
+**`title`s**: the name span carries the file name, the directory span the directory, the status words span the whole words (`Renamed from <old path>`) — each is what that span may cut.
 
 **Status words on line 2** (the status letter column goes; a word says it once, in full), of the row's side:
 
@@ -235,7 +225,7 @@ The review layer is the `diff` layer redesigned: one file at a time, in [review 
 └──────────────────────────────────┘
 ```
 
-**App header.** `FilePageHeader`, as on every file screen: the file name as the title, tappable to open the working-tree file (`Open <file>`) — except for a deleted file, where it is plain text — and its folder as the subtitle, truncated rather than wrapped. `←` goes to the parent, the Changes list (`Back to changes`), the way every way out of the review does ([below](#what-the-two-bottom-buttons-say)). At `expanded` the same press is drawn as the way back to the chat: the Changes list's URL is the chat there, with the list in the sidebar beside it ([At `expanded`](#at-expanded)).
+**App header.** `FilePageHeader`, as on every file screen: the file name as the title, tappable to open the working-tree file (`Open <file>`) — except for a deleted file, where it is plain text — and its folder as the subtitle, truncated rather than wrapped. `←` goes to the parent, the Changes list, the way every way out of the review does ([below](#what-the-two-bottom-buttons-say)). It is drawn as the way back to the chat (`Back to chat`), at every width: the Changes list's URL is the chat, with the list in the sidebar ([At `expanded`](#at-expanded)).
 
 **Review toolbar**, the file screens' `ViewToolbar` ([file-actions-ui.md](file-actions-ui.md#two-zones)), one row, `min-h-[44px]`, under the app header:
 
@@ -530,9 +520,9 @@ The commit's diff takes everything above from the same code (`useLineSelection`,
 └──────────────────────────┴──────────────────────────────────────────┘
 ```
 
-- The Changes list is the sidebar's Git tab and the review is the main area, across its whole width ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)): the same URL, the file name as the app header's title, the row on screen lit in the list and brought into view. The `←` is drawn as the way back to the chat, which is what the Changes list's URL shows there; so is the bottom bar's `Back to changes` on a clean tree or a conflict's last file, which keeps its words and lands on the chat with the Changes list beside it.
+- The Changes list is the sidebar's Git tab and the review is the main area, across its whole width ([git-ui.md](git-ui.md#the-sidebars-list-and-the-detail)), as below `expanded`: the same URL, the same `←`, the row on screen lit in the list and brought into view. The bottom bar's `Back to changes` on a clean tree or a conflict's last file keeps its words and lands on the chat, the Changes list's URL.
 - **Changes are on screen without opening anything**: with nothing open the main area is the chat, and the sidebar's Git tab, once selected, shows the list, as the sidebar's Git panel once did.
-- **Split view**: a `Columns2` toggle in the toolbar, `Side by side` / `Inline`, `aria-pressed`, remembered (`pockode:gitReviewSplit`). Default inline. It is offered only at `expanded` — below it there is no width for two columns — and follows the tier, not the measured width, as the layout does ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)); at 1024 with an open sidebar the main area is narrow enough that inline is the better choice, which is why it is the default. Split keeps wrap, word highlight and collapsed context: the separator row carries its label on the old side, and a press on either half expands it — unwrapped, each side is a table of its own and the new side's half of the row is an empty placeholder whose buttons are in the other table (`components/ui/collapsedContext.ts`). Unwrapped, each half also scrolls sideways on its own, in step with the other, rather than handing that to the page as inline view does. A commit's file diff stays inline: the toggle is the review's.
+- **Split view**: a `Columns2` toggle in the toolbar, `Side by side` / `Inline`, `aria-pressed`, remembered (`pockode:gitReviewSplit`). Default inline. It is offered only at `expanded` — below it there is no width for two columns — and follows the tier, not the measured width, as the layout does ([git-ui.md](git-ui.md#the-sidebars-list-and-the-detail)); at 1024 with an open sidebar the main area is narrow enough that inline is the better choice, which is why it is the default. Split keeps wrap, word highlight and collapsed context: the separator row carries its label on the old side, and a press on either half expands it — unwrapped, each side is a table of its own and the new side's half of the row is an empty placeholder whose buttons are in the other table (`components/ui/collapsedContext.ts`). Unwrapped, each half also scrolls sideways on its own, in step with the other, rather than handing that to the page as inline view does. A commit's file diff stays inline: the toggle is the review's.
 - Staging or unstaging a file from the list while it is in the review changes the review's buttons with it, since both read the same status.
 - **The file's actions are in the review's toolbar**, at its end: the bottom of the screen is the composer's alone ([git-ui.md](git-ui.md#where-a-details-actions-go)). The buttons keep their full labels — the toolbar's spacer is what gives way — and fit at 480px ([file-actions-ui.md](file-actions-ui.md#widths)). The commit hint, which on a phone is a line above the bottom bar's buttons, is a line under the toolbar.
 - Two primary buttons are on screen at once: the list's in its bottom bar in the sidebar, the review's in its toolbar. On the last file both read `Commit n files` and open the same sheet.

@@ -48,10 +48,10 @@ const COLLAPSED_FILE_ROWS = 3;
 
 interface Props {
 	/**
-	 * Over a detail: one line, no actions — they are over the list, one Back
-	 * away or in the sidebar beside it, and the diff needs the room. The whole
-	 * banner is only ever over a list, and is laid out for the narrowest of
-	 * them: the sidebar, and the `/git` page.
+	 * Over a detail: one line, no actions — they are over the list, in the
+	 * sidebar beside or over the detail, and the diff needs the room. The
+	 * whole banner is only ever over the list, and is laid out for its width:
+	 * the sidebar's.
 	 */
 	compact: boolean;
 	/** Opens a conflicted file's review layer. */

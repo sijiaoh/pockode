@@ -302,8 +302,8 @@ export function BranchActionRows({ row, head, actions, onAct }: RowsProps) {
  * The branch failures — a switch's, a delete's, a merge handoff's — in the
  * one capped box they share, on whichever surface holds them
  * (docs/git-branches-ui.md#the-pinned-area): the list's pinned area, or the
- * top of a narrow branch detail. Each its own, never merged: two failures are
- * two things the user has not acknowledged yet.
+ * top of a branch detail while that list is off screen. Each its own, never
+ * merged: two failures are two things the user has not acknowledged yet.
  */
 export function PinnedBranchFailures({
 	checkout,

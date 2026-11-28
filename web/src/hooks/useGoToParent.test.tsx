@@ -220,15 +220,6 @@ describe("useGoToParent", () => {
 		expect(behind()).toEqual([CHAT]);
 	});
 
-	// The narrow list's ← skips the segments walked through to the chat.
-	it("goes from a list to the chat past the other segments", async () => {
-		const { up, here, behind } = setup([CHAT, CHANGES, HISTORY, BRANCHES]);
-
-		await up({ type: "git", segment: "branches" });
-		expect(here()).toBe(CHAT);
-		expect(behind()).toEqual([]);
-	});
-
 	// The pages over the chat other than Git's go up the same way
 	// (docs/project-ui.md §5.1): a file paged through, its source switched,
 	// then ←, and Back from the chat is not a file.

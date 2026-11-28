@@ -50,8 +50,7 @@ interface Props {
 	activeBranchKey: string | null;
 	/**
 	 * Set while the lit row is wanted on screen; called once the list has
-	 * scrolled to it. Left out where the list keeps its own place (the `/git`
-	 * page).
+	 * scrolled to it.
 	 */
 	reveal?: () => void;
 	mergeHandoff: BranchMergeHandoff;
@@ -63,11 +62,9 @@ interface Props {
 		next: { path: string; staged: boolean } | null,
 	) => void;
 	onSelectCommit: (hash: string) => void;
-	/**
-	 * Changes' `onShowFileHistory` and History's `onShowHistory`: left out
-	 * where the URL holds the list.
-	 */
-	onShowFileHistory?: (path: string) => void;
+	/** See `ChangesSection`'s. */
+	onShowFileHistory: (path: string) => void;
+	/** See `HistorySection`'s. */
 	onShowHistory?: (next: HistoryQuery) => void;
 	/** See `ChangesSection`'s. */
 	onOpenedFile?: () => void;
@@ -76,8 +73,8 @@ interface Props {
 }
 
 /**
- * The segment control and the list under it: the sidebar's Git tab, and the
- * `/git` page — one list wherever it is drawn, so the two cannot drift.
+ * The segment control and the list under it, as the sidebar's Git tab draws
+ * them at every width.
  */
 function GitSegmentList({
 	segment,

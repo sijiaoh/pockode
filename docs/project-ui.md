@@ -814,7 +814,9 @@ failure this app had:
   after paging A → B → C, ← then Back landed on C. Going up instead takes every
   page opened under the parent off the way back.
 - **A segment is a place, a setting is not.** A segment has its own URL and
-  Back walks the segments (§5). A History search, its range or a file filter
+  Back walks the segments (§5). The Git workspace's segments are the one
+  exception: they turn the sidebar rather than the page, as its tabs do
+  ([git-ui.md](git-ui.md#the-segment-is-the-sidebars)). A History search, its range or a file filter
   is a setting of the list on screen, like wrap or flat-and-tree: written into
   the URL so a reload keeps it, but by replace, so Back leaves the page instead
   of unwinding what was chosen on it.
@@ -1173,7 +1175,7 @@ a press.
   in a run, one file after another, where a story is read one at a time — and
   keeps its list beside the detail by putting it in the sidebar's Git tab
   rather than in a column of the main panel; it says why in
-  [git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail).
+  [git-ui.md](git-ui.md#the-sidebars-list-and-the-detail).
 - **Reordering, priorities, due dates.** Nothing in the data model carries them
   and nothing in the page's job needs them.
 - **Grouping by worktree or role.** Both are slots on the row and neither is a

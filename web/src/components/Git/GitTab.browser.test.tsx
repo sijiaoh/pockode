@@ -12,16 +12,16 @@ import {
 import { gitOperationActions } from "../../lib/gitOperationStore";
 import { makeBranch, makeBranches, makeHead } from "../../test/gitFixtures";
 import type { GitCommit, GitLogResult, GitStatus } from "../../types/git";
-import type { GitLayer } from "../../types/overlay";
+import type { GitDetail } from "../../types/overlay";
 import GitTab, { type GitNavigation } from "./GitTab";
 import GitWorkspace from "./GitWorkspace";
 import { pinnedHeight } from "./revealRow";
 
-// What jsdom cannot say: how the drawer's Git tab and the `/git` page share a
-// phone's height while an operation is in progress. The whole operation
-// banner is taller than they leave the list, so its details give way — they
-// scroll between its header and its actions — and the list keeps about three
-// rows on screen, below what it pins and above the commit bar. And at a 320px
+// What jsdom cannot say: how the drawer's Git tab shares a phone's height
+// with an operation in progress. The whole operation banner is taller than
+// the tab leaves the list, so its details give way — they scroll between its
+// header and its actions — and the list keeps about three rows on screen,
+// below what it pins and above the commit bar. And at a 320px
 // phone's 264px drawer, that the segments, the banner's two ways out and
 // History's header still fit across.
 
@@ -83,18 +83,6 @@ vi.mock("./BranchBar", async (importOriginal) => {
 		...(await importOriginal<typeof import("./BranchBar")>()),
 		default: () =>
 			createElement("div", { className: "h-[45px] shrink-0" }, "branch bar"),
-	};
-});
-vi.mock("../Layout/PageHeader", async (importOriginal) => {
-	const { createElement } = await import("react");
-	return {
-		...(await importOriginal<typeof import("../Layout/PageHeader")>()),
-		default: () =>
-			createElement(
-				"div",
-				{ "data-testid": "page-header", className: "h-[44px] shrink-0" },
-				"Git",
-			),
 	};
 });
 // A detail is its own scroll box, as the real ones are.
@@ -166,7 +154,6 @@ function seed(queryClient: QueryClient) {
 }
 
 const navigation: GitNavigation = {
-	onSelectSegment: () => {},
 	onSelectFile: () => {},
 	onCloseFile: () => {},
 	onSelectCommit: () => {},
@@ -202,19 +189,16 @@ function renderTab(width: number, height: number) {
 	);
 }
 
-/** The `/git` page as the main area holds it on a phone. */
-function renderPage(width: number, height: number, layer: GitLayer) {
+/** A Git detail as the main area holds it on a phone. */
+function renderDetail(width: number, height: number, detail: GitDetail) {
 	renderIn(
 		width,
 		height,
 		<GitWorkspace
-			layer={layer}
-			onSelectSegment={() => {}}
+			detail={detail}
 			onSelectFile={() => {}}
 			onSelectCommit={() => {}}
-			onSelectBranch={() => {}}
 			onRepointBranch={() => {}}
-			onCloseFile={() => {}}
 		/>,
 	);
 }
@@ -227,7 +211,7 @@ function scrollerOf(el: Element): HTMLElement {
 	}
 	throw new Error("no scroller");
 }
-/** What scrolls once nothing else can give way: the tab's or the page's. */
+/** What scrolls once nothing else can give way: the tab's. */
 const column = () => scrollerOf(banner());
 /** The banner's details: the scroll box its conflicted files are in. */
 const details = () =>
@@ -328,31 +312,9 @@ describe("GitTab mid-operation, on a phone", () => {
 	});
 });
 
-describe("The /git page mid-operation, on a phone", () => {
-	const list: GitLayer = { type: "git", segment: "changes" };
-
-	it("gives the banner's details way before the list's rows", () => {
-		renderPage(375, 667, list);
-
-		const files = scrollerOf(fileRows()[0]);
-		expect(visibleRows(files, fileRows())).toBeGreaterThanOrEqual(2);
-		expectBannerGivesWay();
-	});
-
-	it("scrolls under its header where nothing fits (landscape)", () => {
-		renderPage(667, 375, list);
-
-		expect(scrolls(column())).toBe(true);
-		// Above what scrolls, so Back stays on screen.
-		expect(column().contains(screen.getByTestId("page-header"))).toBe(false);
-		expect(scrolls(banner())).toBe(false);
-		expectWithin(screen.getByRole("button", { name: "Abort" }), banner());
-		const files = scrollerOf(fileRows()[0]);
-		expect(visibleRows(files, fileRows())).toBeGreaterThanOrEqual(2);
-	});
-
-	it("leaves a detail its own scrolling", () => {
-		renderPage(375, 667, {
+describe("A Git detail mid-operation, on a phone", () => {
+	it("leaves the detail its own scrolling under the one-line banner", () => {
+		renderDetail(375, 667, {
 			type: "diff",
 			path: "src/file-0.ts",
 			staged: false,

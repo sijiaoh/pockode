@@ -46,7 +46,6 @@ import {
 	type FileStatus,
 	stageFailureSummary,
 } from "../../types/git";
-import { fileHistoryOverlay } from "../../types/overlay";
 import { describeGitFailure } from "../../utils/gitErrors";
 import { Spinner } from "../ui";
 import ChangedFileMenu from "./ChangedFileMenu";
@@ -77,11 +76,10 @@ interface Props {
 	/** Set while the lit row is wanted on screen; called once it is. */
 	reveal?: () => void;
 	/**
-	 * Takes `History of this file` in place of navigating to that list: set
-	 * where the route names a page the list must leave alone (the sidebar's
-	 * list, except beside the bare list at `expanded`).
+	 * Takes `History of this file`, which turns the sidebar's list rather than
+	 * navigating: the route names a page the main area keeps (docs/sidebar-ui.md#the-git-tab).
 	 */
-	onShowFileHistory?: (path: string) => void;
+	onShowFileHistory: (path: string) => void;
 	/**
 	 * Called once `Open file` has put the file in the main area, for the
 	 * drawer the list is drawn in to come down behind it.
@@ -231,15 +229,9 @@ function ChangesSection({
 	const openHistory = useCallback(
 		(path: string) => {
 			setMenu(null);
-			if (onShowFileHistory) {
-				onShowFileHistory(path);
-				return;
-			}
-			navigate(
-				overlayToNavigation(fileHistoryOverlay(path), routeWorktree, sessionId),
-			);
+			onShowFileHistory(path);
 		},
-		[navigate, routeWorktree, sessionId, onShowFileHistory],
+		[onShowFileHistory],
 	);
 
 	const discardFile = useCallback((file: ChangedFile) => {
@@ -284,7 +276,7 @@ function ChangesSection({
 			{/* No vertical padding here: the sticky header pins to this box's
 			    padding edge, and would leave a gap above it for rows to show
 			    through. */}
-			<div ref={scrollerRef} className={`@container ${SEGMENT_LIST_SCROLLER}`}>
+			<div ref={scrollerRef} className={SEGMENT_LIST_SCROLLER}>
 				{isLoading ? (
 					<div className="flex items-center justify-center p-8">
 						<Spinner variant="current" className="text-th-text-muted" />

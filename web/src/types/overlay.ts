@@ -87,13 +87,10 @@ export type OverlayState =
 	| { type: "schedule-detail"; scheduleId: string }
 	| null;
 
-// The Git workspace's list page is here and its details are not: a list's
-// bottom belongs to its commit bar and holds no code to talk about, while a
-// detail is where the user reads what the agent changed and tells it what to
-// change next (docs/git-ui.md). At `expanded` a list URL is the chat, so read
-// this of `mainAreaOverlay`.
-const composerHiddenOverlays: NonNullable<OverlayState>["type"][] = [
-	"git",
+// The Git workspace's details are not here: a detail is where the user reads
+// what the agent changed and tells it what to change next (docs/git-ui.md).
+// A Git list URL is the chat (`mainAreaOverlay`), composer and all.
+const composerHiddenOverlays: NonNullable<MainAreaOverlay>["type"][] = [
 	"work-list",
 	"work-detail",
 	"agent-role-list",
@@ -109,21 +106,23 @@ const composerHiddenOverlays: NonNullable<OverlayState>["type"][] = [
  * user to it.
  */
 export function overlayKeepsComposer(
-	overlay: OverlayState | undefined,
+	overlay: MainAreaOverlay | undefined,
 ): boolean {
 	return !overlay || !composerHiddenOverlays.includes(overlay.type);
 }
 
+/** An overlay the main area draws: anything but a Git list. */
+export type MainAreaOverlay = Exclude<OverlayState, { type: "git" }>;
+
 /**
- * What of `overlay` the main area draws. At `expanded` a Git list is the
- * sidebar's Git tab, so the main area beside it is the chat; only a detail
- * takes the main area over (docs/git-ui.md). The same URL at either width.
+ * What of `overlay` the main area draws. A Git list is the sidebar's Git
+ * tab, so the main area under it is the chat; only a detail takes the main
+ * area over (docs/git-ui.md).
  */
 export function mainAreaOverlay(
 	overlay: OverlayState | undefined,
-	isExpanded: boolean,
-): OverlayState | undefined {
-	return isExpanded && overlay?.type === "git" ? undefined : overlay;
+): MainAreaOverlay | undefined {
+	return overlay?.type === "git" ? undefined : overlay;
 }
 
 /**
@@ -141,6 +140,9 @@ export type GitLayer = Extract<
 		type: "git" | "diff" | "branch" | "commit" | "commit-diff" | "commit-file";
 	}
 >;
+
+/** A Git layer the main area draws: any but the list. */
+export type GitDetail = Exclude<GitLayer, { type: "git" }>;
 
 export function gitLayerOf(overlay: OverlayState | undefined): GitLayer | null {
 	switch (overlay?.type) {

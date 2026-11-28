@@ -144,8 +144,8 @@ the page:
 
 | The press | Where it lands |
 |---|---|
-| The target is the route's session, on a page that keeps the composer under it — a Git detail, or at `expanded` a Git list URL, whose list is the sidebar's beside the chat (`overlayKeepsComposer` of `mainAreaOverlay`, [git-ui.md](git-ui.md#the-composer)) | **In place.** Nothing navigates: the draft and the reveal land in the composer under the page, and the user stays on the diff, commit or branch the message is about — the next thing they want to see is what the agent does to it |
-| The target is the route's session, on a page without the composer — a Git list | The target session's chat route is **pushed**, in the workspace's worktree |
+| The target is the route's session, on a page that keeps the composer under it — a Git detail, or a Git list URL, whose list is the sidebar's beside or over the chat (`overlayKeepsComposer` of `mainAreaOverlay`, [git-ui.md](git-ui.md#the-composer)) | **In place.** Nothing navigates: the draft and the reveal land in the composer under the page, and the user stays on the diff, commit or branch the message is about — the next thing they want to see is what the agent does to it |
+| The target is the route's session, on a page without the composer — a Stories page, say, under the drawer's Git list | The target session's chat route is **pushed**, in the workspace's worktree |
 | A new session ([§1.4](#14-no-current-session)) | Pushed, from any page: whatever composer is on the page is not the target's |
 
 **From the drawer.** Below `expanded` the sidebar's Git list is a drawer over
@@ -153,7 +153,7 @@ the page, so "the page" in the table is the one under the drawer. The drawer
 comes down once the draft lands, not at the press; when and why is
 [sidebar-ui.md](sidebar-ui.md#a-handoff-closes-the-drawer-when-it-lands)'s.
 
-The push keeps Back meaningful: Back returns to the Git screen the user came
+The push keeps Back meaningful: Back returns to the page the user came
 from, with its selection and scroll (a diff's selected lines excepted,
 [git-changes-ui.md](git-changes-ui.md#selecting)), if the user decides not to send
 after all.
@@ -271,7 +271,7 @@ send mid-turn is the user's call, in the composer.
 | Merging text into a draft | `utils/discardedMessage.ts`'s text half of `restoreIntoDraft`, moved to a neutral `utils/draftText.ts` (`appendToDraft(draft, text)`), beside `insertIntoDraft(draft, text, at)`, which returns the draft and where the caret goes | *Restore to input* and the handoff call the one append, so "never over the user's words" has one definition; the insert keeps the same two rules |
 | The handoff | `hooks/usePrefillComposer.ts`, returning `prefill(text)`, `insert(text)`, `isPending`, `error` and `dismissError` | Resolves the target ([§1.1](#11-which-session)), creates if needed, writes, files the reveal request, pushes the route unless the composer is already on the page ([§1.3](#13-landing-in-the-composer)). Every later entry calls this; none writes `inputStore` itself |
 | The composer's caret | `inputActions.registerCaret` / `readCaret` in `inputStore`: a module-level map of readers by session, not store state — nothing renders from it | Registered by `InputBar` while it draws the session, unregistered on unmount |
-| Whether the composer is on the page | `overlayKeepsComposer` in `types/overlay.ts`, of `mainAreaOverlay` — what the main area draws at this width | The one rule, read by `ChatPanel`, which draws the composer, and by the handoff |
+| Whether the composer is on the page | `overlayKeepsComposer` in `types/overlay.ts`, of `mainAreaOverlay` — what the main area draws | The one rule, read by `ChatPanel`, which draws the composer, and by the handoff |
 | The reveal request | `inputStore`, a non-persisted one-shot keyed by session (`reveals`, `requestReveal`, `takeReveal`): `PrefillReveal`, how the text landed (`ready` / `added`) and, after an insert, the caret offset | Consumed by `InputBar` |
 | Creating the session | `lib/sessionCreate.ts` (`createSession`) | The one create `useSession` and the handoff share, so concurrent callers join one request |
 | The ring | `.composer-arrival` in `index.css` | A keyframe animation, so the ring is there at once and only its going fades |
@@ -402,24 +402,22 @@ under the given view plus its side by `reviewSideOf`. The row's
 press is `AppShell`'s `handleOpenReview`, which calls it on the status and the
 view in `gitChangesViewStore` as they are at the press. (The list once had a
 `Review` button of its own doing the same; it went, a row's press being the way
-into the review — [git-changes-ui.md](git-changes-ui.md#below-expanded).) The route
+into the review — [git-changes-ui.md](git-changes-ui.md#the-list).) The route
 carries the current `session`, so the header's way back names this chat.
 
 - **Push**, like every entry into the workspace. The system Back returns to
   the chat.
 - **Leaving the review** follows the review's rule: `←` goes up to the Changes
-  list ([project-ui.md §5.1](project-ui.md#51-back-up-and-replace)). Opened from
-  the chat, the review has no list behind it, so the list takes the place of
-  the files read (`useGoToParent`), and from there `←` returns to the chat. A
-  commit made in the review ends on the list too, where any unstaged files are
-  waiting. Taking the user straight back to the chat would skip the list at the
-  moment it is most useful.
-- At `expanded` the same route is the first file across the main area, with
-  the sidebar turned to its Git tab and the file's row lit and brought into
-  view ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)) —
-  the turn is for any detail opened from outside the tab, nothing special for
-  this entry. Leaving the review lands on the Changes list's URL, which there
-  is the chat with the list beside it.
+  list ([project-ui.md §5.1](project-ui.md#51-back-up-and-replace)), whose URL
+  is the chat with the list in the sidebar. Opened from the chat, the review
+  has no list behind it, so the list's URL takes the place of the files read
+  (`useGoToParent`). A commit made in the review ends there too; any unstaged
+  files left are in the sidebar's Changes list, one drawer-open away below
+  `expanded`.
+- The route is the first file across the main area, with the sidebar turned
+  to its Git tab and the file's row lit and brought into view
+  ([git-ui.md](git-ui.md#arriving-at-git)) — the turn is for any detail opened
+  from outside the tab, nothing special for this entry.
 - **The file is not known at render.** It is computed at the press from the
   status as it is then, so a file committed between render and press is never
   opened. A cached status nothing has invalidated is used as it is; one that

@@ -1,34 +1,25 @@
-import { CoveredSurface, useIsExpanded } from "@pockode/shared";
+import { useIsExpanded } from "@pockode/shared";
 import { useSharedMergeHandoff } from "../../hooks/useBranchMergeHandoff";
 import { useAutoFetch } from "../../hooks/useGitSync";
 import { useGoToParent } from "../../hooks/useGoToParent";
 import { useCurrentWorktree } from "../../hooks/useRouteState";
 import type { BranchRow } from "../../lib/gitBranches";
 import { useWorktreeStore } from "../../lib/worktreeStore";
-import type { BranchRef, GitLayer, GitSegment } from "../../types/overlay";
-import {
-	branchRowKey,
-	gitSegmentOf,
-	historyQueryOf,
-} from "../../types/overlay";
-import PageHeader from "../Layout/PageHeader";
+import type { BranchRef, GitDetail } from "../../types/overlay";
+import { branchRowKey } from "../../types/overlay";
 import { detailActionsPlacement } from "../ui";
-import BranchBar from "./BranchBar";
 import BranchDetail from "./BranchDetail";
 import CommitDiffView from "./CommitDiffView";
 import CommitFileView from "./CommitFileView";
 import CommitView from "./CommitView";
 import DiffView from "./DiffView";
-import GitSegmentList, { activeRowsOf } from "./GitSegmentList";
 import OperationBanner from "./OperationBanner";
 
 interface Props {
-	layer: GitLayer;
-	/** Opens a segment's list. */
-	onSelectSegment: (segment: GitSegment) => void;
+	/** The detail the route names; a list URL is the chat (`mainAreaOverlay`). */
+	detail: GitDetail;
 	onSelectFile: (path: string, staged: boolean) => void;
 	onSelectCommit: (hash: string) => void;
-	onSelectBranch: (branch: BranchRef) => void;
 	/**
 	 * Replaces the detail of `from` with `to`'s, or with the Branches list —
 	 * only while that detail is still the one open in `worktree`.
@@ -38,20 +29,14 @@ interface Props {
 		to: BranchRef | null,
 		worktree: string,
 	) => void;
-	/** Moves the review off a file just discarded from the list. */
-	onCloseFile: (
-		path: string,
-		worktree: string,
-		next: { path: string; staged: boolean } | null,
-	) => void;
 	/**
-	 * Whether the sidebar's Git list is on screen beside this, at `expanded`:
-	 * its Git tab selected and the column not collapsed. What a detail's
-	 * presses report is then the list's to show, as it is beside a list
+	 * Whether the sidebar's Git list is on screen: its Git tab selected, and
+	 * the column not collapsed or the drawer open. What a detail's presses
+	 * report is then the list's to show
 	 * (docs/git-branches-ui.md#the-pinned-area); without it the detail shows
 	 * it, since nothing else on screen would.
 	 */
-	listBeside?: boolean;
+	listShown?: boolean;
 	/**
 	 * Whether the chat's composer under a detail holds a soft keyboard, which
 	 * takes a detail's action bar off the screen (`DetailActionsPlacement`).
@@ -60,56 +45,40 @@ interface Props {
 }
 
 /**
- * The Git workspace (`/git`) in the main area.
- *
- * Below `expanded` it is a page of its own: three segments — Changes,
- * History, Branches — under a top bar naming the branch, and the diff, commit
- * and branch pages as layers that cover the list. At `expanded` the list is
- * the sidebar's Git tab (`GitTab`), and this is only the detail open from it,
- * across the whole main area; a list URL there is the chat
- * (`mainAreaOverlay`), so this is never handed one. The same URL is either:
- * what changes with the width is where its layers are on screen.
+ * The Git workspace in the main area: the detail open from the sidebar's Git
+ * tab (`GitTab`) — a diff, a commit, a branch, a commit's file — at every
+ * width. The list is the tab's: the column at `expanded`, the drawer below.
  */
 function GitWorkspace({
-	layer,
-	onSelectSegment,
+	detail,
 	onSelectFile,
 	onSelectCommit,
-	onSelectBranch,
 	onRepointBranch,
-	onCloseFile,
-	listBeside = false,
+	listShown = false,
 	keyboardUp = false,
 }: Props) {
-	const isExpanded = useIsExpanded();
-	const actionsAt = detailActionsPlacement(isExpanded, keyboardUp);
+	const actionsAt = detailActionsPlacement(useIsExpanded(), keyboardUp);
 	const worktree = useWorktreeStore((s) => s.current);
 	// The page's own, which the store catches up with only after a switch.
 	const urlWorktree = useCurrentWorktree();
-	// Here rather than in BranchBar: it belongs to arriving in the workspace,
-	// which this component lives exactly as long as; the bar is only where its
-	// failure is shown. The sidebar's Git tab arrives too, and the two
-	// cannot both start one: a fetch running is never started again.
+	// Here as well as in the sidebar's Git tab: a detail opened from outside
+	// the list — a link, the chat's review row — arrives in the workspace too.
+	// The two cannot both start one: a fetch running is never started again.
 	useAutoFetch();
 	const mergeHandoff = useSharedMergeHandoff();
-	// Always a segment: every layer has one.
-	const segment = gitSegmentOf(layer) ?? "changes";
-	const detail = layer.type === "git" ? null : layer;
-	const { activeFile, activeHash } = activeRowsOf(detail);
 
 	// Whichever surface the delete was pressed in, a detail of the deleted
 	// branch leaves for the list (docs/git-branches-ui.md#when-the-branch-goes-away).
 	const onBranchDeleted = (row: BranchRow) =>
 		onRepointBranch({ ref: row.label, remote: row.remote }, null, worktree);
 
-	// Every ← here — the list's to the chat, a detail's to its list or
-	// branch, a gone branch's `Back to branches` — goes up, not back. At
-	// `expanded` a detail's list is in the sidebar and its URL shows the
-	// chat, so the same press is drawn as the way back to the chat.
+	// Every ← here — a detail's to its list or branch, a gone branch's `Back
+	// to branches` — goes up, not back. A list's URL shows the chat, so the
+	// same press is drawn as the way back to the chat.
 	const goToParent = useGoToParent();
-	const goUp = () => goToParent({ worktree: urlWorktree, overlay: layer });
+	const goUp = () => goToParent({ worktree: urlWorktree, overlay: detail });
 
-	const renderDetail = (detail: Exclude<GitLayer, { type: "git" }>) => {
+	const renderDetail = () => {
 		switch (detail.type) {
 			case "diff":
 				return (
@@ -123,7 +92,6 @@ function GitWorkspace({
 						key={detail.path}
 						path={detail.path}
 						staged={detail.staged}
-						backToChat={isExpanded}
 						actionsAt={actionsAt}
 					/>
 				);
@@ -135,9 +103,8 @@ function GitWorkspace({
 						key={branchRowKey(detail)}
 						branch={detail}
 						onBack={goUp}
-						backToChat={isExpanded}
 						onLeave={goUp}
-						holdsFailures={!(isExpanded && listBeside)}
+						holdsFailures={!listShown}
 						mergeHandoff={mergeHandoff}
 						onRepoint={(to) => onRepointBranch(detail, to, worktree)}
 						onBranchDeleted={onBranchDeleted}
@@ -148,12 +115,7 @@ function GitWorkspace({
 				return (
 					// Keyed like the review: a sheet raised over one commit, and a
 					// failed handoff from it, are not the next commit's.
-					<CommitView
-						key={detail.hash}
-						hash={detail.hash}
-						onBack={goUp}
-						backToChat={isExpanded}
-					/>
+					<CommitView key={detail.hash} hash={detail.hash} onBack={goUp} />
 				);
 			case "commit-diff":
 				return (
@@ -179,88 +141,19 @@ function GitWorkspace({
 		}
 	};
 
-	// Wide, the list is never here: it is the sidebar's.
-	const hasList = !isExpanded;
-	const listOnScreen = hasList && detail === null;
-
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
-			{/* Over the list, the page is the workspace and names itself so; a
-			    layer is a page of its own, and names itself. */}
-			{listOnScreen && (
-				<PageHeader back={{ to: "chat", onClick: goUp }} title="Git" />
-			)}
-
-			{/* Scrolls only where the banner's header and actions and the
-			    list's floor do not fit — a landscape phone, the soft keyboard
-			    up — so that none of them is clipped; the header with Back stays
-			    above it. Not a `PageBody`: there is no reading position here to
-			    keep, the list keeps its own. */}
-			<div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-				{/* Only over a list: a layer is for reading, and a sync's progress
-				    and failure wait for a list — the Git tab's, or this page's one
-				    Back away — the store keeps the outcome until it is shown. The
-				    Branches list pins the branch failures itself; any other list
-				    leaves them here. */}
-				{listOnScreen && (
-					<BranchBar
-						branchFailureSurface={segment === "branches"}
-						mergeHandoff={mergeHandoff}
-					/>
-				)}
-
-				{/* A layer has no room for the whole banner over its content; its
-				    actions are over the list — in the drawer, or beside it in the
-				    sidebar at `expanded` — so they are never a second form. */}
-				<OperationBanner
-					compact={!listOnScreen}
-					onSelectFile={(path) => onSelectFile(path, false)}
-				/>
-
-				{/* Over the list, no `min-h-0`: the list's floor is this box's too,
-				    so the banner gives way before it (`SEGMENT_LIST_SCROLLER`). */}
-				<div
-					className={`relative flex flex-1 ${listOnScreen ? "" : "min-h-0"}`}
-				>
-					{/* Covered rather than unmounted under a layer: the list's scroll
-					    position is what Back returns the reader to. And covered with
-					    `invisible`, not `hidden`: `display: none` destroys the scroll
-					    box it is kept for (docs/answering-ui.md, the transcript under
-					    an overlay). */}
-					{hasList && (
-						<div
-							inert={!listOnScreen}
-							className={
-								listOnScreen
-									? "flex min-w-0 flex-1 flex-col"
-									: "invisible absolute inset-0 flex flex-col"
-							}
-						>
-							<CoveredSurface covered={!listOnScreen}>
-								<GitSegmentList
-									segment={segment}
-									history={historyQueryOf(layer)}
-									activeFile={activeFile}
-									activeHash={activeHash}
-									// Never lit: a branch's detail covers the list here.
-									activeBranchKey={null}
-									mergeHandoff={mergeHandoff}
-									onSelectSegment={onSelectSegment}
-									onSelectFile={onSelectFile}
-									onCloseFile={onCloseFile}
-									onSelectCommit={onSelectCommit}
-									onSelectBranch={onSelectBranch}
-									onBranchDeleted={onBranchDeleted}
-								/>
-							</CoveredSurface>
-						</div>
-					)}
-					{detail && (
-						<div className="flex min-w-0 flex-1 flex-col">
-							{renderDetail(detail)}
-						</div>
-					)}
-				</div>
+		// Scrolls only where the banner does not leave the detail room — a
+		// landscape phone, the soft keyboard up — so that it is not clipped.
+		<div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+			{/* A detail has no room for the whole banner over its content; its
+			    actions are over the list, in the sidebar, so they are never a
+			    second form. */}
+			<OperationBanner
+				compact
+				onSelectFile={(path) => onSelectFile(path, false)}
+			/>
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+				{renderDetail()}
 			</div>
 		</div>
 	);
