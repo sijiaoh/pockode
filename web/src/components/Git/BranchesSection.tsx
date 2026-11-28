@@ -12,6 +12,7 @@ import { PinnedBranchFailures, useBranchActions } from "./BranchActions";
 import { headLabel } from "./BranchBar";
 import BranchList, { hasMenu } from "./BranchList";
 import BranchMenu from "./BranchMenu";
+import { SEGMENT_LIST_SCROLLER, useListFloor } from "./listFloor";
 import NewBranchSheet from "./NewBranchSheet";
 import { useRevealLitRow } from "./revealRow";
 
@@ -53,6 +54,7 @@ function BranchesSection({
 	const pausedId = useId();
 	const scrollerRef = useRef<HTMLDivElement>(null);
 	useRevealLitRow(scrollerRef, reveal);
+	useListFloor(scrollerRef);
 
 	const menuRow = useMemo(() => {
 		if (!menuKey || !branches) return null;
@@ -72,10 +74,7 @@ function BranchesSection({
 			{/* No vertical padding of its own: the list pins its filter and its
 			    refusals to the top of this scroller. The container its rows lay
 			    out by, so they follow the list's width, not the window's. */}
-			<div
-				ref={scrollerRef}
-				className="@container min-h-0 flex-1 overflow-y-auto"
-			>
+			<div ref={scrollerRef} className={`@container ${SEGMENT_LIST_SCROLLER}`}>
 				{/* Data first, as in the top bar: a refetch that fails leaves the
 				    branches already known. */}
 				{branches ? (

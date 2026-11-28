@@ -1,52 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { gitSyncActions } from "../../lib/gitSyncStore";
-import { makeBranches, makeHead, makeSync } from "../../test/gitFixtures";
-import type { GitBranches, GitStatus, LineStat } from "../../types/git";
 import type { GitLayer, GitSegment } from "../../types/overlay";
 import GitTab, { type GitNavigation } from "./GitTab";
+
+const layout = vi.hoisted(() => ({ expanded: true }));
+vi.mock("@pockode/shared", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@pockode/shared")>()),
+	useIsExpanded: () => layout.expanded,
+}));
 
 let tabActive: boolean;
 vi.mock("../Layout", () => ({
 	useSidebarRefresh: () => ({ isActive: tabActive }),
-}));
-// jsdom lays nothing out, and the scrolling is revealRow.test.tsx's: what is
-// recorded here is which row the drawer asked to bring into view.
-let revealed: string[];
-vi.mock("./revealRow", async () => {
-	const { useLayoutEffect } = await import("react");
-	return {
-		useRevealLitRow: (
-			scrollerRef: { current: HTMLElement | null },
-			reveal: (() => void) | undefined,
-		) => {
-			useLayoutEffect(() => {
-				const row = scrollerRef.current?.querySelector('[aria-current="true"]');
-				if (!reveal || !row) return;
-				revealed.push(row.getAttribute("aria-label") ?? "");
-				reveal();
-			});
-		},
-	};
-});
-
-let branches: GitBranches | undefined;
-vi.mock("../../hooks/useGitBranches", () => ({
-	useGitBranches: () => ({ data: branches, isLoading: false, error: null }),
-}));
-let changeCount: number | undefined;
-let changeLines: LineStat | null;
-let status: GitStatus | undefined;
-let statusError: Error | null;
-vi.mock("../../hooks/useGitStatus", () => ({
-	useGitStatus: () => ({ data: status, error: statusError }),
-}));
-vi.mock("../../hooks/useGitChangeCount", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../../hooks/useGitChangeCount")>()),
-	useGitChangeCount: () => changeCount,
-	useGitChangeLines: () => changeLines,
 }));
 
 vi.mock("../../hooks/useBranchMergeHandoff", () => ({
@@ -62,15 +29,27 @@ vi.mock("../../hooks/useGitSync", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../hooks/useGitSync")>()),
 	useAutoFetch: () => {},
 }));
-// At `expanded` what is under test is which list the tab stands at and what
-// it lights; the bar, the banner and the lists have tests of their own.
+// What is under test is which list the tab stands at, what it lights and which
+// presses take the drawer down; the bar, the banner and the lists have tests
+// of their own.
 vi.mock("./BranchBar", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./BranchBar")>()),
 	default: () => <div>branch bar</div>,
 }));
 vi.mock("./OperationBanner", () => ({
-	default: ({ compact }: { compact: boolean }) => (
-		<div>{compact ? "compact banner" : "whole banner"}</div>
+	default: ({
+		compact,
+		onSelectFile,
+	}: {
+		compact: boolean;
+		onSelectFile: (path: string) => void;
+	}) => (
+		<div>
+			{compact ? "compact banner" : "whole banner"}
+			<button type="button" onClick={() => onSelectFile("merge.go")}>
+				banner conflict merge.go
+			</button>
+		</div>
 	),
 }));
 vi.mock("./GitSegmentList", async (importOriginal) => ({
@@ -83,9 +62,12 @@ vi.mock("./GitSegmentList", async (importOriginal) => ({
 		activeBranchKey,
 		reveal,
 		onSelectSegment,
+		onSelectFile,
 		onSelectCommit,
+		onSelectBranch,
 		onShowHistory,
 		onShowFileHistory,
+		onOpenedFile,
 	}: {
 		segment: GitSegment;
 		history: { q?: string; file?: string };
@@ -94,9 +76,12 @@ vi.mock("./GitSegmentList", async (importOriginal) => ({
 		activeBranchKey: string | null;
 		reveal?: () => void;
 		onSelectSegment: (segment: GitSegment) => void;
+		onSelectFile: (path: string, staged: boolean) => void;
 		onSelectCommit: (hash: string) => void;
+		onSelectBranch: (branch: { ref: string; remote: boolean }) => void;
 		onShowHistory?: (next: { scope: "current"; q: string }) => void;
 		onShowFileHistory?: (path: string) => void;
+		onOpenedFile?: () => void;
 	}) => (
 		<div>
 			<div>
@@ -111,8 +96,20 @@ vi.mock("./GitSegmentList", async (importOriginal) => ({
 					segment {s}
 				</button>
 			))}
+			<button type="button" onClick={() => onSelectFile("src/a.ts", false)}>
+				open file row
+			</button>
 			<button type="button" onClick={() => onSelectCommit("abc1234")}>
 				open commit
+			</button>
+			<button
+				type="button"
+				onClick={() => onSelectBranch({ ref: "topic", remote: false })}
+			>
+				open branch
+			</button>
+			<button type="button" onClick={() => onOpenedFile?.()}>
+				open file from menu
 			</button>
 			{onShowHistory && (
 				<button
@@ -147,79 +144,23 @@ function makeNavigation(): GitNavigation {
 	};
 }
 
-function renderTab(activeSegment: GitSegment | null = null) {
-	const navigation = makeNavigation();
-	render(
-		<QueryClientProvider client={new QueryClient()}>
-			<GitTab
-				isExpanded={false}
-				isOpen
-				layer={activeSegment && { type: "git", segment: activeSegment }}
-				navigation={navigation}
-			/>
-		</QueryClientProvider>,
-	);
-	return { onOpenSegment: navigation.onSelectSegment };
-}
-
-function renderDrawer(layer: GitLayer | null, { isOpen = true } = {}) {
-	const navigation = makeNavigation();
-	const client = new QueryClient();
-	const tab = (layer: GitLayer | null, isOpen: boolean) => (
-		<QueryClientProvider client={client}>
-			<GitTab
-				isExpanded={false}
-				isOpen={isOpen}
-				layer={layer}
-				navigation={navigation}
-			/>
-		</QueryClientProvider>
-	);
-	let open = isOpen;
-	const { rerender } = render(tab(layer, isOpen));
-	return {
-		navigation,
-		setOpen: (next: boolean) => {
-			open = next;
-			act(() => rerender(tab(layer, next)));
-		},
-		/** Renders again, as a new status or a tab switch would. */
-		refresh: () => act(() => rerender(tab(layer, open))),
-	};
-}
-
-/** A status of plain unstaged modifications, one per path. */
-function modified(...paths: string[]): GitStatus {
-	return {
-		staged: [],
-		unstaged: paths.map((path) => ({ path, status: "M" as const })),
-	};
-}
-
-/** Seven files, one more than the drawer shows before `Show all`. */
-function paths7(): string[] {
-	return ["a", "b", "c", "d", "e", "f", "g"].map((p) => `${p}.ts`);
-}
-
-/** The paths the drawer lists, top to bottom. */
-function listedPaths(): string[] {
-	const list = screen.getByRole("list", { name: "Changed files" });
-	return within(list)
-		.getAllByRole("button")
-		.map((b) => (b.getAttribute("aria-label") ?? "").replace(/^Review /, ""));
-}
-
-function renderExpanded(layer: GitLayer | null, { isOpen = true } = {}) {
+function renderTab(
+	layer: GitLayer | null,
+	{
+		isOpen = true,
+		onOpenInMainArea,
+	}: { isOpen?: boolean; onOpenInMainArea?: () => void } = {},
+) {
 	const navigation = makeNavigation();
 	const onListShownChange = vi.fn();
 	const client = new QueryClient();
 	const tab = (layer: GitLayer | null, isOpen: boolean) => (
 		<QueryClientProvider client={client}>
 			<GitTab
-				isExpanded
 				isOpen={isOpen}
 				layer={layer}
 				navigation={navigation}
+				onOpenInMainArea={onOpenInMainArea}
 				onListShownChange={onListShownChange}
 			/>
 		</QueryClientProvider>
@@ -232,411 +173,80 @@ function renderExpanded(layer: GitLayer | null, { isOpen = true } = {}) {
 		collapse: () => act(() => rerender(tab(layer, false))),
 		setOpen: (next: GitLayer | null, open: boolean) =>
 			act(() => rerender(tab(next, open))),
+		/** Renders again, as a tab switch would. */
+		refresh: () => act(() => rerender(tab(layer, isOpen))),
 	};
 }
 
 beforeEach(() => {
-	branches = makeBranches({
-		head: makeHead({ branch: "feature/git-workspace" }),
-		sync: makeSync({ behind: 2 }),
-	});
-	changeCount = 5;
-	changeLines = null;
-	status = undefined;
-	statusError = null;
 	tabActive = true;
-	revealed = [];
-	gitSyncActions.reset();
+	layout.expanded = true;
 });
 
 describe("GitTab", () => {
-	it.each([
-		["Changes, 5 changed files", "changes"],
-		["History", "history"],
-		["Branches", "branches"],
-	] as const)("opens %s at its segment", async (name, segment) => {
-		const user = userEvent.setup();
-		const { onOpenSegment } = renderTab();
-
-		await user.click(screen.getByRole("button", { name }));
-
-		expect(onOpenSegment).toHaveBeenCalledWith(segment);
-	});
-
-	// Every write lives once, in the workspace: past the changed files the
-	// tab is the three doors — the branch and its sync state are read, not
-	// pressed.
-	it("offers nothing but the three entries", () => {
-		renderTab();
-
-		expect(screen.getAllByRole("button")).toHaveLength(3);
-		expect(screen.getByText("feature/git-workspace")).toBeInTheDocument();
-	});
-
-	it("marks the entry for the segment on screen", () => {
-		renderTab("history");
-
-		expect(screen.getByRole("button", { name: "History" })).toHaveAttribute(
-			"aria-current",
-			"page",
-		);
-		expect(
-			screen.getByRole("button", { name: "Branches" }),
-		).not.toHaveAttribute("aria-current");
-	});
-
-	describe("the change count", () => {
-		it("says a clean tree in words rather than as a 0", () => {
-			changeCount = 0;
-			renderTab();
-
-			expect(
-				screen.getByRole("button", { name: /^Changes/ }),
-			).toHaveTextContent("No changes");
-		});
-
-		it("carries the lines added and removed beside the count", () => {
-			changeLines = { additions: 142, deletions: 37 };
-			renderTab();
-
-			const entry = screen.getByRole("button", {
-				name: "Changes, 5 changed files, 142 lines added, 37 removed",
-			});
-			expect(entry).toHaveTextContent("5+142 −37");
-		});
-
-		// Every file binary or too large: nothing to sum, which is not `+0 −0`.
-		it("leaves the lines out when nothing could be counted", () => {
-			changeLines = { additions: 0, deletions: 0 };
-			renderTab();
-
-			expect(
-				screen.getByRole("button", { name: "Changes, 5 changed files" }),
-			).toHaveTextContent(/^Changes5$/);
-		});
-
-		// Like the tab's badge, this is not where a failed read is reported.
-		it("says nothing while the status has no answer", () => {
-			changeCount = undefined;
-			renderTab();
-
-			expect(
-				screen.getByRole("button", { name: /^Changes/ }),
-			).toHaveTextContent(/^Changes$/);
-		});
-	});
-
-	describe("the sync state", () => {
-		it("reads the same step the workspace's sync chip shows", () => {
-			renderTab();
-
-			expect(screen.getByText("2 to pull")).toBeInTheDocument();
-		});
-
-		it("shows a run in flight beside the step", async () => {
-			gitSyncActions.start(
-				"",
-				"pull",
-				() => new Promise(() => {}),
-				() => "Pull failed.",
-			);
-			renderTab();
-
-			expect(screen.getByText("2 to pull")).toBeInTheDocument();
-			expect(screen.getByText("Pulling…")).toBeInTheDocument();
-		});
-
-		// Nobody started it, so the chip and this line are all it has.
-		it("marks an automatic fetch that failed", async () => {
-			await gitSyncActions.startAutoFetch("", () =>
-				Promise.reject(new Error("fatal: unable to access")),
-			);
-			renderTab();
-
-			expect(screen.getByText("Automatic fetch failed")).toBeInTheDocument();
-		});
-
-		// A detached HEAD tracks nothing, so there is no step to name.
-		it("is left out on a detached HEAD, which is named by its commit", () => {
-			branches = {
-				...(branches as GitBranches),
-				head: makeHead({ detached: true, hash: "9692fc9" }),
-			};
-			renderTab();
-
-			expect(screen.getByText("detached @ 9692fc9")).toBeInTheDocument();
-			expect(screen.queryByText(/to pull/)).toBeNull();
-		});
-
-		it("is left out where there is no remote", () => {
-			branches = {
-				...(branches as GitBranches),
-				sync: makeSync({ has_remote: false }),
-			};
-			renderTab();
-
-			expect(screen.getByText("feature/git-workspace")).toBeInTheDocument();
-			expect(screen.queryByText(/to pull/)).toBeNull();
-		});
-	});
-});
-
-describe("GitTab's changed files below expanded", () => {
-	it("lists them in the review's order, and opens one where the list would", async () => {
-		const user = userEvent.setup();
-		status = {
-			staged: [{ path: "src/b.ts", status: "M" }],
-			unstaged: [
-				{ path: "src/b.ts", status: "M" },
-				{ path: "a.ts", status: "M" },
-				{ path: "new.ts", status: "?" },
-			],
-		};
-		const { navigation } = renderDrawer(null);
-
-		expect(listedPaths()).toEqual(["a.ts", "new.ts", "src/b.ts"]);
-		// A partly staged file opens unstaged, as from the Changes list.
-		await user.click(screen.getByRole("button", { name: "Review src/b.ts" }));
-		expect(navigation.onSelectFile).toHaveBeenCalledWith("src/b.ts", false);
-	});
-
-	// Every write lives once, in the workspace.
-	it("offers nothing that writes", () => {
-		status = modified("a.ts", "b.ts");
-		renderDrawer(null);
-
-		expect(screen.queryByRole("button", { name: /^(Un)?[Ss]tage/ })).toBeNull();
-		expect(screen.queryByRole("button", { name: /^More actions/ })).toBeNull();
-	});
-
-	it("marks a conflicted file, which opens like any other", async () => {
-		const user = userEvent.setup();
-		status = {
-			staged: [{ path: "merge.go", status: "U" }],
-			unstaged: [{ path: "merge.go", status: "U" }],
-			conflicted: ["merge.go"],
-			operation: { kind: "merge" },
-		};
-		const { navigation } = renderDrawer(null);
-
-		await user.click(
-			screen.getByRole("button", { name: "Review merge.go, conflicted" }),
-		);
-		expect(navigation.onSelectFile).toHaveBeenCalledWith("merge.go", false);
-	});
-
-	it("lists nothing for a clean tree, which the door already says", () => {
-		changeCount = 0;
-		status = modified();
-		renderDrawer(null);
-
-		expect(screen.queryByRole("list", { name: "Changed files" })).toBeNull();
-		expect(screen.queryByText("Changes unavailable")).toBeNull();
-	});
-
-	// Left blank, a failed read would look like a clean tree that forgot to
-	// say so.
-	it("says a failed read while nothing is known", () => {
-		changeCount = undefined;
-		statusError = new Error("git status failed");
-		renderDrawer(null);
-
-		expect(screen.getByText("Changes unavailable")).toBeInTheDocument();
-		expect(screen.queryByRole("list", { name: "Changed files" })).toBeNull();
-	});
-
-	it("keeps the files known through a failed refresh", () => {
-		statusError = new Error("git status failed");
-		status = modified("a.ts");
-		renderDrawer(null);
-
-		expect(listedPaths()).toEqual(["a.ts"]);
-		expect(screen.queryByText("Changes unavailable")).toBeNull();
-	});
-
-	describe("the cap", () => {
-		const paths = paths7();
-
-		it("shows five and offers the rest, which take the focus once shown", async () => {
-			const user = userEvent.setup();
-			status = modified(...paths);
-			renderDrawer(null);
-
-			expect(listedPaths()).toEqual(paths.slice(0, 5));
-			await user.click(
-				screen.getByRole("button", { name: "Show all 7 files" }),
-			);
-
-			expect(listedPaths()).toEqual(paths);
-			expect(screen.getByRole("button", { name: "Review f.ts" })).toHaveFocus();
-			expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
-		});
-
-		// A button standing in for a single row would save nothing.
-		it("draws a sixth file rather than a button in its place", () => {
-			status = modified(...paths.slice(0, 6));
-			renderDrawer(null);
-
-			expect(listedPaths()).toEqual(paths.slice(0, 6));
-			expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
-		});
-
-		it("starts over each time the drawer opens", async () => {
-			const user = userEvent.setup();
-			status = modified(...paths);
-			const { setOpen } = renderDrawer(null);
-			await user.click(
-				screen.getByRole("button", { name: "Show all 7 files" }),
-			);
-
-			setOpen(false);
-			setOpen(true);
-
-			expect(listedPaths()).toEqual(paths.slice(0, 5));
-		});
-
-		it("shows them all when the file under review is past it", () => {
-			status = modified(...paths);
-			renderDrawer({ type: "diff", path: "g.ts", staged: false });
-
-			expect(listedPaths()).toEqual(paths);
-			expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();
-		});
-
-		// Only the drawer closing starts it over: a look at another tab is
-		// still the same visit.
-		it("stays shown across a switch to another tab and back", async () => {
-			const user = userEvent.setup();
-			status = modified(...paths);
-			const { refresh } = renderDrawer(null);
-			await user.click(
-				screen.getByRole("button", { name: "Show all 7 files" }),
-			);
-
-			tabActive = false;
-			refresh();
-			tabActive = true;
-			refresh();
-
-			expect(listedPaths()).toEqual(paths);
-		});
-	});
-
-	describe("the file under review", () => {
-		// One thing lit in the tab: the review is the file, not the list.
-		it("is lit in place of the Changes door", () => {
-			status = modified("a.ts", "b.ts");
-			renderDrawer({ type: "diff", path: "b.ts", staged: false });
-
-			expect(
-				screen.getByRole("button", { name: "Review b.ts" }),
-			).toHaveAttribute("aria-current", "true");
-			expect(
-				screen.getByRole("button", { name: /^Changes/ }),
-			).not.toHaveAttribute("aria-current");
-		});
-
-		it("is brought into view each time the drawer opens on the tab", () => {
-			status = modified(...paths7());
-			const { setOpen } = renderDrawer(
-				{ type: "diff", path: "g.ts", staged: false },
-				{ isOpen: false },
-			);
-			expect(revealed).toEqual([]);
-
-			setOpen(true);
-			expect(revealed).toEqual(["Review g.ts"]);
-
-			setOpen(false);
-			setOpen(true);
-			expect(revealed).toEqual(["Review g.ts", "Review g.ts"]);
-		});
-
-		it("is brought into view when the tab is switched to", () => {
-			status = modified(...paths7());
-			tabActive = false;
-			const { refresh } = renderDrawer({
-				type: "diff",
-				path: "g.ts",
-				staged: false,
-			});
-			expect(revealed).toEqual([]);
-
-			tabActive = true;
-			refresh();
-			expect(revealed).toEqual(["Review g.ts"]);
-		});
-
-		it("waits for a status still on its way", () => {
-			const { refresh } = renderDrawer({
-				type: "diff",
-				path: "g.ts",
-				staged: false,
-			});
-			expect(revealed).toEqual([]);
-
-			status = modified(...paths7());
-			refresh();
-			expect(revealed).toEqual(["Review g.ts"]);
-		});
-
-		// Pressing it only closes the drawer; it must not flip the review back
-		// to the unstaged side.
-		it("is opened again on the side being read", async () => {
-			const user = userEvent.setup();
-			status = {
-				staged: [{ path: "a.ts", status: "M" }],
-				unstaged: [{ path: "a.ts", status: "M" }],
-			};
-			const { navigation } = renderDrawer({
-				type: "diff",
-				path: "a.ts",
-				staged: true,
-			});
-
-			await user.click(screen.getByRole("button", { name: "Review a.ts" }));
-			expect(navigation.onSelectFile).toHaveBeenCalledWith("a.ts", true);
-		});
-	});
-});
-
-describe("GitTab overview during an operation", () => {
-	// A repository stuck mid-rebase is what the doorplate has to say.
-	it("says the operation in place of the sync line, and names the rebased branch", () => {
-		branches = makeBranches({
-			head: makeHead({ branch: "", detached: true, hash: "4be1f20" }),
-			sync: makeSync({ behind: 2 }),
-		});
-		status = {
-			staged: [],
-			unstaged: [],
-			conflicted: ["a.ts"],
-			operation: { kind: "rebase", branch: "feature/git-ui" },
-		};
-		renderTab();
-
-		expect(screen.getByText("Rebase stopped on conflicts")).toBeInTheDocument();
-		expect(screen.getByText("feature/git-ui")).toBeInTheDocument();
-		expect(screen.getByText("· rebasing")).toBeInTheDocument();
-		expect(screen.queryByText(/behind/i)).toBeNull();
-	});
-});
-
-describe("GitTab at expanded", () => {
-	// The tab is the workspace's list, its writes included; the doors and the
-	// read-only overview would only repeat the bar over it.
+	// One shape at every width: the drawer below `expanded` draws what the
+	// column does.
 	it("is the workspace's list, with the bar and the whole banner over it", () => {
-		renderExpanded(null);
+		renderTab(null);
 		expect(screen.getByText("branch bar")).toBeInTheDocument();
 		expect(screen.getByText("whole banner")).toBeInTheDocument();
 		expect(screen.getByText("changes list, lit none")).toBeInTheDocument();
-		expect(
-			screen.queryByRole("button", { name: "Changes, 5 changed files" }),
-		).toBeNull();
+	});
+
+	describe("what takes the drawer down", () => {
+		// A press that puts something new in the main area: what it opens is
+		// under the drawer.
+		it.each([
+			["a file row", "open file row"],
+			["a commit row", "open commit"],
+			["a branch row", "open branch"],
+			["a conflicted file in the banner", "banner conflict merge.go"],
+			["Open file", "open file from menu"],
+		])("is %s", async (_, name) => {
+			const user = userEvent.setup();
+			const onOpenInMainArea = vi.fn();
+			renderTab(null, { onOpenInMainArea });
+
+			await user.click(screen.getByRole("button", { name }));
+			expect(onOpenInMainArea).toHaveBeenCalledTimes(1);
+		});
+
+		it("opens what the row names before saying so", async () => {
+			const user = userEvent.setup();
+			const order: string[] = [];
+			const { navigation } = renderTab(null, {
+				onOpenInMainArea: () => order.push("closed"),
+			});
+			vi.mocked(navigation.onSelectFile).mockImplementation(() => {
+				order.push("opened");
+			});
+
+			await user.click(
+				screen.getByRole("button", { name: "banner conflict merge.go" }),
+			);
+			expect(navigation.onSelectFile).toHaveBeenCalledWith("merge.go", false);
+			expect(order).toEqual(["opened", "closed"]);
+		});
+
+		// A press that changes the list stays in it.
+		it("is not turning to another segment, or a search in place", async () => {
+			const user = userEvent.setup();
+			const onOpenInMainArea = vi.fn();
+			renderTab(
+				{ type: "diff", path: "src/a.ts", staged: false },
+				{ onOpenInMainArea },
+			);
+
+			await user.click(screen.getByRole("button", { name: "segment history" }));
+			await user.click(
+				screen.getByRole("button", { name: "search fix in place" }),
+			);
+			expect(onOpenInMainArea).not.toHaveBeenCalled();
+		});
 	});
 
 	it("stands at the route's list and lights what the main area has open", () => {
-		const { route } = renderExpanded({
+		const { route } = renderTab({
 			type: "diff",
 			path: "src/a.ts",
 			staged: false,
@@ -659,7 +269,7 @@ describe("GitTab at expanded", () => {
 	// A session or a file opened from elsewhere is not a reason to lose the
 	// reader's place in the list beside it.
 	it("stays at the list it was left at once the route names no Git layer", () => {
-		const { route } = renderExpanded({
+		const { route } = renderTab({
 			type: "git",
 			segment: "history",
 			history: { scope: "current", q: "fix" },
@@ -678,7 +288,7 @@ describe("GitTab at expanded", () => {
 			["no Git layer", null],
 		])("leaves %s in the main area", async (_, layer) => {
 			const user = userEvent.setup();
-			const { navigation } = renderExpanded(layer);
+			const { navigation } = renderTab(layer);
 
 			await user.click(
 				screen.getByRole("button", { name: "segment branches" }),
@@ -691,7 +301,7 @@ describe("GitTab at expanded", () => {
 		// segments and a reload lands on the one turned to.
 		it("moves the list URL along while it is the route", async () => {
 			const user = userEvent.setup();
-			const { navigation } = renderExpanded({
+			const { navigation } = renderTab({
 				type: "git",
 				segment: "changes",
 			});
@@ -701,9 +311,26 @@ describe("GitTab at expanded", () => {
 			expect(screen.getByText("history list, lit none")).toBeInTheDocument();
 		});
 
+		// Below `expanded` the bare list route is the `/git` page under the
+		// drawer, and a push from the drawer would take the drawer down.
+		it("leaves the URL alone from a phone's drawer over the list page", async () => {
+			layout.expanded = false;
+			const user = userEvent.setup();
+			const { navigation } = renderTab({ type: "git", segment: "changes" });
+
+			await user.click(screen.getByRole("button", { name: "segment history" }));
+			expect(navigation.onSelectSegment).not.toHaveBeenCalled();
+			expect(screen.getByText("history list, lit none")).toBeInTheDocument();
+
+			await user.click(screen.getByRole("button", { name: "segment changes" }));
+			expect(
+				screen.getByRole("button", { name: "history of src/a.ts in place" }),
+			).toBeInTheDocument();
+		});
+
 		it("keeps the segment while the detail beside it moves on", async () => {
 			const user = userEvent.setup();
-			const { route } = renderExpanded({
+			const { route } = renderTab({
 				type: "diff",
 				path: "src/a.ts",
 				staged: false,
@@ -721,7 +348,7 @@ describe("GitTab at expanded", () => {
 		// layer stays in the URL, which names that list.
 		it("keeps History's query in the tab beside a detail of another list", async () => {
 			const user = userEvent.setup();
-			const { route } = renderExpanded({
+			const { route } = renderTab({
 				type: "diff",
 				path: "src/a.ts",
 				staged: false,
@@ -745,7 +372,7 @@ describe("GitTab at expanded", () => {
 
 		it("turns to a file's history in the tab beside a review", async () => {
 			const user = userEvent.setup();
-			const { navigation } = renderExpanded({
+			const { navigation } = renderTab({
 				type: "diff",
 				path: "src/a.ts",
 				staged: false,
@@ -763,7 +390,7 @@ describe("GitTab at expanded", () => {
 		// and a commit picked from the filtered list carries the filter.
 		it("opens a commit carrying the filter held in the tab", async () => {
 			const user = userEvent.setup();
-			const { navigation } = renderExpanded({
+			const { navigation } = renderTab({
 				type: "commit",
 				hash: "abc1234",
 			});
@@ -786,7 +413,7 @@ describe("GitTab at expanded", () => {
 		// the chat then names it again: arriving, it turns the tab to its row.
 		it("turns back to a detail's list when one is opened from its list URL", async () => {
 			const user = userEvent.setup();
-			const { route } = renderExpanded({
+			const { route } = renderTab({
 				type: "diff",
 				path: "src/a.ts",
 				staged: false,
@@ -804,7 +431,7 @@ describe("GitTab at expanded", () => {
 		// With only the list on screen there is nothing to keep, and the URL
 		// names the list: the lists write it as the page's do.
 		it("leaves the URL to the lists while the route is the bare list", () => {
-			renderExpanded({ type: "git", segment: "changes" });
+			renderTab({ type: "git", segment: "changes" });
 			expect(
 				screen.queryByRole("button", { name: "history of src/a.ts in place" }),
 			).toBeNull();
@@ -815,7 +442,7 @@ describe("GitTab at expanded", () => {
 
 		it("comes back to the route's own list at the route's query", async () => {
 			const user = userEvent.setup();
-			renderExpanded({
+			renderTab({
 				type: "commit",
 				hash: "abc1234",
 				history: { scope: "current", q: "fix" },
@@ -831,7 +458,7 @@ describe("GitTab at expanded", () => {
 
 		it("follows the route again once it opens something in another list", async () => {
 			const user = userEvent.setup();
-			const { navigation, route } = renderExpanded({
+			const { navigation, route } = renderTab({
 				type: "diff",
 				path: "src/a.ts",
 				staged: false,
@@ -854,16 +481,22 @@ describe("GitTab at expanded", () => {
 
 	// The detail beside it pins its own failures whenever the list cannot.
 	it("says whether the list is on screen", () => {
-		const { onListShownChange, collapse } = renderExpanded(null);
+		const { onListShownChange, collapse, refresh } = renderTab(null);
 		expect(onListShownChange).toHaveBeenLastCalledWith(true);
 
+		tabActive = false;
+		refresh();
+		expect(onListShownChange).toHaveBeenLastCalledWith(false);
+
+		tabActive = true;
+		refresh();
 		collapse();
 		expect(onListShownChange).toHaveBeenLastCalledWith(false);
 	});
 
 	it("opens a commit carrying the list it was picked from", async () => {
 		const user = userEvent.setup();
-		const { navigation, route } = renderExpanded({
+		const { navigation, route } = renderTab({
 			type: "git",
 			segment: "history",
 			history: { scope: "current", q: "fix" },
@@ -884,7 +517,7 @@ describe("GitTab at expanded", () => {
 		const revealed = () => act(() => revealButton()?.click());
 
 		it("asks for it when a link opens with a detail", () => {
-			renderExpanded(commit);
+			renderTab(commit);
 			expect(revealButton()).toBeInTheDocument();
 
 			revealed();
@@ -892,7 +525,7 @@ describe("GitTab at expanded", () => {
 		});
 
 		it("asks for it when a detail is opened from outside the list", () => {
-			const { route } = renderExpanded(null);
+			const { route } = renderTab(null);
 			expect(revealButton()).toBeNull();
 
 			route({ type: "diff", path: "src/a.ts", staged: false });
@@ -906,7 +539,7 @@ describe("GitTab at expanded", () => {
 
 		it("does not ask for a row the user just pressed in the list", async () => {
 			const user = userEvent.setup();
-			const { route } = renderExpanded({ type: "git", segment: "history" });
+			const { route } = renderTab({ type: "git", segment: "history" });
 
 			await user.click(screen.getByRole("button", { name: "open commit" }));
 			route(commit);
@@ -914,7 +547,7 @@ describe("GitTab at expanded", () => {
 		});
 
 		it("drops a request still waiting once the user reaches for the list", () => {
-			renderExpanded(commit);
+			renderTab(commit);
 			act(() => {
 				screen
 					.getByText(/history list/)
@@ -925,7 +558,7 @@ describe("GitTab at expanded", () => {
 
 		// Hidden, the list loses its scroll position; it asks once it can act.
 		it("holds the request while the list is off screen, and asks again when it comes back", () => {
-			const { setOpen } = renderExpanded(null, { isOpen: false });
+			const { setOpen } = renderTab(null, { isOpen: false });
 			setOpen(commit, false);
 			expect(revealButton()).toBeNull();
 
@@ -939,7 +572,7 @@ describe("GitTab at expanded", () => {
 		});
 
 		it("asks for nothing while no row is lit", () => {
-			const { setOpen } = renderExpanded(null);
+			const { setOpen } = renderTab(null);
 			setOpen(null, false);
 			setOpen(null, true);
 			expect(revealButton()).toBeNull();

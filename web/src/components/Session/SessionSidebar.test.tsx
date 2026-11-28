@@ -67,21 +67,24 @@ vi.mock("../Files", () => ({
 	),
 }));
 vi.mock("../Git", () => ({
-	GitTab: ({ navigation }: { navigation: GitNavigation }) => (
-		<>
-			<button
-				type="button"
-				onClick={() => navigation.onSelectSegment("history")}
-			>
-				open history
-			</button>
-			<button
-				type="button"
-				onClick={() => navigation.onSelectFile("src/a.ts", false)}
-			>
-				review src/a.ts
-			</button>
-		</>
+	// As the tab calls them (GitTab.test.tsx): a row opens its detail, then
+	// says it has put something in the main area.
+	GitTab: ({
+		navigation,
+		onOpenInMainArea,
+	}: {
+		navigation: GitNavigation;
+		onOpenInMainArea?: () => void;
+	}) => (
+		<button
+			type="button"
+			onClick={() => {
+				navigation.onSelectFile("src/a.ts", false);
+				onOpenInMainArea?.();
+			}}
+		>
+			review src/a.ts
+		</button>
 	),
 }));
 vi.mock("./SessionsTab", () => ({
@@ -290,8 +293,8 @@ describe("the Git tab", () => {
 	});
 });
 
-// At `expanded` a detail's row is in the Git tab, so opening one from outside
-// the sidebar brings the tab forward to show it (docs/git-ui.md).
+// A detail's row is in the Git tab, so opening one from outside the sidebar
+// brings the tab forward to show it (docs/git-ui.md).
 describe("arriving at a Git route", () => {
 	beforeEach(() => {
 		worktreeActions.setIsGitRepo(true);
@@ -376,11 +379,15 @@ describe("arriving at a Git route", () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
-	// Below `expanded` the detail covers the page and the drawer is shut.
-	it("leaves a phone's drawer on the tab it was on", () => {
-		const { rerender } = renderSidebar(vi.fn());
-		rerender({ gitLayer: diff });
-		expect(selected("Sessions")).toBe("true");
+	// Behind the shut drawer, so that opening it shows the lit row.
+	it("turns a phone's drawer without opening it", () => {
+		const onClose = vi.fn();
+		const { rerender } = renderSidebar(onClose, { isOpen: false });
+		rerender({ isOpen: false, gitLayer: diff });
+		expect(
+			screen.getByRole("tab", { name: "Git", hidden: true }),
+		).toHaveAttribute("aria-selected", "true");
+		expect(onClose).not.toHaveBeenCalled();
 	});
 });
 
@@ -442,12 +449,7 @@ describe("picking a row", () => {
 		return () => worktreeActions.reset();
 	});
 
-	const picks = [
-		"open session",
-		"open src/main.tsx",
-		"open history",
-		"review src/a.ts",
-	];
+	const picks = ["open session", "open src/main.tsx", "review src/a.ts"];
 
 	// The column's `onClose` collapses it, so a pick that dismissed the drawer
 	// on a phone would take the column away with it.

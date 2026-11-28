@@ -24,6 +24,8 @@ A path listed in `conflicted` — a merge, rebase, cherry-pick, revert or stash 
 
 ### Below `expanded`
 
+The list is the drawer's — the sidebar's Git tab, the drawer's width, under the worktree switcher and the tab bar ([sidebar-ui.md](sidebar-ui.md#the-git-tab)) — and the `/git` list page draws the same list full width while it is being retired. The page is drawn here:
+
 ```
 ┌──────────────────────────────────┐
 │ ←  Git                           │  app header
@@ -76,7 +78,7 @@ Top to bottom: **Conflicts**, only while there are any; **Unstaged**; **Staged**
 | Right | This side's `+a −d` in `text-xs` tabular figures; `Binary` for a binary file; nothing when the server has no counts. Zero sides are dropped (`+9`, `−14`), never `+0` | (part of the row) |
 | Far right: `⋯` | L5 button, `More actions for <path>` | Opens the file's action sheet |
 
-The row is the L4 row (`SidebarListItem` with `min-h-[44px]`, here two lines tall), with the usual active treatment while its side is open in the review — beside it in the main area at `expanded`, where the list is the sidebar's. Of a partly staged file's two rows only the one on the side under review is lit; a conflict's row is lit whenever its file is open. The stage button and `⋯` are siblings of the row's button, never nested inside it.
+The row is the L4 row (`SidebarListItem` with `min-h-[44px]`, here two lines tall), with the usual active treatment while its side is open in the review — in the main area beside the list at `expanded`, or under the drawer below it. Of a partly staged file's two rows only the one on the side under review is lit; a conflict's row is lit whenever its file is open. The stage button and `⋯` are siblings of the row's button, never nested inside it.
 
 **In a list 600px wide or more** (`@git-row:`, measured on the list's scroll box — the threshold and why are [git-ui.md](git-ui.md#rows-follow-their-columns-width)'s) the row is one line, its details on the name's baseline:
 
@@ -535,16 +537,10 @@ The commit's diff takes everything above from the same code (`useLineSelection`,
 - **The file's actions are in the review's toolbar**, at its end: the bottom of the screen is the composer's alone ([git-ui.md](git-ui.md#where-a-details-actions-go)). The buttons keep their full labels — the toolbar's spacer is what gives way — and fit at 480px ([file-actions-ui.md](file-actions-ui.md#widths)). The commit hint, which on a phone is a line above the bottom bar's buttons, is a line under the toolbar.
 - Two primary buttons are on screen at once: the list's in its bottom bar in the sidebar, the review's in its toolbar. On the last file both read `Commit n files` and open the same sheet.
 
-## The sidebar's overview
-
-Below `expanded`, where the Git tab is doors rather than the workspace's list, its `Changes` door carries the totals beside the count: `Changes   5  +142 −37`, the same muted figures as the list header, from the same sums. Its accessible name becomes `Changes, 5 changed files, 142 lines added, 37 removed`. With no counts at all (every file binary or too large) the figures are left out, never `+0 −0`. At `expanded` the tab is the list, and its header carries them. The tab badge is unchanged — a digit on an icon has no room for a diffstat.
-
-Under the door the changed files are listed read-only, drawn by this list's own `ChangedFileRow` (its `readOnly` form: no stage button, no `⋯`, a file's two sides one row) in [review order](#review-order) through the same `useOrderedChanges` the list and the review read, always flat — so a row's place is its `k / n` in the review. The cap, the lit row and what a press opens are [sidebar-ui.md](sidebar-ui.md#below-expanded-the-doorplate)'s.
-
 ## Decisions not to lose
 
 1. **Staged and unstaged are groups; the review is per path.** The list draws Conflicts (only while there are any), Unstaged and Staged, a row per path and side, so a partly staged file has a row in each and staging moves a row to the other group — the convention of every Git client users know, where a checkbox list read as a selection. The list's groups and the review share one ordering function over paths, and "next" is computed by that order from the current path, not by index.
-2. **`git.status` carries per-side line counts (with binary marked) and the rename source; the row sums the sides.** Without them neither the row nor the sidebar's totals can be drawn.
+2. **`git.status` carries per-side line counts (with binary marked) and the rename source; the row sums the sides.** Without them neither the row nor the list header's totals can be drawn.
 3. **A stage button moves the whole file.** `+`, `Stage all` and a folder's button only ever stage the rest; `−`, `Unstage all` and a folder's only ever unstage everything; partly staged comes from hunk staging or from elsewhere. Conflicts get no button anywhere.
 4. **A stage button is an action, drawn bare**: a plain `<button>` with a `+` / `−` glyph and no box, named `Stage <path>` / `Unstage <path>`, `aria-disabled` and `aria-busy` (not `disabled`) while its write is queued, never moving its row before the status says so, and handing focus to the button that takes its place.
 5. **Discard leaves the row** for the action sheet — from an Unstaged row only — and the review's bottom bar, where the left button acts on the side on screen. Discarding many files is the list's bottom bar: `Discard unstaged…` throws away the Unstaged group — left takes away, right keeps, as in the review's bar. It is held, not hidden, when nothing is unstaged, with a reason on press, because hidden it hid where discarding lives and that staged changes are safe from it; it is hidden only when conflicts alone are left. No separate multi-select mode: the groups are the list's one meaning of chosen. The dialog is the existing one; its batch copy says "unstaged" rather than "all", since staged changes are kept.

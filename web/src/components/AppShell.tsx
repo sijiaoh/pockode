@@ -27,6 +27,7 @@ import { useWorktree } from "../hooks/useWorktree";
 import { authActions, selectCredential, useAuthStore } from "../lib/authStore";
 import { collectChanges, firstReviewTarget } from "../lib/gitChanges";
 import { useGitChangesViewStore } from "../lib/gitChangesViewStore";
+import { useInputStore } from "../lib/inputStore";
 import { buildNavigation, overlayToNavigation } from "../lib/navigation";
 import { FRESH_VISIT_STATE } from "../lib/scrollMemory";
 import { filterShowing, isVisibleUnder } from "../lib/sessionFilter";
@@ -499,6 +500,25 @@ function AppShell() {
 		}
 	}, [columnCollapsed]);
 
+	// A prefill handed to the agent from the drawer (the Git list's `Resolve
+	// with agent`, `Ask AI to…`) has landed in a composer the drawer covers, so
+	// the drawer comes down to show it — on the landing, not the press: a create
+	// still pending or failed is reported where it was pressed. Nothing behind
+	// the drawer can be pressed while it is up, since the page is `inert`; a
+	// handoff pressed there before the drawer opened, landing now, takes the
+	// drawer down too, since its draft is under it (docs/agent-handoff-ui.md
+	// §1.3).
+	useEffect(() => {
+		if (!isDrawerUp) return;
+		return useInputStore.subscribe((state, prev) => {
+			if (state.reveals === prev.reveals) return;
+			const requested = Object.entries(state.reveals).some(
+				([sessionId, reveal]) => prev.reveals[sessionId] !== reveal,
+			);
+			if (requested) setDrawerOpen(false);
+		});
+	}, [isDrawerUp]);
+
 	// Growing into the expanded tier turns the drawer into the column, whose
 	// collapsed state is its own and is left alone here. Without this the
 	// drawer flag survives the transition, so rotating a mini pad to landscape
@@ -702,16 +722,16 @@ function AppShell() {
 	);
 
 	/**
-	 * A segment of the Git workspace, at its list: a press on the segment
-	 * control or on one of the sidebar's Git entries — an entrance that always
-	 * lands on the list, never on a detail it remembers. A detail's way back to
-	 * its list is not this but `useGoToParent`. Pushed,
-	 * so Back walks the segments the way it walks the project list's
-	 * (docs/project-ui.md §5). A press that names the layer already on screen —
-	 * the list itself, with nothing open under it — is not a step, and adds
-	 * none. At `expanded` the sidebar's segment control asks for it only while
-	 * the route is a bare list: beside anything else the segment is the
-	 * sidebar's own, and the main area keeps what it has open (`GitTab`).
+	 * A segment of the Git workspace, at its list: a press on a segment
+	 * control — an entrance that always lands on the list, never on a detail
+	 * it remembers. A detail's way back to its list is not this but
+	 * `useGoToParent`. Pushed, so Back walks the segments the way it walks the
+	 * project list's (docs/project-ui.md §5). A press that names the layer
+	 * already on screen — the list itself, with nothing open under it — is not
+	 * a step, and adds none. The sidebar's segment control asks for it only
+	 * while the route is a bare list at `expanded`: beside anything else, or
+	 * from the drawer, the segment is the sidebar's own, and the main area
+	 * keeps what it has open (`GitTab`).
 	 */
 	const handleSelectGitSegment = useCallback(
 		(segment: GitSegment) => {

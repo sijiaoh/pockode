@@ -24,8 +24,7 @@ interface Props {
  * It also carries the progress of a run whose sheet has been closed (the sheet
  * is this chip expanded, so this is where the action was started from), and
  * the failure of an automatic fetch, which nobody started and so has no banner;
- * the chip, the sheet behind it and the sidebar's Git overview are where it is
- * reported.
+ * the chip and the sheet behind it are where it is reported.
  */
 function SyncChip({ status, onClick }: Props) {
 	return (

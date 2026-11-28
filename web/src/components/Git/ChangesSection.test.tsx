@@ -77,6 +77,7 @@ function renderSection(
 			next: { path: string; staged: boolean } | null,
 		) => void;
 		onShowFileHistory?: (path: string) => void;
+		onOpenedFile?: () => void;
 	} = {},
 ) {
 	const onCloseFile = props.onCloseFile ?? vi.fn();
@@ -89,6 +90,7 @@ function renderSection(
 				onCloseFile={onCloseFile}
 				activeFile={props.activeFile ?? null}
 				onShowFileHistory={props.onShowFileHistory}
+				onOpenedFile={props.onOpenedFile}
 			/>
 		</QueryClientProvider>
 	);
@@ -242,6 +244,19 @@ describe("ChangesSection discard", () => {
 		);
 		expect(onShowFileHistory).toHaveBeenCalledWith("staged.ts");
 		expect(navigate).not.toHaveBeenCalled();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	// The drawer the list is drawn in comes down behind the file it opened.
+	it("says the file was opened once it has navigated to it", async () => {
+		const user = userEvent.setup();
+		const order: string[] = [];
+		navigate.mockImplementationOnce(() => order.push("navigated"));
+		renderSection({ onOpenedFile: () => order.push("opened") });
+
+		const staged = await openMenu(user, "staged.ts");
+		await user.click(within(staged).getByRole("button", { name: "Open file" }));
+		expect(order).toEqual(["navigated", "opened"]);
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	});
 

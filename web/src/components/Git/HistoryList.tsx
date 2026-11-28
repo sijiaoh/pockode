@@ -16,6 +16,7 @@ import {
 } from "../../lib/commitHistory";
 import { Spinner } from "../ui";
 import CommitRow from "./CommitRow";
+import { SEGMENT_LIST_SCROLLER } from "./listFloor";
 import { scrollSpanIntoView } from "./revealRow";
 
 /** What the last row of the list says (docs/git-history-ui.md#paging-and-states). */
@@ -144,7 +145,7 @@ function HistoryList({
 			// own, which does not move as pages arrive the way its text column
 			// does.
 			className={
-				scroller ? "@container" : "@container min-h-0 flex-1 overflow-y-auto"
+				scroller ? "@container" : `@container ${SEGMENT_LIST_SCROLLER}`
 			}
 		>
 			<ul

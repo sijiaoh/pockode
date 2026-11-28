@@ -27,7 +27,7 @@ interface Props {
 	/**
 	 * Takes a new range or filter in place of writing it into the URL: set
 	 * where the route names some other page, which the list must leave alone
-	 * (the sidebar's list at `expanded`, beside anything but the bare list or
+	 * (the sidebar's list, except beside the bare list at `expanded` or
 	 * the History layer whose query is on screen).
 	 */
 	onShowHistory?: (next: HistoryQuery) => void;

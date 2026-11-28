@@ -5,10 +5,9 @@ entry `FilesTab`) and **Git** (`web/src/components/Git/`) — grew
 one feature at a time: search, then upload, then branch/commit/sync. Each landed
 as an addition to whatever row had space, and the result was a panel whose chrome
 competed with its content. Git then moved out of the sidebar into the Git
-workspace, a page of the main area, and below `expanded` it is still there,
-with the sidebar's Git tab (`GitTab`) an overview and the way in. At
-`expanded` the workspace's list came back into the tab, and the main area shows
-what a row opens ([The Git tab](#the-git-tab)).
+workspace, a page of the main area. Its list later came back into the
+sidebar's Git tab (`GitTab`), first at `expanded` and then at every width, and
+the main area shows what a row opens ([The Git tab](#the-git-tab)).
 
 This document holds what the Files panel and the Git surfaces have to agree on:
 the principles behind the redesign that fixed that, the visual weight ladder,
@@ -103,7 +102,7 @@ The sidebar is a drawer below `expanded` and a resizable, collapsible column
 at and above it (`web/src/components/Layout/Sidebar.tsx`; the column's edge is
 the [column resize handle](responsive-ui.md#the-column-resize-handle)). Its
 widths are one rule for every tab — no tab gets a width of its own, the Git
-tab's list at `expanded` included:
+tab's list included:
 
 | | Width | Why |
 |---|---|---|
@@ -139,7 +138,7 @@ field was left ~106px, which is the "the search box disappeared" report. With th
 root's `…`, which replaced that button — the floor is ~144px and the field takes
 every pixel above it.
 
-The branch bar — now the Git workspace's top bar, in the Git tab at `expanded` — by contrast, already obeyed
+The branch bar — now the Git workspace's top bar, at the top of the Git tab — by contrast, already obeyed
 the rule — one truncating branch name, one chip of fixed copy — and does not
 break at any width. The rule is not new
 guidance; it is what the rows that work already did.
@@ -446,12 +445,11 @@ taller.
 
 ## The Git tab
 
-The Git tab (`Git/GitTab.tsx`) takes one of two shapes, by the tier: at
-`expanded` it is the [Git workspace](git-ui.md)'s list, and below it the
-workspace's doorplate. Either way **every write appears in one place** — the
-sidebar's at `expanded`, the Git page's below it.
-
-### At `expanded`: the list
+The Git tab (`Git/GitTab.tsx`) is the [Git workspace](git-ui.md)'s list at
+every width, in the column at `expanded` and in the drawer below it. It has one
+shape. What changes with the width is where a row's detail opens: beside the
+column, or under the drawer, which comes down for it. **Every write appears in
+one place**, and that place is this list.
 
 ```
 ┌──────────────────────────────┐
@@ -467,162 +465,153 @@ sidebar's at `expanded`, the Git page's below it.
 └──────────────────────────────┘
 ```
 
-- **The whole list, nothing else.** What the Git page holds over its list —
-  top bar and sync chip, their banners, the operation banner, segments, list,
-  commit bar — drawn by the same components (`GitSegmentList` for the segments
-  and lists), so the two shapes cannot drift apart. The read-only overview of
-  the narrow shape is not drawn: it says what the top bar says, and the top
-  bar's sync chip is the pressable way into the sync sheet. Laid out and
-  navigated as [git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)
-  says; the rules the sidebar itself owns are below.
-- **Its width is the sidebar's.** No width of its own and no handle of its own:
-  280–500px by the column's handle, 320 by default
-  ([The narrow-width rule](#the-narrow-width-rule)). A user who wants a wider
-  list drags the column.
-- **A row opens its detail in the main area**, and the column stays: a press
-  here never collapses it.
-- **Arriving decides the automatic fetch.** The list coming on screen — the tab
-  selected and the column not collapsed — is arriving in the workspace, as
-  opening the Git page is ([git-ui.md](git-ui.md#automatic-fetch)).
-- **The tab turns to Git when the route arrives at Git** — a list URL, or a
-  detail opened from outside a detail — whatever made it arrive, so the list
-  and the row it lights are on screen; once, not as a lock, never expanding a
-  collapsed column — and the lit row is scrolled into view ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)).
-  It is `TabbedSidebar`'s `reveal`: a tab selected each time a new request is
-  made, and left alone between requests, so a tab the user picks afterwards
-  stays picked.
+- **The whole list, nothing else.** The tab holds what the Git page holds over
+  its list: the top bar with its sync chip, their banners, the operation banner,
+  the segments, the list and the commit bar. It draws them with the same
+  components (`GitSegmentList` for the segments and lists), so the tab and the
+  page cannot drift apart. It is laid out and navigated as
+  [git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)
+  describes. The rules the sidebar itself owns are below.
+- **Its width is the sidebar's.** It has no width and no handle of its own. In
+  the column it is 280–500px, set by the column's handle, and 320 by default.
+  In the drawer it is the viewport less 56, at most 400
+  ([The narrow-width rule](#the-narrow-width-rule), which also covers the
+  narrowest phones, below the design width; the operation banner's actions
+  are fitted to that in [git-conflict-ui.md](git-conflict-ui.md#the-banner)). The lists'
+  [wide rows](git-ui.md#rows-follow-their-columns-width) are never reached in
+  either.
+- **A row opens its detail in the main area.** At `expanded` the column stays:
+  a press here never collapses it. Below `expanded` the drawer comes down behind
+  the press, so the user sees what they opened
+  ([Which presses close the drawer](#which-presses-close-the-drawer)).
+- **Arriving decides the automatic fetch.** The list coming on screen counts as
+  arriving in the workspace, as opening the Git page does
+  ([git-ui.md](git-ui.md#automatic-fetch)). The list is on screen when the tab
+  is selected and the sidebar is up: the column not collapsed, or the drawer
+  open. So each opening of the drawer on the Git tab decides again, and the
+  ten-minute `last_fetch` rule makes a repeat opening cost nothing.
+- **The tab turns to Git when the route arrives at Git.** That is a list URL, or
+  a detail opened from outside a detail, whatever made it arrive. The list and
+  the row it lights are then on screen. It turns once and does not lock the
+  tab. It never expands a collapsed column, and below `expanded` it turns
+  behind the closed drawer without opening it. The lit row is scrolled into
+  view ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)).
+  The turn is `TabbedSidebar`'s `reveal`: a tab is selected each time a new
+  request is made and left alone between requests, so a tab the user picks
+  afterwards stays picked. The cost: a user who opens the drawer over a review
+  to switch session needs one tap on Sessions first.
+- **Each opening of the drawer scrolls the lit row into view.** The drawer
+  opening is the list "coming back on screen", so the lit row's reveal is
+  requested again each time. The request is dropped at the user's first touch.
 - **Its segment is its own.** Turning it is navigation within the sidebar and
-  never changes what the main area shows; the tab follows the route only when
-  the route arrives somewhere new, and where the route names no Git layer — a
-  session, a file — it stays at the segment and History query it was left at
-  ([git-ui.md](git-ui.md#routes-segments-and-back)).
+  never changes what the main area shows. The tab follows the route only when
+  the route arrives somewhere new. Where the route names no Git layer, such as a
+  session or a file, the tab stays at the segment and History query it was left
+  at ([git-ui.md](git-ui.md#routes-segments-and-back)). Below `expanded` this
+  holds over the `/git` list page too. A push from the drawer would take the
+  drawer down with it, because a navigation unwinds every layer
+  ([project-ui.md §5.2](project-ui.md#52-back-closes-the-topmost-layer)). So
+  there, the drawer's segment control and `History of this file`, which are
+  pushes, stay in the tab, as they do beside a detail. History's settings are
+  replaces, which leave the drawer up: they write the URL where the route names
+  that same History list, and stay in the tab otherwise
+  ([git-history-ui.md](git-history-ui.md#entering-them)).
 
-**Why the sidebar may write at `expanded`.** The rule used to be that nothing in
-the sidebar writes. Its reasons were the drawer's: a phone's drawer is too
-short to hold a list that writes — its groups, its stage buttons and a pinned
-commit bar — under the tab bar and the worktree switcher, and the rows had not
-been built for its width. Neither holds for the column at `expanded`, which is
-the window's height and whose width is the 280px the rows are now built for.
+### Which presses close the drawer
+
+**A press that puts something new in the main area closes the drawer. A press
+that changes the list, or raises a layer over it, leaves the drawer open.**
+`SessionSidebar` hands `GitTab` its `onClose` as `onOpenInMainArea` below
+`expanded`, and leaves it out at `expanded`.
+
+| Press | Drawer |
+|---|---|
+| A file row (Changes), a commit row (History), a branch row (Branches) | closes |
+| The row of the file already under review | closes. The press opens nothing new; it is how the reader gets back to that file |
+| A conflicted file in the operation banner | closes |
+| A file's `⋯` → `Open file` | closes. The sheet and the drawer go in the same press (`ChangesSection`'s `onOpenedFile`) |
+| A handoff to the agent: `Resolve with agent`, `Ask AI to revert`, `Ask AI to merge…` | closes once the draft lands, not at the press ([below](#a-handoff-closes-the-drawer-when-it-lands)) |
+| The segmented control | stays |
+| Stage and unstage buttons on a row or a folder, and a group's `Stage all` / `Unstage all` | stays |
+| The Flat / Tree toggle, folding or unfolding a folder | stays |
+| A file's `⋯`: `History of this file`, `Copy path`, `Discard…`, `Delete file…` | stays. Discarding the file under review moves the review under the drawer on to the next file |
+| A commit's `⋯`: `Copy hash`, `Amend this commit`, `Create branch here…` | stays |
+| A branch's `⋯`: `Switch to this branch`, `Delete branch` | stays. A delete repoints a detail open under the drawer |
+| The Branches filter, `New branch…`, dismissing a pinned failure | stays |
+| History's range, `Search` / `Cancel`, the file filter's `✕`, `Look in all branches`, paging | stays |
+| The sync chip, and Fetch, Pull and Push in its sheet | stays |
+| A banner's `Details`, `✕`, the operation banner's disclosure, `Show all n files`, `Abort` | stays |
+| The commit bar: `Discard unstaged…`, `Commit…` and the commit sheet's `Commit` / `Commit & push` | stays. After a commit the user is back on the drawer's list |
+| The 56px strip, the drawer's `✕`, Escape, Back | closes, as on every tab |
+
+**Sheets and dialogs stack over the drawer.** Every `Sheet` and `ConfirmDialog`
+the list raises portals to `body` over the drawer and registers with
+`useCoverPage` after it, so it is the topmost layer. Back, Escape or a tap on
+its backdrop closes only the sheet. The next Back closes the drawer, and the one
+after that navigates the page. The sheet's backdrop covers the 56px strip too,
+so a tap there dismisses the sheet, not the drawer. This is the pattern the
+Files tab already had. Escape inside History's search field only cancels the
+search: `HistoryFilters` claims the key (`stopPropagation`), so it never reaches
+the drawer's `document` listener
+([answering-ui.md](answering-ui.md#who-owns-escape)).
+
+#### A handoff closes the drawer when it lands
+
+The composer is under the drawer, so for a handoff to be seen the drawer has to
+come down. It comes down when the draft is written, not at the press. While a
+new chat is still being created the drawer stays up and the entry shows its
+spinner. If the create fails, the drawer stays up and the failure is shown where
+the press was made: the operation banner, the commit's actions, the Branches
+pinned area or the top bar. Closing at the press would report that failure to a
+surface nobody can see. Once the draft lands, `usePrefillComposer` has already
+decided where it goes ([agent-handoff-ui.md §1.3](agent-handoff-ui.md#13-landing-in-the-composer)),
+and the drawer closes onto the composer. The drawer has no transition, so the
+composer's arrival ring is seen in full.
+
+The rule is `AppShell`'s, and it is one rule for every entry, the merge handoff
+included. While the drawer is up, a reveal request filed in `inputStore`
+closes it. A pending or failed create files none. Nothing behind the drawer can
+be pressed while it is up, because the page is `inert`. A handoff pressed before
+the drawer opened, landing now, closes it too, since its draft is under it. A
+user who moved on during the create (the route changed) gets no reveal, and
+nothing closes.
+
+### Why the sidebar may write
+
+The rule used to be that nothing in the sidebar writes. Its reasons were the
+drawer's: a phone's drawer seemed too short to hold a list that writes (its
+groups, its stage buttons and a pinned commit bar) under the tab bar and the
+worktree switcher, and the rows had not been built for its width. So below
+`expanded` the tab was a doorplate. It had a read-only overview of the branch
+and its sync state, three doors into the Git page, and a read-only list of up
+to five changed files. Every write, and every list but a short one, was on the
+page one press away.
+
+Neither reason holds any more. The rows are built for 280px and only truncate
+at 264. The height has been measured: at 375×667 the drawer's fixed head is
+about 195px (switcher, tab bar, top bar, segmented control). That leaves the
+Changes list about seven file rows, one fewer than the page, and History about
+eight. While an operation is in progress the banner's details give way before
+the list does ([git-conflict-ui.md](git-conflict-ui.md#how-the-banner-gives-way)).
+The Files tab had already shown that a drawer can write: its entry menu creates,
+renames, moves and deletes, and it uploads
+([file.md](file.md#entry-actions)). The doorplate's own cost was a trip: what
+it showed could not be acted on there, so reading was in the drawer and every
+write was a page away.
+
 What the rule was protecting is kept as its own statement: a write is on screen
-in one place. On a desktop that place is the sidebar, and the main area beside
-it shows only details; on a phone it is the Git page, and the drawer holds no
-write. A list that only reads fits the drawer, and it has one
-([below](#below-expanded-the-doorplate)).
+in one place, the list, wherever the list is drawn. Nothing the doorplate said
+is lost. The sync line is the chip's spinner and `⚠` mark, the change totals
+are the Changes list header's, and a failed status is the list's own error with
+Retry. The conflict line is the operation banner itself.
 
-### Below `expanded`: the doorplate
-
-The same shape as the Project tab: something to read, and doors. The changed
-files under `Changes` are part of the reading.
-
-```
-┌──────────────────────────────┐
-│ ⑂ feature/git-workspace      │  overview — read-only
-│   2 to pull · ⟳ Pulling…     │
-├──────────────────────────────┤
-│ ▤  Changes     5 +142 −37  › │  door — L4 row, ProjectTab's style
-│    GitTab.tsx        +12 −3  │  ┐ changed files, read-only, the name
-│    web/src/components/Git    │  │ in line with "Changes"
-│▌   git.md            +88 −20 │  │ the file under review, lit
-│    docs                      │  │
-│ ⚠  merge.go            +4 −1 │  │ a conflict: ⚠ in the icon column
-│    server · Conflict         │  │
-│    notes.txt              +9 │  │
-│    Untracked                 │  │
-│    old.ts                −14 │  ┘ at most five rows
-│    server · Deleted          │
-│    Show all 14 files         │  expands in place
-│ ⏱  History                 › │  door
-│ ⑂  Branches                › │  door
-└──────────────────────────────┘
-```
-
-- **The tab scrolls as one; nothing in it is pinned.** Overview, doors and
-  files are one scroller (`Doorplate` in `Git/GitTab.tsx`). Pinning the
-  overview and the doors around a scrolling list would spend about 245px of a
-  phone's drawer before the first file — the old panel's ~265px
-  ([What went wrong](#what-went-wrong-and-what-it-teaches)) again.
-- **The overview is read-only.** The branch name — drawn as the top bar
-  draws it (`CurrentBranch` in `Git/BranchBar.tsx`), `detached @ <hash>` when
-  detached, the shared skeleton while loading and `Branch unavailable` with
-  nothing cached (`Git/HeadPlaceholder.tsx`, as in the workspace's top bar) —
-  and one line of sync state. That line is `describeSyncStep` of the very
-  `SyncStatus` the workspace's sync chip draws (`describeSyncStatus`), so the
-  two cannot disagree about what the branch needs; a run in flight appends
-  `· ⟳ Fetching…` / `Pulling…` / `Pushing…`, and a failed automatic fetch
-  `· ⚠ Automatic fetch failed` in `th-warning`. With no remote or a detached
-  HEAD there is no line, by the chip's own `hasSyncStatus`. None of it is a
-  button and none of it is drawn like the chip: something that looks pressable
-  and does nothing is worse than nothing, and the doors below already go
-  everywhere it could. While a merge, rebase, cherry-pick or revert is in
-  progress the sync line gives way to what the workspace's banner says
-  ([git-conflict-ui.md](git-conflict-ui.md#the-sidebars-git-tab)).
-- **Three doors**, `min-h-[44px]`, in the Project tab's row style:
-  `Changes`, `History`, `Branches`. Each lands on its segment's **list**, never
-  on a detail it remembers — the Stories entry's rule — through the same
-  `handleSelectGitSegment` the workspace's own segment control uses, so it is
-  pushed and a press on the list already on screen adds nothing. Each ends in a
-  muted `ChevronRight`: beside rows that open a file, `›` is what says a row
-  opens a page. The Project tab has only doors and does without it.
-- **`Changes` carries the tab badge's number** (`useGitChangeCount`, capped by
-  `formatBadgeCount`), named `Changes, 5 changed files` through the badge's own
-  `describeChangeCount`. A clean tree reads a muted `No changes`, never `0`,
-  and no file rows follow — it is not said twice. A status with no answer yet
-  shows nothing, like the badge. Beside the number, the lines added and
-  removed across every file (`useGitChangeLines`), in the Changes list
-  header's muted figures — `5  +142 −37`, named `Changes, 5 changed files, 142
-  lines added, 37 removed` — and left out, never `+0 −0`, when nothing could be
-  counted ([git-changes-ui.md](git-changes-ui.md#the-sidebars-overview)).
-- **Under it, the changed files, read-only.** The Changes list's own row
-  (`ChangedFileRow` with `readOnly`): name, directory and status words, line
-  counts, its accessible name `Review <path>` (`, conflicted`). No stage
-  button, no `⋯`, and the staging state is not drawn — a control that looks
-  pressable and does nothing is the overview's sync-chip case again; staging is
-  the Git page's. One row per path, not per side as in the list's groups: a
-  partly staged file is listed once, as the review walks it. The row's name is in line with the
-  doors' text, so it reads as under `Changes`, and a conflicted file puts
-  `TriangleAlert` in `th-warning` in that icon column, where the list's
-  `StageGutter` would put it. They are a `<ul>` named `Changed files`.
-- **In the review's order, always flat.** `useOrderedChanges` — the order the
-  Changes list and the review share, in whichever view the list is set to — so
-  row k is the review's `k / n`; files in a collapsed folder are listed too,
-  since the review walks them. No folder rows, no Flat / Tree toggle, no
-  header: a folder row would be a second thing to press that opens nothing.
-- **At most five rows**, then `Show all n files`, a muted text button indented
-  as the rows, `min-h-[44px]`, that expands the list in place and moves focus
-  to the first row it brought. Six files are drawn as six rows rather than a
-  button standing in for one. The cap keeps History and Branches near the
-  first screen of a phone; the operation banner's conflicted files use the same
-  pattern ([git-conflict-ui.md](git-conflict-ui.md#the-banner)). `Show all` reads
-  the list here and `Changes ›` goes to where it can be written; it does not
-  close the drawer. **Each opening of the drawer starts collapsed**, and so
-  does a worktree switch: the tab stays mounted, and an expansion kept would
-  push History and Branches away for good. Turning to another tab and back
-  keeps it.
-- **One thing lit.** With a review open its file's row is lit — the list's
-  `isActive`, a 2px accent bar and `aria-current="true"` — and the `Changes`
-  door is not; a door is lit, `bg-th-bg-tertiary` and `aria-current="page"`,
-  only while the route is that segment's list, and stays pressable as the way
-  back to it. A file under review past the cap opens the list expanded, and
-  each time the tab comes on screen — the drawer opened on it, or the tab
-  turned to — that row is scrolled into view (`useRevealLitRow` over
-  `Git/revealRow.ts`), waiting for the status if it has not arrived: the drawer
-  is opened from where the reader is. A file under review that has stopped
-  changing has no row, and nothing in the tab is lit.
-- **A file row opens its review**, by `handleSelectDiffFile`'s history rules
-  ([git-changes-ui.md](git-changes-ui.md#what-the-two-bottom-buttons-say)):
-  it replaces an open review, and otherwise is pushed as the chat's review row
-  is, or as the list's row when the Changes list is under the drawer. It opens
-  on the side the list would; the row of the file already under review keeps
-  the side being read, so pressing it only closes the drawer.
-- **A failed status with nothing cached** reads a muted `Changes unavailable`
-  under the door, not pressable — left blank, a list's place would read as a
-  clean tree that forgot to say so; the reason and Retry are on the Git page.
-  With a status cached, the cached files stay.
-- **A door or a file row closes the drawer behind it**, as every pick in the
-  sidebar does.
-- The tab badge keeps its rule ([git-ui.md](git-ui.md#the-change-count-on-the-tab)),
-  and **nothing in the tab writes**: every write appears once, on the Git page.
-  No operation banner, no queued-write state on a row.
+**What is accepted, with numbers.** History's search with the soft keyboard up
+leaves about one or two result rows, against about two and a half on the page.
+Enter (`enterKeyHint="search"`) drops the keyboard, and the list is readable
+again. A landscape phone leaves a list about two rows. Where even the list's
+floor and the banner's header and actions do not fit, the tab scrolls as a whole
+rather than clipping them
+([git-conflict-ui.md](git-conflict-ui.md#how-the-banner-gives-way)).
 
 ## No manual refresh
 
@@ -684,9 +673,9 @@ are flagged here rather than left where they were diagnosed:
 - **The Changes list's sticky header is still owed a check on a real device.**
   The reasoning behind it ([git-changes-ui.md](git-changes-ui.md#the-list-header))
   is from source and spec, not from a rendered page.
-- **So is the drawer's five-row cap.** That History and Branches stay roughly
-  on the first screen of a 667px-class phone is an estimate — two-line rows of
-  about 48px, the rest of the chrome about 330px — not a measurement.
+- **So are the drawer's Git list heights.** The rows left at 375×667
+  ([Why the sidebar may write](#why-the-sidebar-may-write)) are measured in a
+  real browser (`Git/GitTab.browser.test.tsx`), not on a phone.
 
 ---
 

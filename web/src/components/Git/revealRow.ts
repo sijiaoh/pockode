@@ -1,22 +1,29 @@
 import { type RefObject, useLayoutEffect } from "react";
 
 /**
- * Scrolls `scroller` the least that shows `top`–`bottom` of its content
- * (offsets from the content's top edge), below whatever its own children pin
- * to its top — the Changes header, the branch filter — which a row scrolled
- * up to the edge would sit under.
+ * How much of `scroller`'s top its own children pin there — the Changes
+ * header, the branch filter — which a row scrolled up to the edge sits under.
  */
-export function scrollSpanIntoView(
-	scroller: HTMLElement,
-	top: number,
-	bottom: number,
-) {
+export function pinnedHeight(scroller: HTMLElement): number {
 	let pinned = 0;
 	for (const child of scroller.children) {
 		if (getComputedStyle(child).position === "sticky") {
 			pinned = Math.max(pinned, (child as HTMLElement).offsetHeight);
 		}
 	}
+	return pinned;
+}
+
+/**
+ * Scrolls `scroller` the least that shows `top`–`bottom` of its content
+ * (offsets from the content's top edge), below what it pins (`pinnedHeight`).
+ */
+export function scrollSpanIntoView(
+	scroller: HTMLElement,
+	top: number,
+	bottom: number,
+) {
+	const pinned = pinnedHeight(scroller);
 	const viewTop = scroller.scrollTop + pinned;
 	const viewBottom = scroller.scrollTop + scroller.clientHeight;
 	if (top < viewTop) scroller.scrollTop -= viewTop - top;

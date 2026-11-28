@@ -1,4 +1,4 @@
-import { Ellipsis, TriangleAlert } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import { memo, useId } from "react";
 import {
 	type ChangedFile,
@@ -14,18 +14,14 @@ import StageButton, { StageGutter } from "./StageButton";
 /** Px per tree level, for the row's content; the stage button column stays put. */
 export const TREE_INDENT = 16;
 
-interface BaseProps {
+interface Props {
 	/**
-	 * Writable, one side of the file only (`groupChanges`): the row describes
-	 * that side and nothing else. Read-only, the whole file.
+	 * One side of the file only (`groupChanges`): the row describes that side
+	 * and nothing else.
 	 */
 	file: ChangedFile;
 	isActive: boolean;
 	onSelect: (file: ChangedFile) => void;
-}
-
-interface WritableProps extends BaseProps {
-	readOnly?: false;
 	/** Tree depth below the root; 0 in the flat list. */
 	depth: number;
 	/** The row is in the Staged group, so its button unstages. */
@@ -39,17 +35,6 @@ interface WritableProps extends BaseProps {
 	onStage: (file: ChangedFile) => void;
 	onMore: (file: ChangedFile) => void;
 }
-
-/**
- * The drawer's list below `expanded`, where nothing writes: no stage button,
- * no `⋯`, and the staging state left unsaid rather than drawn as a control
- * that does nothing (docs/sidebar-ui.md).
- */
-interface ReadOnlyProps extends BaseProps {
-	readOnly: true;
-}
-
-type Props = WritableProps | ReadOnlyProps;
 
 const KIND_WORD: Partial<Record<ChangeKind, string>> = {
 	added: "Added",
@@ -83,11 +68,19 @@ function statusWords(file: ChangedFile, kind: ChangeKind): string[] {
 
 /**
  * One changed file: its stage button, the row that opens it, and `⋯` for the
- * rest. The three are siblings, never nested. Read-only, the row is the
- * button alone.
+ * rest. The three are siblings, never nested.
  */
-const ChangedFileRow = memo(function ChangedFileRow(props: Props) {
-	const { file, isActive, onSelect } = props;
+const ChangedFileRow = memo(function ChangedFileRow({
+	file,
+	isActive,
+	onSelect,
+	depth,
+	staged,
+	namesSide,
+	busy,
+	onStage,
+	onMore,
+}: Props) {
 	const kind = changeKindOf(file);
 	const { fileName, directory } = splitPath(file.path);
 	const { stem, extension: ext } = splitExtension(fileName);
@@ -96,12 +89,7 @@ const ChangedFileRow = memo(function ChangedFileRow(props: Props) {
 	const status = statusWords(file, kind).join(" · ");
 	const detailsId = useId();
 	const countsId = useId();
-	const side =
-		!props.readOnly && props.namesSide
-			? props.staged
-				? ", staged"
-				: ", unstaged"
-			: "";
+	const side = namesSide ? (staged ? ", staged" : ", unstaged") : "";
 
 	return (
 		<div
@@ -114,14 +102,14 @@ const ChangedFileRow = memo(function ChangedFileRow(props: Props) {
 			{/* Staging a conflict is how git is told it is resolved, so no single
 			    press may do it: the conflict view's `Mark resolved` or the agent
 			    does (docs/git-conflict-ui.md). */}
-			{props.readOnly ? null : file.conflict ? (
+			{file.conflict ? (
 				<StageGutter conflict />
 			) : (
 				<StageButton
-					action={props.staged ? "unstage" : "stage"}
-					label={`${props.staged ? "Unstage" : "Stage"} ${file.path}`}
-					busy={props.busy}
-					onPress={() => props.onStage(file)}
+					action={staged ? "unstage" : "stage"}
+					label={`${staged ? "Unstage" : "Stage"} ${file.path}`}
+					busy={busy}
+					onPress={() => onStage(file)}
 				/>
 			)}
 			<button
@@ -138,28 +126,9 @@ const ChangedFileRow = memo(function ChangedFileRow(props: Props) {
 				// skipped.
 				aria-describedby={`${detailsId} ${countsId}`}
 				aria-current={isActive ? "true" : undefined}
-				style={
-					props.readOnly
-						? undefined
-						: { paddingLeft: props.depth * TREE_INDENT }
-				}
-				className={`flex min-w-0 flex-1 items-center gap-2 self-stretch py-1.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset ${
-					props.readOnly ? "rounded-lg px-3" : "pr-1"
-				}`}
+				style={{ paddingLeft: depth * TREE_INDENT }}
+				className="flex min-w-0 flex-1 items-center gap-2 self-stretch py-1.5 pr-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset"
 			>
-				{/* The drawer's entries' icon column (GitTab's `Entry`: `px-3`, a
-				    `size-4` icon, `gap-2.5`), so the name lines up with
-				    "Changes" and reads as under it. */}
-				{props.readOnly && (
-					<span className="mr-0.5 flex w-4 shrink-0 justify-center">
-						{file.conflict && (
-							<TriangleAlert
-								className="size-4 text-th-warning"
-								aria-hidden="true"
-							/>
-						)}
-					</span>
-				)}
 				<span className="min-w-0 flex-1 @git-row:flex @git-row:items-baseline @git-row:gap-3">
 					<span
 						title={fileName}
@@ -202,16 +171,14 @@ const ChangedFileRow = memo(function ChangedFileRow(props: Props) {
 					className="shrink-0"
 				/>
 			</button>
-			{!props.readOnly && (
-				<button
-					type="button"
-					onClick={() => props.onMore(file)}
-					aria-label={`More actions for ${file.path}${side}`}
-					className={`${iconButtonClass()} mr-1`}
-				>
-					<Ellipsis className="h-4 w-4" aria-hidden="true" />
-				</button>
-			)}
+			<button
+				type="button"
+				onClick={() => onMore(file)}
+				aria-label={`More actions for ${file.path}${side}`}
+				className={`${iconButtonClass()} mr-1`}
+			>
+				<Ellipsis className="h-4 w-4" aria-hidden="true" />
+			</button>
 		</div>
 	);
 });

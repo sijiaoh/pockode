@@ -8,7 +8,7 @@ interface Props {
 /**
  * Where the branch name goes while there is none to show: a skeleton while the
  * first read is out, and a plain "unavailable" once it has failed — for the
- * workspace's top bar and the sidebar's Git overview alike.
+ * workspace's top bar.
  *
  * Only while there is no name at all: a refetch that fails keeps the name
  * already known, so callers render this for a missing head, not for an error.
