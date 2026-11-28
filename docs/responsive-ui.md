@@ -668,7 +668,7 @@ They are written down so the next reader does not "fix" them in passing.
 A column's resize handle stays **8px** and is not grown to 44. There is one
 handle, `ui/ResizeHandle` driven by `hooks/useResizableWidth`, on the sidebar's
 column — which at `expanded` holds the Git workspace's list too
-([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)). Widening
+([git-ui.md](git-ui.md#the-sidebars-list-and-the-detail)). Widening
 it would lay a 44px drag strip down the right edge of every row in the column —
 exactly where the sidebar's Delete and a Git row's `⋯` sit — and taps that
 work today would become drags. A column's width is a preference (P2); Delete is an operation.
@@ -1083,7 +1083,7 @@ scrollable and should not be, rather than stopping the chain one level below
 it.
 
 One ancestor is scrollable on purpose: the Git list's column, in the sidebar's
-Git tab and on the `/git` page below its header. It scrolls only where even the
+Git tab. It scrolls only where even the
 operation banner's header and actions and the list's floor do not fit — a
 landscape phone, the soft keyboard up — so that none of them is clipped out of
 reach, and at ordinary heights it never moves

@@ -1,4 +1,3 @@
-import { useIsExpanded } from "@pockode/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invalidateGitQueries } from "../../hooks/gitQueries";
@@ -25,8 +24,6 @@ import OperationBanner from "./OperationBanner";
 
 /** The Git routes' navigations, as the app shell makes them. */
 export interface GitNavigation {
-	/** Opens a segment's list. */
-	onSelectSegment: (segment: GitSegment) => void;
 	onSelectFile: (path: string, staged: boolean) => void;
 	/** Moves the review off a file just discarded from the list. */
 	onCloseFile: (
@@ -111,7 +108,7 @@ function GitTab({
 }
 
 /**
- * Arriving at the list is arriving in the workspace, as the `/git` page is
+ * Arriving at the list is arriving in the workspace, as opening a detail is
  * (`GitWorkspace`): the tab coming on screen — the drawer opening on it, or
  * the tab turned to while the sidebar is up — decides once whether to fetch.
  */
@@ -140,13 +137,12 @@ function GitTabLists({
 }) {
 	const worktree = useWorktreeStore((s) => s.current);
 	const mergeHandoff = useSharedMergeHandoff();
-	const isExpanded = useIsExpanded();
 
 	// The route says which list when it arrives somewhere — another list or
 	// query, or a detail opened from outside one — and the tab stands there;
 	// between arrivals the list is the sidebar's own, so turning it beside an
 	// open detail, a session or a file leaves the main area alone
-	// (docs/git-ui.md#routes-segments-and-back). A detail stepping on to the
+	// (docs/git-ui.md#the-segment-is-the-sidebars). A detail stepping on to the
 	// next file, or going back to its list's URL, arrives nowhere. Once the
 	// route names something else the tab stays at the list it was left at
 	// rather than jumping back to Changes; in another worktree, without the
@@ -183,16 +179,12 @@ function GitTabLists({
 					segment: shown.segment,
 					history: { scope: shown.history.scope },
 				};
-	// While the route is the bare list beside the column — the chat — the URL
-	// follows the segment, so Back walks the segments; beside anything else
-	// the tab turns on its own. Below `expanded` a bare list route is the
-	// `/git` page under the drawer, and a push from the drawer would take the
-	// drawer down with it (a navigation unwinds every layer), so the drawer's
-	// list turns on its own there too.
-	// TODO: Drop the width test once the `/git` list page is retired.
-	const routeIsList = layer?.type === "git" && isExpanded;
 	// The route carries exactly the list on screen, query and all.
 	const routeNamesPlace = routed !== null && samePlaceOrNone(routed, place);
+	// Never a navigation, over a list URL either: the segment is the
+	// sidebar's, as its tabs are, and a push from the drawer would go back
+	// over the drawer's layer entry first (docs/project-ui.md §5.2), taking
+	// it down under the press.
 	const onSelectSegment = (segment: GitSegment) => {
 		if (segment === place.segment) return;
 		// Back at the route's own list, at the route's own query.
@@ -201,7 +193,6 @@ function GitTabLists({
 				? routed
 				: { worktree, segment, history: DEFAULT_HISTORY_QUERY },
 		);
-		if (routeIsList) navigation.onSelectSegment(segment);
 	};
 	const { activeFile, activeHash, activeBranchKey } = activeRowsOf(layer);
 	const litId =
@@ -236,17 +227,16 @@ function GitTabLists({
 		navigation.onSelectBranch(branch);
 		onOpenInMainArea?.();
 	};
-	// Where the route is the bare list, or the History layer whose query is
-	// on screen, the lists write the URL as the page's do; beside anything
-	// else a new range, search or file filter is the sidebar's, as the segment
-	// is, and must not replace the page the main area has open.
+	// Where the route names the History list on screen, or a commit picked
+	// from it, History's settings write the URL — a replace, which leaves the
+	// drawer up; anywhere else a new range, search or file filter is the
+	// sidebar's, as the segment and `History of this file` are, and must not
+	// replace the page the main area has open.
 	const showHistory = (history: HistoryQuery) =>
 		setShown({ worktree, segment: "history", history });
-	const onShowHistory =
-		routeIsList || routeNamesPlace ? undefined : showHistory;
-	const onShowFileHistory = routeIsList
-		? undefined
-		: (path: string) => showHistory({ ...DEFAULT_HISTORY_QUERY, file: path });
+	const onShowHistory = routeNamesPlace ? undefined : showHistory;
+	const onShowFileHistory = (path: string) =>
+		showHistory({ ...DEFAULT_HISTORY_QUERY, file: path });
 	const onBranchDeleted = (row: BranchRow) =>
 		navigation.onRepointBranch(
 			{ ref: row.label, remote: row.remote },

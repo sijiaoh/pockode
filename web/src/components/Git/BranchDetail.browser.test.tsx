@@ -14,6 +14,11 @@ import BranchDetail from "./BranchDetail";
 // what is above it changes height (docs/git-branches-ui.md#the-branch).
 
 let branches: GitBranches;
+// The way back is drawn as the way to the chat, which reads the session's
+// unread state through the router.
+vi.mock("../../hooks/useOpenSessionUnread", () => ({
+	useOpenSessionUnread: () => false,
+}));
 vi.mock("../../hooks/useGitBranches", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../hooks/useGitBranches")>()),
 	useGitBranches: () => ({ data: branches, isLoading: false, error: null }),

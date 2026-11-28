@@ -5,12 +5,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GitLayer, GitSegment } from "../../types/overlay";
 import GitTab, { type GitNavigation } from "./GitTab";
 
-const layout = vi.hoisted(() => ({ expanded: true }));
-vi.mock("@pockode/shared", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@pockode/shared")>()),
-	useIsExpanded: () => layout.expanded,
-}));
-
 let tabActive: boolean;
 vi.mock("../Layout", () => ({
 	useSidebarRefresh: () => ({ isActive: tabActive }),
@@ -135,7 +129,6 @@ vi.mock("./GitSegmentList", async (importOriginal) => ({
 
 function makeNavigation(): GitNavigation {
 	return {
-		onSelectSegment: vi.fn(),
 		onSelectFile: vi.fn(),
 		onCloseFile: vi.fn(),
 		onSelectCommit: vi.fn(),
@@ -180,7 +173,6 @@ function renderTab(
 
 beforeEach(() => {
 	tabActive = true;
-	layout.expanded = true;
 });
 
 describe("GitTab", () => {
@@ -281,50 +273,42 @@ describe("GitTab", () => {
 	});
 
 	describe("turning to another segment", () => {
-		// The segment is the sidebar's: whatever the main area has open stays.
+		// The segment is the sidebar's, over a list URL too: nothing in the
+		// main area moves, and nothing is navigated — a push from the drawer
+		// would take the drawer down under the press.
 		it.each<[string, GitLayer | null]>([
 			["a review", { type: "diff", path: "src/a.ts", staged: false }],
 			["a commit", { type: "commit", hash: "abc1234" }],
+			["a list URL", { type: "git", segment: "changes" }],
 			["no Git layer", null],
-		])("leaves %s in the main area", async (_, layer) => {
+		])("turns in the tab over %s", async (_, layer) => {
 			const user = userEvent.setup();
-			const { navigation } = renderTab(layer);
+			renderTab(layer);
 
 			await user.click(
 				screen.getByRole("button", { name: "segment branches" }),
 			);
 			expect(screen.getByText(/^branches list/)).toBeInTheDocument();
-			expect(navigation.onSelectSegment).not.toHaveBeenCalled();
 		});
 
-		// With only the list on screen the URL names it, so Back walks the
-		// segments and a reload lands on the one turned to.
-		it("moves the list URL along while it is the route", async () => {
+		// History's settings are replaces, which leave the drawer up, so they
+		// write the URL where it names that list — and only there.
+		it("writes History's settings to the URL only where it names that list", async () => {
 			const user = userEvent.setup();
-			const { navigation } = renderTab({
-				type: "git",
-				segment: "changes",
-			});
-
-			await user.click(screen.getByRole("button", { name: "segment history" }));
-			expect(navigation.onSelectSegment).toHaveBeenCalledWith("history");
-			expect(screen.getByText("history list, lit none")).toBeInTheDocument();
-		});
-
-		// Below `expanded` the bare list route is the `/git` page under the
-		// drawer, and a push from the drawer would take the drawer down.
-		it("leaves the URL alone from a phone's drawer over the list page", async () => {
-			layout.expanded = false;
-			const user = userEvent.setup();
-			const { navigation } = renderTab({ type: "git", segment: "changes" });
-
-			await user.click(screen.getByRole("button", { name: "segment history" }));
-			expect(navigation.onSelectSegment).not.toHaveBeenCalled();
-			expect(screen.getByText("history list, lit none")).toBeInTheDocument();
+			renderTab({ type: "git", segment: "history" });
+			expect(
+				screen.queryByRole("button", { name: "search fix in place" }),
+			).toBeNull();
 
 			await user.click(screen.getByRole("button", { name: "segment changes" }));
-			expect(
+			await user.click(
 				screen.getByRole("button", { name: "history of src/a.ts in place" }),
+			);
+			expect(
+				screen.getByText(/^history list of src\/a.ts/),
+			).toBeInTheDocument();
+			expect(
+				screen.getByRole("button", { name: "search fix in place" }),
 			).toBeInTheDocument();
 		});
 
@@ -372,7 +356,7 @@ describe("GitTab", () => {
 
 		it("turns to a file's history in the tab beside a review", async () => {
 			const user = userEvent.setup();
-			const { navigation } = renderTab({
+			renderTab({
 				type: "diff",
 				path: "src/a.ts",
 				staged: false,
@@ -383,7 +367,6 @@ describe("GitTab", () => {
 			expect(
 				screen.getByText(/^history list of src\/a.ts/),
 			).toBeInTheDocument();
-			expect(navigation.onSelectSegment).not.toHaveBeenCalled();
 		});
 
 		// Beside a commit of the unfiltered History, the filter is the tab's,
@@ -426,18 +409,6 @@ describe("GitTab", () => {
 			expect(
 				screen.getByText("changes list, lit src/b.ts"),
 			).toBeInTheDocument();
-		});
-
-		// With only the list on screen there is nothing to keep, and the URL
-		// names the list: the lists write it as the page's do.
-		it("leaves the URL to the lists while the route is the bare list", () => {
-			renderTab({ type: "git", segment: "changes" });
-			expect(
-				screen.queryByRole("button", { name: "history of src/a.ts in place" }),
-			).toBeNull();
-			expect(
-				screen.queryByRole("button", { name: "search fix in place" }),
-			).toBeNull();
 		});
 
 		it("comes back to the route's own list at the route's query", async () => {

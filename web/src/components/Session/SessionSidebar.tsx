@@ -5,7 +5,7 @@ import {
 	ListChecks,
 	MessageSquare,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invalidateGitQueries } from "../../hooks/gitQueries";
 import {
 	describeChangeCount,
@@ -43,6 +43,11 @@ interface Props {
 	gitNavigation: GitNavigation;
 	/** See `GitTab`'s `onListShownChange`. Must be stable. */
 	onGitListShownChange?: (shown: boolean) => void;
+	/**
+	 * Called once each time the route arrives at a Git list URL — the chat
+	 * with this sidebar turned to its Git tab — for the drawer to open on it.
+	 */
+	onGitListArrival?: () => void;
 	/**
 	 * Whether the chat's strip may show its review row, which reads the same
 	 * count as the tab's badge. Reported by the chat, which owns the gate.
@@ -82,6 +87,7 @@ function SessionSidebar({
 	gitLayer,
 	gitNavigation,
 	onGitListShownChange,
+	onGitListArrival,
 	reviewRowCanShow = false,
 	onSelectFile,
 	activeFilePath,
@@ -190,15 +196,17 @@ function SessionSidebar({
 		],
 	);
 
-	// A Git route goes with this tab — a detail's row is lit in it, and at
-	// `expanded` a list URL is the chat beside it — so arriving at one turns
-	// to the tab, whatever made the arrival (the chat's review row, a link,
-	// Back): without it the lit row is off screen. Below `expanded` it turns
-	// behind the closed drawer, without opening it. Arriving is coming to Git
-	// at all, or opening a detail from a list URL. Moving between details, or
-	// leaving one for the chat, is not: the user may have turned elsewhere
-	// since, and is not pulled back. Waits for the repository to be confirmed,
-	// since a link opened on load arrives before the tab does.
+	// A Git route goes with this tab — a detail's row is lit in it, and a
+	// list URL is the chat with the tab beside or over it — so arriving at one
+	// turns to the tab, whatever made the arrival (the chat's review row, a
+	// link, Back): without it the lit row is off screen. Arriving is coming to
+	// Git at all, or opening a detail from a list URL. Moving between details,
+	// or leaving one for its list's URL, is not: the user may have turned
+	// elsewhere since, and is not pulled back. A list URL arrived at from
+	// outside Git is also told to the shell, which opens the drawer for it:
+	// without that, below `expanded` the URL would show nothing of Git. Waits
+	// for the repository to be confirmed, since a link opened on load arrives
+	// before the tab does.
 	const gitPlace =
 		isGitRepo && gitLayer
 			? gitLayer.type === "git"
@@ -208,17 +216,27 @@ function SessionSidebar({
 	const [gitArrival, setGitArrival] = useState({
 		place: gitPlace,
 		count: gitPlace ? 1 : 0,
+		lists: gitPlace === "list" ? 1 : 0,
 	});
 	if (gitPlace !== gitArrival.place) {
-		const arrives =
-			gitPlace !== null && (gitArrival.place === null || gitPlace === "detail");
+		const fromOutside = gitPlace !== null && gitArrival.place === null;
+		const arrives = fromOutside || gitPlace === "detail";
 		setGitArrival({
 			place: gitPlace,
 			count: gitArrival.count + (arrives ? 1 : 0),
+			lists: gitArrival.lists + (fromOutside && gitPlace === "list" ? 1 : 0),
 		});
 	}
 	const gitReveal =
 		gitArrival.count > 0 ? { tab: "git", request: gitArrival.count } : null;
+	// An extension's sidebar has no Git tab to open the drawer on.
+	const announcesLists = !SidebarContent;
+	const toldLists = useRef(0);
+	useEffect(() => {
+		if (gitArrival.lists === toldLists.current) return;
+		toldLists.current = gitArrival.lists;
+		if (announcesLists) onGitListArrival?.();
+	}, [announcesLists, gitArrival.lists, onGitListArrival]);
 
 	const handleSelectSession = useCallback(
 		(id: string, worktree: string | null) => {

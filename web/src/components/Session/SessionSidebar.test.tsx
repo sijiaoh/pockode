@@ -106,6 +106,7 @@ interface RenderOptions {
 	isExpanded?: boolean;
 	gitLayer?: GitLayer | null;
 	reviewRowCanShow?: boolean;
+	onGitListArrival?: () => void;
 }
 
 function sidebar(
@@ -116,6 +117,7 @@ function sidebar(
 		isExpanded = false,
 		gitLayer = null,
 		reviewRowCanShow = false,
+		onGitListArrival,
 	}: RenderOptions = {},
 ) {
 	return (
@@ -129,7 +131,6 @@ function sidebar(
 				onDeleteSession={vi.fn()}
 				gitLayer={gitLayer}
 				gitNavigation={{
-					onSelectSegment: vi.fn(),
 					onSelectFile: vi.fn(),
 					onCloseFile: vi.fn(),
 					onSelectCommit: vi.fn(),
@@ -137,6 +138,7 @@ function sidebar(
 					onRepointBranch: vi.fn(),
 				}}
 				reviewRowCanShow={reviewRowCanShow}
+				onGitListArrival={onGitListArrival}
 				onSelectFile={vi.fn()}
 				activeFilePath={null}
 				activeFileEdit={false}
@@ -313,8 +315,8 @@ describe("arriving at a Git route", () => {
 		expect(selected("Git")).toBe("true");
 	});
 
-	// A list URL at `expanded` is the chat beside this tab's list: arriving at
-	// one without turning would show nothing of Git at all.
+	// A list URL is the chat beside or under this tab's list: arriving at one
+	// without turning would show nothing of Git at all.
 	it("turns to it for a list arrived at from outside the tab", () => {
 		const { rerender } = renderSidebar(vi.fn(), { isExpanded: true });
 
@@ -377,6 +379,63 @@ describe("arriving at a Git route", () => {
 		).toHaveAttribute("aria-selected", "true");
 		// The column is the parent's to open; all the sidebar did was turn.
 		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	// A list URL is the chat with this tab on its list; on a phone the shell
+	// opens the drawer for it, so it is told of each arrival — once, and only
+	// for coming to a list from outside Git: a ← from a detail lands on its
+	// list's URL, which is the chat, and a segment turned is no arrival.
+	it("tells the shell each time a list URL arrives from outside Git", () => {
+		const onGitListArrival = vi.fn();
+		const at = (gitLayer: GitLayer | null) =>
+			rerender({ isOpen: false, gitLayer, onGitListArrival });
+		const { rerender } = renderSidebar(vi.fn(), {
+			isOpen: false,
+			onGitListArrival,
+		});
+
+		at({ type: "git", segment: "history" });
+		expect(onGitListArrival).toHaveBeenCalledTimes(1);
+		expect(
+			screen.getByRole("tab", { name: "Git", hidden: true }),
+		).toHaveAttribute("aria-selected", "true");
+
+		at({ type: "git", segment: "branches" });
+		at(diff);
+		at({ type: "git", segment: "changes" });
+		expect(onGitListArrival).toHaveBeenCalledTimes(1);
+
+		at(null);
+		at({ type: "git", segment: "changes" });
+		expect(onGitListArrival).toHaveBeenCalledTimes(2);
+	});
+
+	// A list URL opened on load is an arrival too, once the repository is
+	// confirmed and the tab is there to show it.
+	it("tells the shell of a list URL opened on load once the tab is there", () => {
+		worktreeActions.reset();
+		const onGitListArrival = vi.fn();
+		const list: GitLayer = { type: "git", segment: "history" };
+		const { rerender } = renderSidebar(vi.fn(), {
+			isOpen: false,
+			gitLayer: list,
+			onGitListArrival,
+		});
+		expect(onGitListArrival).not.toHaveBeenCalled();
+
+		worktreeActions.setIsGitRepo(true);
+		rerender({ isOpen: false, gitLayer: list, onGitListArrival });
+		expect(onGitListArrival).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not tell the shell of a detail arriving", () => {
+		const onGitListArrival = vi.fn();
+		const { rerender } = renderSidebar(vi.fn(), {
+			isOpen: false,
+			onGitListArrival,
+		});
+		rerender({ isOpen: false, gitLayer: diff, onGitListArrival });
+		expect(onGitListArrival).not.toHaveBeenCalled();
 	});
 
 	// Behind the shut drawer, so that opening it shows the lit row.

@@ -39,10 +39,7 @@ import {
 	type BranchRef,
 	type CommitOrigin,
 	commitOriginOf,
-	type GitSegment,
 	gitLayerOf,
-	gitSegmentOf,
-	historyQueryOf,
 	isGitOverlay,
 	mainAreaOverlay,
 	type OverlayState,
@@ -519,6 +516,16 @@ function AppShell() {
 		});
 	}, [isDrawerUp]);
 
+	// A Git list URL is the chat with the sidebar on its Git tab
+	// (docs/git-ui.md); below `expanded` the tab is in the drawer, so arriving
+	// at one opens it — once per arrival, not as a lock: the user who closes
+	// it stays on the chat. A collapsed column at `expanded` stays collapsed.
+	const handleGitListArrival = useCallback(() => {
+		if (isExpanded) return;
+		drawerOpenerRef.current = document.activeElement;
+		setDrawerOpen(true);
+	}, [isExpanded]);
+
 	// Growing into the expanded tier turns the drawer into the column, whose
 	// collapsed state is its own and is left alone here. Without this the
 	// drawer flag survives the transition, so rotating a mini pad to landscape
@@ -721,39 +728,6 @@ function AppShell() {
 		[navigate, overlay, urlWorktree, currentSessionId],
 	);
 
-	/**
-	 * A segment of the Git workspace, at its list: a press on a segment
-	 * control — an entrance that always lands on the list, never on a detail
-	 * it remembers. A detail's way back to its list is not this but
-	 * `useGoToParent`. Pushed, so Back walks the segments the way it walks the
-	 * project list's (docs/project-ui.md §5). A press that names the layer
-	 * already on screen — the list itself, with nothing open under it — is not
-	 * a step, and adds none. The sidebar's segment control asks for it only
-	 * while the route is a bare list at `expanded`: beside anything else, or
-	 * from the drawer, the segment is the sidebar's own, and the main area
-	 * keeps what it has open (`GitTab`).
-	 */
-	const handleSelectGitSegment = useCallback(
-		(segment: GitSegment) => {
-			if (overlay?.type === "git" && overlay.segment === segment) return;
-			// History pressed over a commit is the list it was picked from;
-			// arriving from another segment is History's default
-			// (docs/git-history-ui.md#url).
-			const history =
-				segment === "history" && gitSegmentOf(overlay) === "history"
-					? historyQueryOf(overlay)
-					: undefined;
-			navigate(
-				overlayToNavigation(
-					{ type: "git", segment, history },
-					urlWorktree,
-					currentSessionId,
-				),
-			);
-		},
-		[navigate, overlay, urlWorktree, currentSessionId],
-	);
-
 	// Pushed from a row, as a commit is from History: each branch read is a
 	// step Back retraces.
 	const handleSelectBranch = useCallback(
@@ -868,7 +842,6 @@ function AppShell() {
 
 	const gitNavigation: GitNavigation = useMemo(
 		() => ({
-			onSelectSegment: handleSelectGitSegment,
 			onSelectFile: handleSelectDiffFile,
 			onCloseFile: handleCloseGitFile,
 			onSelectCommit: handleSelectCommit,
@@ -876,7 +849,6 @@ function AppShell() {
 			onRepointBranch: handleRepointBranch,
 		}),
 		[
-			handleSelectGitSegment,
 			handleSelectDiffFile,
 			handleCloseGitFile,
 			handleSelectCommit,
@@ -884,12 +856,12 @@ function AppShell() {
 			handleRepointBranch,
 		],
 	);
-	// One for the app rather than one per Git surface: at `expanded` the
-	// Branches list is in the sidebar and a branch's detail in the main area,
+	// One for the app rather than one per Git surface: the Branches list is
+	// in the sidebar and a branch's detail in the main area,
 	// and a merge handed off from either is the same one.
 	const mergeHandoff = useBranchMergeHandoff();
 	const scrollRestoration = useScrollRestorationScope();
-	// Reported by the sidebar's Git tab, for the detail beside it.
+	// Reported by the sidebar's Git tab, for the detail beside or under it.
 	const [gitListShown, setGitListShown] = useState(false);
 
 	/**
@@ -1245,6 +1217,7 @@ function AppShell() {
 							gitLayer={gitLayerOf(overlay)}
 							gitNavigation={gitNavigation}
 							onGitListShownChange={setGitListShown}
+							onGitListArrival={handleGitListArrival}
 							reviewRowCanShow={reviewRowCanShow}
 							onSelectFile={handleSelectFile}
 							activeFilePath={activeFilePath}
@@ -1280,7 +1253,7 @@ function AppShell() {
 								sidebarKind={isExpanded ? "column" : "drawer"}
 								sidebarToggleRef={sidebarToggleRef}
 								onOpenSettings={handleOpenSettings}
-								overlay={mainAreaOverlay(overlay, isExpanded)}
+								overlay={mainAreaOverlay(overlay)}
 								onGoUp={handleGoUp}
 								onNavigateToSession={handleNavigateToSession}
 								onSelectSession={handleSelectChatSession}
@@ -1290,13 +1263,10 @@ function AppShell() {
 								onSelectWorkSegment={handleSelectWorkSegment}
 								onOpenAgentRoleDetail={handleOpenAgentRoleDetail}
 								onOpenScheduleDetail={handleOpenScheduleDetail}
-								onSelectGitSegment={handleSelectGitSegment}
 								onSelectDiffFile={handleSelectDiffFile}
 								onSelectCommit={handleSelectCommit}
-								onSelectBranch={handleSelectBranch}
 								onRepointBranch={handleRepointBranch}
-								onCloseGitFile={handleCloseGitFile}
-								gitListBeside={isExpanded && gitListShown}
+								gitListShown={gitListShown}
 								onOpenReview={handleOpenReview}
 								onReviewRowCanShowChange={setReviewRowCanShow}
 							/>

@@ -423,23 +423,12 @@ describe("DiffView bottom buttons", () => {
 		expect(screen.queryByRole("button", { name: "Discard file" })).toBeNull();
 	});
 
-	it("goes up to the list from the header's back", async () => {
+	// The list is the sidebar's and its URL shows the chat, so the way up to
+	// it is drawn as the way back to the chat.
+	it("goes up to the list by the way drawn to the chat", async () => {
 		const user = userEvent.setup();
 		render(<DiffView path="a.ts" staged={false} />);
 
-		await user.click(screen.getByRole("button", { name: "Back to changes" }));
-		expect(goToParent).toHaveBeenCalledWith(upFrom("a.ts", false));
-	});
-
-	// At `expanded` the list is the sidebar's and its URL shows the chat, so
-	// the same way out is the way back to the chat.
-	it("draws the way out as the way to the chat beside the sidebar's list", async () => {
-		const user = userEvent.setup();
-		render(<DiffView path="a.ts" staged={false} backToChat />);
-
-		expect(
-			screen.queryByRole("button", { name: "Back to changes" }),
-		).toBeNull();
 		await user.click(screen.getByRole("button", { name: "Back to chat" }));
 		expect(goToParent).toHaveBeenCalledWith(upFrom("a.ts", false));
 	});
@@ -666,11 +655,8 @@ describe("DiffView when the file stops changing", () => {
 		statusRef.current = { staged: [], unstaged: [] };
 		render(<DiffView path="a.ts" staged={false} />);
 
-		// The bar's, after the header's.
-		const [, inBar] = screen.getAllByRole("button", {
-			name: "Back to changes",
-		});
-		await user.click(inBar);
+		// The bar's: the header's is drawn as the way to the chat.
+		await user.click(screen.getByRole("button", { name: "Back to changes" }));
 		expect(goToParent).toHaveBeenCalledWith(upFrom("a.ts", false));
 	});
 });

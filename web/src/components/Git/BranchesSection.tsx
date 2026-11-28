@@ -72,9 +72,8 @@ function BranchesSection({
 	return (
 		<>
 			{/* No vertical padding of its own: the list pins its filter and its
-			    refusals to the top of this scroller. The container its rows lay
-			    out by, so they follow the list's width, not the window's. */}
-			<div ref={scrollerRef} className={`@container ${SEGMENT_LIST_SCROLLER}`}>
+			    refusals to the top of this scroller. */}
+			<div ref={scrollerRef} className={SEGMENT_LIST_SCROLLER}>
 				{/* Data first, as in the top bar: a refetch that fails leaves the
 				    branches already known. */}
 				{branches ? (

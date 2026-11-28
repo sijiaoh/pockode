@@ -129,10 +129,10 @@ const ChangedFileRow = memo(function ChangedFileRow({
 				style={{ paddingLeft: depth * TREE_INDENT }}
 				className="flex min-w-0 flex-1 items-center gap-2 self-stretch py-1.5 pr-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset"
 			>
-				<span className="min-w-0 flex-1 @git-row:flex @git-row:items-baseline @git-row:gap-3">
+				<span className="min-w-0 flex-1">
 					<span
 						title={fileName}
-						className={`flex min-w-0 text-sm text-th-text-primary @git-row:max-w-[60%] @git-row:shrink-0 ${
+						className={`flex min-w-0 text-sm text-th-text-primary ${
 							kind === "deleted" ? "*:line-through" : ""
 						}`}
 					>
@@ -142,7 +142,7 @@ const ChangedFileRow = memo(function ChangedFileRow({
 					{(dir || status) && (
 						<span
 							id={detailsId}
-							className="flex min-w-0 text-xs text-th-text-muted @git-row:flex-1"
+							className="flex min-w-0 text-xs text-th-text-muted"
 						>
 							{/* From the head: the deepest folder is what tells files
 							    apart. `bdi` keeps rtl from reordering the path. */}

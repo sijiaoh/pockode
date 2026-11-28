@@ -22,11 +22,6 @@ vi.mock("@tanstack/react-router", () => ({
 	useNavigate: () => route.navigate,
 	useRouter: () => route.router,
 }));
-const layout = vi.hoisted(() => ({ expanded: false }));
-vi.mock("@pockode/shared", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@pockode/shared")>()),
-	useIsExpanded: () => layout.expanded,
-}));
 vi.mock("./useRouteState", () => ({
 	useRouteState: () => ({
 		sessionId: route.sessionId,
@@ -56,8 +51,8 @@ function pushedSession(): string | undefined {
 describe("usePrefillComposer", () => {
 	beforeEach(() => {
 		route.sessionId = "s1";
-		route.overlay = { type: "git", segment: "changes" };
-		layout.expanded = false;
+		// A page with no composer under it.
+		route.overlay = { type: "work-list", segment: "current" };
 		route.router.state.location.href = "/wt/git?session=s1";
 		switchInFlight.value = false;
 		useWorktreeStore.setState({ current: "wt" });
@@ -105,10 +100,10 @@ describe("usePrefillComposer", () => {
 		expect(useInputStore.getState().reveals.s1).toEqual({ landed: "ready" });
 	});
 
-	// At `expanded` a Git list is the sidebar's, and the main area beside it
-	// is the chat: its composer is on the page.
-	it("stays beside a Git list at expanded", async () => {
-		layout.expanded = true;
+	// A Git list is the sidebar's, and the main area beside or under it is
+	// the chat: its composer is on the page.
+	it("stays under a Git list", async () => {
+		route.overlay = { type: "git", segment: "changes" };
 		const { result } = renderHook(() => usePrefillComposer());
 
 		await act(() => result.current.prefill("Explain this"));

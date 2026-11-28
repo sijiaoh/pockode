@@ -89,7 +89,7 @@ function renderSection(
 				onSelectFile={onSelectFile}
 				onCloseFile={onCloseFile}
 				activeFile={props.activeFile ?? null}
-				onShowFileHistory={props.onShowFileHistory}
+				onShowFileHistory={props.onShowFileHistory ?? vi.fn()}
 				onOpenedFile={props.onOpenedFile}
 			/>
 		</QueryClientProvider>
@@ -202,9 +202,13 @@ describe("ChangesSection discard", () => {
 	});
 
 	// An untracked file has never been committed, so has no history to list.
-	it("opens a file's history from its menu, except an untracked file's", async () => {
+	// The list turns the sidebar to History itself: navigating there would
+	// replace the page the main area has open, or take the drawer down.
+	it("hands a file's history to its owner, except an untracked file's", async () => {
 		const user = userEvent.setup();
-		renderSection();
+		const onShowFileHistory = vi.fn();
+		navigate.mockClear();
+		renderSection({ onShowFileHistory });
 
 		const untracked = await openMenu(user, "notes.txt");
 		expect(
@@ -213,30 +217,6 @@ describe("ChangesSection discard", () => {
 			}),
 		).not.toBeInTheDocument();
 		await user.keyboard("{Escape}");
-
-		const staged = await openMenu(user, "staged.ts");
-		await user.click(
-			within(staged).getByRole("button", { name: "History of this file" }),
-		);
-		expect(navigate).toHaveBeenCalledWith(
-			expect.objectContaining({
-				to: "/git",
-				search: { segment: "history", file: "staged.ts" },
-			}),
-		);
-		expect(navigate).toHaveBeenCalledWith(
-			expect.not.objectContaining({ replace: true }),
-		);
-		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-	});
-
-	// The sidebar's list beside a review turns to History itself: navigating
-	// to the History list would replace the review beside it.
-	it("hands a file's history to its owner instead, when it has one", async () => {
-		const user = userEvent.setup();
-		const onShowFileHistory = vi.fn();
-		navigate.mockClear();
-		renderSection({ onShowFileHistory });
 
 		const staged = await openMenu(user, "staged.ts");
 		await user.click(

@@ -81,11 +81,6 @@ interface Props {
 	path: string;
 	/** The side the route asks for; the file's other side stands in if it has only that. */
 	staged: boolean;
-	/**
-	 * Whether the way back is drawn as the way to the chat: at `expanded`,
-	 * where the list is in the sidebar and its URL shows the chat.
-	 */
-	backToChat?: boolean;
 	/** Where the file's actions are drawn; see `DetailActionsPlacement`. */
 	actionsAt?: DetailActionsPlacement;
 }
@@ -136,12 +131,7 @@ interface HunkAnchor {
  * the same page, and a file discarded here is gone, so those replace. Leaving
  * goes up to the list (`useGoToParent`), past every file paged through.
  */
-function DiffView({
-	path,
-	staged,
-	backToChat = false,
-	actionsAt = "bottom",
-}: Props) {
+function DiffView({ path, staged, actionsAt = "bottom" }: Props) {
 	const navigate = useNavigate();
 	const router = useRouter();
 	const { worktree, sessionId } = useRouteState();
@@ -254,9 +244,9 @@ function DiffView({
 		leaving.current = true;
 		goToParent({ worktree, overlay: { type: "diff", path, staged } });
 	};
-	const back: PageBack = backToChat
-		? { to: "chat", onClick: leave }
-		: { to: "parent", label: "Back to changes", onClick: leave };
+	// Up to the Changes list, whose URL is the chat: the list is the
+	// sidebar's.
+	const back: PageBack = { to: "chat", onClick: leave };
 
 	// The route follows to the side that still exists — after Stage, Unstage or
 	// a change from elsewhere — so that it keeps naming what is on screen.

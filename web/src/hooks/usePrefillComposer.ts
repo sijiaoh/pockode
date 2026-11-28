@@ -1,4 +1,3 @@
-import { useIsExpanded } from "@pockode/shared";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -65,8 +64,8 @@ export function usePrefillComposer(): PrefillComposer {
 	const navigate = useNavigate();
 	const router = useRouter();
 	const { sessionId, worktree, overlay: routeOverlay } = useRouteState();
-	// A Git list at `expanded` is in the sidebar, beside the chat's composer.
-	const overlay = mainAreaOverlay(routeOverlay, useIsExpanded());
+	// A Git list is in the sidebar, over or beside the chat's composer.
+	const overlay = mainAreaOverlay(routeOverlay);
 	const [isPending, setIsPending] = useState(false);
 	const [error, setError] = useState<GitFailure | null>(null);
 

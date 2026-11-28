@@ -174,6 +174,11 @@ both tiers, or the column has no way to collapse (`ExampleExtension`'s
 `!isExpanded`: it closes the drawer behind the pick, and unguarded it would
 collapse the column on every click.
 
+A custom sidebar replaces the built-in tabs, the Git tab with them, which is
+where the Git workspace's list lives at every width: a Git list URL then shows
+only the chat, and a Git detail still opens in the main area
+([docs/git-ui.md](../../../docs/git-ui.md#routes-segments-and-back)).
+
 ### A note on `configure()` and multiple extensions
 
 `chatUI.configure()`, `headerUI.configure()`, and `sidebarUI.configure()` all

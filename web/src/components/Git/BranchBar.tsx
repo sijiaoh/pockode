@@ -27,8 +27,8 @@ interface Props {
 
 /**
  * The top row of the Git workspace's lists: which branch this worktree is on,
- * and the sync chip. A narrow detail layer goes without it; what it reports is
- * kept until the user is back on a list.
+ * and the sync chip. A detail goes without it; what it reports is kept until
+ * the list is on screen again.
  *
  * The name is not pressable: the segment control right under the bar is the
  * way to Branches, and the bar names and reports rather than navigates.

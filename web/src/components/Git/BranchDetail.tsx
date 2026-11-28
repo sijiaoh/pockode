@@ -27,17 +27,17 @@ import BranchName from "./BranchName";
 
 interface Props {
 	branch: BranchRef;
-	/** Back to the Branches list. */
+	/**
+	 * Up to the Branches list, whose URL is the chat: drawn as the way back
+	 * to the chat.
+	 */
 	onBack: () => void;
-	/** See `DiffView`'s. */
-	backToChat?: boolean;
 	/** To the Branches list, from the notice of a branch that is gone. */
 	onLeave: () => void;
 	/**
-	 * Whether the branch failures are pinned here: wherever the list, and the
-	 * bar over it, are not on screen — below `expanded`, where this page
-	 * covers them, and beside a sidebar collapsed or on another tab
-	 * (docs/git-branches-ui.md#the-pinned-area).
+	 * Whether the branch failures are pinned here: while the sidebar's list,
+	 * and the bar over it, are not on screen — the column collapsed or on
+	 * another tab, the drawer closed (docs/git-branches-ui.md#the-pinned-area).
 	 */
 	holdsFailures: boolean;
 	/** The app's, so that it outlives this page. */
@@ -61,7 +61,6 @@ interface Props {
 function BranchDetail({
 	branch,
 	onBack,
-	backToChat = false,
 	onLeave,
 	holdsFailures,
 	mergeHandoff,
@@ -111,9 +110,7 @@ function BranchDetail({
 		onRepoint({ ref: localName, remote: false });
 	}, [localName, onRepoint]);
 
-	const back: PageBack = backToChat
-		? { to: "chat", onClick: onBack }
-		: { to: "parent", label: "Back to branches", onClick: onBack };
+	const back: PageBack = { to: "chat", onClick: onBack };
 	const pinned = holdsFailures && (
 		<div className="sticky top-0 z-10 bg-th-bg-primary">
 			<PinnedBranchFailures checkout={checkout} handoff={mergeHandoff} />

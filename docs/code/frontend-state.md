@@ -210,12 +210,11 @@ The round trip into a work is paid for in the URL instead: the detail carries
 the segment it was opened from, which a store never had to and a component never
 could. See [project-ui.md](../project-ui.md#5-where-the-segment-lives).
 
-The Git workspace's three segments are in the URL for the same reasons
-([git-ui.md](../git-ui.md#routes-segments-and-back)) — all but the sidebar's,
+The Git workspace's segments are the exception: its list is the sidebar's,
 which holds its segment and History query as component state
-(`GitTabLists`), set from the URL each time the route arrives somewhere new:
-there the URL names the page the main area has open, and turning the list must
-not change it. A store for the Git
+(`GitTabLists`), set from the URL each time the route arrives somewhere new.
+The URL names the page the main area has open, and turning the list must not
+change it ([git-ui.md](../git-ui.md#the-segment-is-the-sidebars)). A store for the Git
 panel's UI, `gitPanelStore`, held whether its `History` group was expanded, and
 went when History stopped being a collapsible group and became a segment.
 
@@ -227,9 +226,9 @@ and what it left behind. A run outlives the component that started it, and not
 as an accident of layout — it outlives it *by definition*. Staging from an open
 diff and navigating away unmounts that view while the request is in flight;
 closing the sync sheet mid-push is a documented interaction rather than an edge
-case ([git-ui.md](../git-ui.md#remote-sync)); and the Git workspace is a page,
-so its segment control and Back both leave a list while something
-started from it is still running
+case ([git-ui.md](../git-ui.md#remote-sync)); a Git detail is a page that Back leaves, and
+turning the sidebar's list to another segment unmounts the one a run was
+started from, while it is still running
 ([git-ui.md](../git-ui.md#results-that-outlive-the-page)).
 Component state would lose the outcome of something that is still happening —
 a silent failure — and there is nothing to ask again, because the request has
@@ -422,7 +421,7 @@ scroller, or a pointer press or key anywhere, since a pager, a next-conflict
 button or a settings section moves the scroller from outside it. Its own
 clamped writes are never saved, or a short page would overwrite the target.
 This is the same "waits, and gives way" rule the Git list's row reveal follows
-([git-ui.md](../git-ui.md#at-expanded-the-sidebars-list-and-the-detail)).
+([git-ui.md](../git-ui.md#arriving-at-git)).
 
 #### What a page has to do
 
@@ -450,7 +449,7 @@ only what it lists, and one missing name fails every file that imports it.
 | Scroller | Why not |
 |---|---|
 | The chat transcript | It is covered, never unmounted, under overlays, and its own model decides where it sits on a session switch ([agent-chat.md](../agent-chat.md#where-the-view-sits)) |
-| The Git lists below `expanded`, and every sidebar list | Kept mounted under the layer above them, so they never lose their place ([git-ui.md](../git-ui.md#routes-segments-and-back)) |
+| Every sidebar list, the Git lists included | Kept mounted beside or under the main area's pages, so they never lose their place ([git-ui.md](../git-ui.md#the-sidebars-list-and-the-detail)) |
 | A sidebar tab turned away from (`GitTab`, `FilesTab`) | A tab switch is not a navigation. A tab hidden with `display: none` loses its scroll box, and covering it instead is that surface's decision to make, not this mechanism's |
 | An HTML page preview (`ContentView fill`) | The scroll is inside a sandboxed iframe this code cannot reach. A Markdown preview is a plain `ContentView` body, so it is covered |
 

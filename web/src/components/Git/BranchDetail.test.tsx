@@ -26,6 +26,11 @@ let branches: GitBranches | undefined;
 let error: Error | null;
 let status: GitStatus | undefined;
 
+// The way back is drawn as the way to the chat, which reads the session's
+// unread state; that has tests of its own.
+vi.mock("../../hooks/useOpenSessionUnread", () => ({
+	useOpenSessionUnread: () => false,
+}));
 vi.mock("../../hooks/useGitBranches", () => ({
 	useGitBranches: () => ({ data: branches, isLoading: false, error }),
 	useGitBranchActions: () => ({
@@ -320,7 +325,7 @@ describe("BranchDetail", () => {
 		expect(screen.queryByText(/No branch named/)).toBeNull();
 	});
 
-	// A narrow detail covers the list, so it is the one place they are seen.
+	// With the sidebar's list off screen, the detail is the one place they are seen.
 	it("pins the branch failures at its top where it holds them", async () => {
 		const user = userEvent.setup();
 		inspectBranch.mockResolvedValue({ tip: TIP, subject: "s", unique: 0 });
@@ -410,11 +415,12 @@ describe("BranchDetail", () => {
 		expect(screen.queryByText(/No branch named/)).toBeNull();
 	});
 
-	it("goes back to the list it was opened from", async () => {
+	// The list is the sidebar's and its URL shows the chat.
+	it("goes up to the list by the way drawn to the chat", async () => {
 		const user = userEvent.setup();
 		render(<Detail />);
 
-		await user.click(screen.getByRole("button", { name: "Back to branches" }));
+		await user.click(screen.getByRole("button", { name: "Back to chat" }));
 		expect(onBack).toHaveBeenCalled();
 	});
 
@@ -426,7 +432,7 @@ describe("BranchDetail", () => {
 		expect(screen.getByText("Failed to load branches")).toBeInTheDocument();
 	});
 
-	// No top bar is over a narrow detail to take them instead.
+	// No top bar is over a detail to take them instead.
 	it("pins the branch failures even when the branches cannot be read", () => {
 		branches = undefined;
 		error = new Error("fatal: not a git repository");

@@ -107,8 +107,8 @@ tab's list included:
 | | Width | Why |
 |---|---|---|
 | Drawer | viewport − 56px, at most 400px | The 56px strip of chat left showing says the panel is a drawer over the chat rather than a page, is where a tap closes it, and shows where that tap goes back to. The 56 is Material Design's mobile navigation drawer, which is the screen width less 56dp, the mobile app bar's height. 400px caps it on a tablet, where the screen less 56 would be far wider than the panel's rows need |
-| Column minimum | 280px | The narrowest a column in this app has been built and checked at — the Git tab's list, whose fixed rows are built to this width ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)) |
-| Column default | 320px | The width the Git list had by default when it was a column of the main area, before it moved into the Git tab ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)) |
+| Column minimum | 280px | The narrowest a column in this app has been built and checked at — the Git tab's list, whose fixed rows are built to this width ([git-ui.md](git-ui.md#the-sidebars-list-and-the-detail)) |
+| Column default | 320px | The width the Git list had by default when it was a column of the main area, before it moved into the Git tab ([git-ui.md](git-ui.md#the-sidebars-list-and-the-detail)) |
 | Column maximum | 500px | A user who drags it out that far has made their own trade with the chat beside it ([responsive-ui.md](responsive-ui.md#why-the-two-column-threshold-is-1024-and-not-768)) |
 
 A width the user stored is kept as it was and only drawn within the limits, so
@@ -465,56 +465,43 @@ one place**, and that place is this list.
 └──────────────────────────────┘
 ```
 
-- **The whole list, nothing else.** The tab holds what the Git page holds over
-  its list: the top bar with its sync chip, their banners, the operation banner,
-  the segments, the list and the commit bar. It draws them with the same
-  components (`GitSegmentList` for the segments and lists), so the tab and the
-  page cannot drift apart. It is laid out and navigated as
-  [git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)
-  describes. The rules the sidebar itself owns are below.
+- **The whole list, nothing else.** The tab holds the Git workspace's list:
+  the top bar with its sync chip, their banners, the operation banner,
+  the segments, the list and the commit bar (`GitSegmentList` for the
+  segments and lists). It is the workspace's only list: the main area shows
+  what a row opens, or the chat. It is laid out, navigated and arrived at as
+  [git-ui.md](git-ui.md#the-sidebars-list-and-the-detail) describes. The rules
+  the sidebar itself owns are below.
 - **Its width is the sidebar's.** It has no width and no handle of its own. In
   the column it is 280–500px, set by the column's handle, and 320 by default.
   In the drawer it is the viewport less 56, at most 400
   ([The narrow-width rule](#the-narrow-width-rule), which also covers the
   narrowest phones, below the design width; the operation banner's actions
   are fitted to that in [git-conflict-ui.md](git-conflict-ui.md#the-banner)). The lists'
-  [wide rows](git-ui.md#rows-follow-their-columns-width) are never reached in
-  either.
+  rows keep their two-line shape in either
+  ([git-ui.md](git-ui.md#rows-follow-their-columns-width)).
 - **A row opens its detail in the main area.** At `expanded` the column stays:
   a press here never collapses it. Below `expanded` the drawer comes down behind
   the press, so the user sees what they opened
   ([Which presses close the drawer](#which-presses-close-the-drawer)).
-- **Arriving decides the automatic fetch.** The list coming on screen counts as
-  arriving in the workspace, as opening the Git page does
-  ([git-ui.md](git-ui.md#automatic-fetch)). The list is on screen when the tab
-  is selected and the sidebar is up: the column not collapsed, or the drawer
-  open. So each opening of the drawer on the Git tab decides again, and the
-  ten-minute `last_fetch` rule makes a repeat opening cost nothing.
-- **The tab turns to Git when the route arrives at Git.** That is a list URL, or
-  a detail opened from outside a detail, whatever made it arrive. The list and
-  the row it lights are then on screen. It turns once and does not lock the
-  tab. It never expands a collapsed column, and below `expanded` it turns
-  behind the closed drawer without opening it. The lit row is scrolled into
-  view ([git-ui.md](git-ui.md#at-expanded-the-sidebars-list-and-the-detail)).
+- **Each opening of the drawer counts as the list coming on screen.** It
+  decides the automatic fetch again — the ten-minute `last_fetch` rule makes a
+  repeat opening cost nothing ([git-ui.md](git-ui.md#automatic-fetch)) — and
+  requests the lit row's reveal again, dropped at the user's first touch
+  ([git-ui.md](git-ui.md#arriving-at-git)).
+- **The tab turns to Git when the route arrives at Git**, once, without locking
+  the tab; below `expanded` a list URL arriving also opens the drawer, and a
+  collapsed column stays collapsed ([git-ui.md](git-ui.md#arriving-at-git)).
   The turn is `TabbedSidebar`'s `reveal`: a tab is selected each time a new
   request is made and left alone between requests, so a tab the user picks
   afterwards stays picked. The cost: a user who opens the drawer over a review
   to switch session needs one tap on Sessions first.
-- **Each opening of the drawer scrolls the lit row into view.** The drawer
-  opening is the list "coming back on screen", so the lit row's reveal is
-  requested again each time. The request is dropped at the user's first touch.
-- **Its segment is its own.** Turning it is navigation within the sidebar and
-  never changes what the main area shows. The tab follows the route only when
-  the route arrives somewhere new. Where the route names no Git layer, such as a
-  session or a file, the tab stays at the segment and History query it was left
-  at ([git-ui.md](git-ui.md#routes-segments-and-back)). Below `expanded` this
-  holds over the `/git` list page too. A push from the drawer would take the
-  drawer down with it, because a navigation unwinds every layer
-  ([project-ui.md §5.2](project-ui.md#52-back-closes-the-topmost-layer)). So
-  there, the drawer's segment control and `History of this file`, which are
-  pushes, stay in the tab, as they do beside a detail. History's settings are
-  replaces, which leave the drawer up: they write the URL where the route names
-  that same History list, and stay in the tab otherwise
+- **Its segment is its own**, as its tabs are: turning it navigates nothing and
+  never changes what the main area shows
+  ([git-ui.md](git-ui.md#the-segment-is-the-sidebars)). In the drawer that is
+  also what keeps the drawer up, since a push from it would take the drawer
+  down with it ([project-ui.md §5.2](project-ui.md#52-back-closes-the-topmost-layer)).
+  History's settings are replaces, which leave the drawer up
   ([git-history-ui.md](git-history-ui.md#entering-them)).
 
 ### Which presses close the drawer
@@ -590,7 +577,7 @@ page one press away.
 Neither reason holds any more. The rows are built for 280px and only truncate
 at 264. The height has been measured: at 375×667 the drawer's fixed head is
 about 195px (switcher, tab bar, top bar, segmented control). That leaves the
-Changes list about seven file rows, one fewer than the page, and History about
+Changes list about seven file rows, one fewer than the old `/git` page, and History about
 eight. While an operation is in progress the banner's details give way before
 the list does ([git-conflict-ui.md](git-conflict-ui.md#how-the-banner-gives-way)).
 The Files tab had already shown that a drawer can write: its entry menu creates,
@@ -606,7 +593,7 @@ are the Changes list header's, and a failed status is the list's own error with
 Retry. The conflict line is the operation banner itself.
 
 **What is accepted, with numbers.** History's search with the soft keyboard up
-leaves about one or two result rows, against about two and a half on the page.
+leaves about one or two result rows, against about two and a half on the old page.
 Enter (`enterKeyHint="search"`) drops the keyboard, and the list is readable
 again. A landscape phone leaves a list about two rows. Where even the list's
 floor and the banner's header and actions do not fit, the tab scrolls as a whole
