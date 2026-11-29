@@ -1782,6 +1782,32 @@ func TestStoryStart_WorktreeRejectedOutsideARepository(t *testing.T) {
 	}
 }
 
+// A name the registry would list back differently — here with a `\`, which is
+// a separator on Windows — could never be found again, so the story would ask
+// for it on every start; it is refused before anything is pinned or made.
+func TestStoryStart_WorktreeNameRefusedBeforePinning(t *testing.T) {
+	exec, store, roleID, worktrees := newExecWithWorktrees(t)
+
+	storyID := extractID(t, toolText(callTool(t, exec, "story_create", map[string]string{
+		"title": "S", "agent_role_id": roleID,
+	})))
+
+	res := callTool(t, exec, "story_start", map[string]string{"id": storyID, "worktree": `fix\foo`})
+	if !res.IsError {
+		t.Fatal("expected an error result for a worktree name with a backslash")
+	}
+	if !strings.Contains(toolText(res), "use / to separate segments") {
+		t.Errorf("error = %q, want it to say how to write the name", toolText(res))
+	}
+
+	if len(worktrees.asked) != 0 {
+		t.Errorf("prepared %v, want nothing", worktrees.asked)
+	}
+	if w, _, _ := store.Get(storyID); w.Worktree != "" || w.Status != work.StatusOpen {
+		t.Errorf("story = worktree %q, status %q; want unpinned and open", w.Worktree, w.Status)
+	}
+}
+
 // A worktree is not on task_start's schema, and what is not on the schema is
 // refused rather than dropped. Before the split the same call was refused by
 // assignWorktree; a task_start that simply left the field off its struct would

@@ -631,6 +631,9 @@ func (e *Executor) assignWorktree(ctx context.Context, w work.Work, name string)
 
 	// Refused before the pinning: a story pinned to a worktree that can never
 	// exist would keep asking for it on every later start.
+	if err := worktree.ValidateName(name); err != nil {
+		return "", userErrorf("cannot start work %s: %w", id, err)
+	}
 	if !e.worktrees.IsGitRepoFresh() {
 		return "", userErrorf("cannot start work %s in worktree %q: not a git repository; omit worktree", id, name)
 	}

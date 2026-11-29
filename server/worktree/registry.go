@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -27,10 +28,45 @@ var (
 )
 
 type Info struct {
+	// Name is branch-shaped: segments joined by `/` on every platform (see
+	// namePath), so the same worktree has the same name in the UI, in work
+	// items and as the default branch, whatever OS the server runs on.
 	Name   string `json:"name"`
 	Path   string `json:"path"`
 	Branch string `json:"branch"`
 	IsMain bool   `json:"is_main"`
+}
+
+// namePath is a worktree name as the native relative path it occupies, both
+// below the worktrees directory and below the worktrees data directory. The
+// way back is filepath.ToSlash on the path relative to either.
+func namePath(name string) string {
+	return filepath.FromSlash(name)
+}
+
+// ValidateName refuses a name for a new worktree that the listing would not
+// give back as it was written, so that whoever names a worktree finds it again
+// under that name:
+//
+//   - a `\`, a separator in the path on Windows and so listed back as `/`
+//     there (git refuses it in a branch name anyway, which is what a name is
+//     shaped as);
+//   - a spelling that is not the clean one — `fix//foo`, `fix/./foo`, `fix/`
+//     — which the path cleans away;
+//   - anything that is not a directory of its own inside the worktrees
+//     directory: `.`, `..`, an absolute path, a Windows device name
+//     (filepath.IsLocal).
+func ValidateName(name string) error {
+	if strings.Contains(name, `\`) {
+		return fmt.Errorf("invalid worktree name %q: use / to separate segments", name)
+	}
+	if name == "." || !filepath.IsLocal(namePath(name)) {
+		return fmt.Errorf("invalid worktree name %q: path traversal detected", name)
+	}
+	if path.Clean(name) != name {
+		return fmt.Errorf("invalid worktree name %q: write it as %q", name, path.Clean(name))
+	}
+	return nil
 }
 
 // Registry manages worktree discovery with TTL-based caching.
@@ -237,11 +273,12 @@ func (r *Registry) Create(name, branch, baseBranch string) (Info, *SetupHookSkip
 		return Info{}, nil, errors.New("branch cannot be empty")
 	}
 
-	worktreesDir := r.worktreesDir()
-	worktreePath := filepath.Join(worktreesDir, name)
-	if _, inside := pathutil.ChildName(worktreePath, worktreesDir); !inside {
-		return Info{}, nil, errors.New("invalid name: path traversal detected")
+	if err := ValidateName(name); err != nil {
+		return Info{}, nil, err
 	}
+
+	worktreesDir := r.worktreesDir()
+	worktreePath := filepath.Join(worktreesDir, namePath(name))
 
 	r.refreshIfNeeded()
 
@@ -504,7 +541,7 @@ func (r *Registry) createInfo(path, branch, worktreesDir string) *Info {
 			// External worktree: skip
 			return nil
 		}
-		name = child
+		name = filepath.ToSlash(child)
 	}
 
 	return &Info{
