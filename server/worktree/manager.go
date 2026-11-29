@@ -331,6 +331,12 @@ func (m *Manager) sessionDeleter(name string) (func(context.Context, string) err
 	if dirErr != nil {
 		return nil, nil, dirErr
 	}
+	// A spelling that reaches a live worktree's directory is that worktree, not a
+	// gone one (see existingWorktreeWithDataAt). The claim below is keyed by the
+	// path as spelled, so going on would rewrite the index underneath its store.
+	if existing, ok := m.existingWorktreeWithDataAt(dir); ok {
+		return nil, nil, fmt.Errorf("delete a session of worktree %q: that is worktree %q spelled otherwise; use %q", name, existing, existing)
+	}
 	claim, live, claimErr := m.claimDataDir(name, dir)
 	if claimErr != nil {
 		return nil, nil, fmt.Errorf("delete a session of worktree %q: %w", name, claimErr)
@@ -416,7 +422,7 @@ func (m *Manager) pruneEmptySessionData(name, dir string) {
 		return
 	}
 
-	if _, err := m.registry.Resolve(name); err == nil {
+	if _, exists := m.existingWorktreeWithDataAt(dir); exists {
 		return
 	}
 
@@ -450,6 +456,33 @@ func (m *Manager) pruneEmptySessionData(name, dir string) {
 	}
 	removeEmptyParents(filepath.Dir(dir), root)
 	slog.Info("removed the data directory of a deleted worktree with no sessions left", "worktree", name)
+}
+
+// existingWorktreeWithDataAt names the worktree that still exists and has its
+// data directory at dir, if there is one. It compares directories, not names:
+// a name a caller hands in is its own spelling, and `fix//foo` — or, on a
+// case-insensitive file system (Windows, macOS by default), `FIX/foo`, and on
+// Windows `fix\foo` — reaches `fix/foo`'s directory while naming no worktree
+// the registry lists. Hence os.SameFile rather than a comparison of the paths'
+// strings, which no rule of spelling makes agree with the file system.
+func (m *Manager) existingWorktreeWithDataAt(dir string) (string, bool) {
+	dirInfo, dirErr := os.Stat(dir)
+	for _, info := range m.registry.List() {
+		if info.IsMain {
+			continue
+		}
+		own := m.dataDirFor(info.Name)
+		if pathutil.Equal(own, dir) {
+			return info.Name, true
+		}
+		if dirErr != nil {
+			continue
+		}
+		if ownInfo, err := os.Stat(own); err == nil && os.SameFile(ownInfo, dirInfo) {
+			return info.Name, true
+		}
+	}
+	return "", false
 }
 
 // removeEmptyParents removes dir and each parent above it up to, not including,
@@ -499,7 +532,7 @@ func (m *Manager) SessionTurns(name string) (map[string]session.TurnState, error
 // The name comes from a stored work item rather than from the registry, so it
 // is checked before it becomes a path — see SessionUsages.
 func readTurns(dataDir, name string) (map[string]session.TurnState, error) {
-	if name != "" && !filepath.IsLocal(name) {
+	if name != "" && !filepath.IsLocal(namePath(name)) {
 		return nil, fmt.Errorf("worktree name %q is not a directory name", name)
 	}
 	return session.ReadTurns(dataDirFor(dataDir, name))
@@ -1010,7 +1043,7 @@ func dataDirFor(dataDir, name string) string {
 	if name == "" {
 		return dataDir
 	}
-	return filepath.Join(worktreesDataDir(dataDir), name)
+	return filepath.Join(worktreesDataDir(dataDir), namePath(name))
 }
 
 func (m *Manager) worktreesDataDir() string {
@@ -1029,8 +1062,8 @@ const sessionsDirName = "sessions"
 // worktreeDataNames walks start, which is root or a directory below it, and
 // returns the name of every worktree whose data directory lies beneath start.
 // root is the worktrees data dir; a name is the data directory's path relative
-// to it, so `fix/foo` comes back whole — in native separators, as the registry
-// names worktrees.
+// to it, so `fix/foo` comes back whole — with `/` between its segments, as
+// every worktree name has (see namePath).
 //
 // A directory is a worktree's when it has a sessions directory. That is
 // ambiguous in exactly one case — a worktree named `x/sessions` stores its data
@@ -1064,7 +1097,7 @@ func worktreeDataNames(root, start string) (names []string, complete bool, err e
 		}
 		if parent != start {
 			name, _ := pathutil.ChildName(parent, root)
-			names = append(names, name)
+			names = append(names, filepath.ToSlash(name))
 		}
 		return fs.SkipDir
 	})
@@ -1100,7 +1133,7 @@ func (m *Manager) SessionUsages(name string) (map[string]session.Usage, error) {
 // before it becomes a path: filepath.IsLocal rejects both `..` escapes and
 // Windows device names (see server/AGENTS.md).
 func (m *Manager) SessionDataDir(name string) (string, error) {
-	if name != "" && !filepath.IsLocal(name) {
+	if name != "" && !filepath.IsLocal(namePath(name)) {
 		return "", fmt.Errorf("worktree name %q is not a directory name", name)
 	}
 	return m.dataDirFor(name), nil

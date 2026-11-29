@@ -418,6 +418,55 @@ func TestEnsureWorktree_ReusesWorktreeCreatedBehindTheCache(t *testing.T) {
 	}
 }
 
+// A name is branch-shaped on every platform: `fix/foo` is what a caller asks
+// for, what the branch defaults to, and what the listing gives back — on
+// Windows too, where the directory it makes is `fix\foo`. Reading the name back
+// off that path as is would list the worktree under a name nobody created, so
+// Ensure would never find it again and its second call would fail in `git
+// worktree add`.
+func TestEnsureWorktree_NameWithSlashesIsBranchShaped(t *testing.T) {
+	dir := initGitRepo(t)
+	r := NewRegistry(dir, "")
+
+	for _, wantCreated := range []bool{true, false} {
+		created, _, err := r.EnsureWorktree("fix/foo")
+		if err != nil {
+			t.Fatalf("EnsureWorktree() failed: %v", err)
+		}
+		if created != wantCreated {
+			t.Errorf("created = %v, want %v", created, wantCreated)
+		}
+	}
+
+	if got := r.List(); !hasWorktree(got, "fix/foo", "fix/foo") {
+		t.Errorf("List() = %+v, want a worktree \"fix/foo\" on branch \"fix/foo\"", got)
+	}
+	path, err := r.Resolve("fix/foo")
+	if err != nil {
+		t.Fatalf("Resolve() failed: %v", err)
+	}
+	if want := filepath.Join(r.worktreesDir(), "fix", "foo"); path != want {
+		t.Errorf("Resolve() = %q, want %q", path, want)
+	}
+}
+
+// A name for a new worktree is refused when the listing would give it back
+// spelled differently — a worktree under a name nobody created, which nobody
+// asking by the name they wrote would find again.
+func TestCreate_NameNotListedBackAsWritten(t *testing.T) {
+	dir := initGitRepo(t)
+	r := NewRegistry(dir, "")
+
+	for _, name := range []string{`fix\foo`, "fix//foo", "fix/./foo", "fix/", "./fix", "fix/../foo", "."} {
+		if _, _, err := r.Create(name, "fix/foo", ""); err == nil {
+			t.Errorf("Create(%q) succeeded, want it refused", name)
+		}
+	}
+	if got := r.List(); len(got) != 1 {
+		t.Errorf("List() = %+v, want only the main worktree", got)
+	}
+}
+
 func hasWorktree(list []Info, name, branch string) bool {
 	for _, info := range list {
 		if info.Name == name && info.Branch == branch {

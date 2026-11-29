@@ -158,7 +158,7 @@ Windows 与 darwin/linux 一样是发布目标（产物见 [docs/platforms.md](.
 三条最容易踩错的地方：
 
 - **跑 `GOOS=windows GOARCH=amd64 go vet ./...`，不只是 `go build`** —— `go build` 不编译 `_test.go`，而测试文件里的 `syscall` 和路径假设正是最容易在 Windows 上腐化的部分。CI 的 `windows-cross-compile` job 两步都跑。
-- **`git` 的输出永远是正斜杠**，即使在 Windows 上；和原生路径比较前要 `filepath.FromSlash`（见 `worktree/registry.go` 的 `parseWorktreeList`）。反过来，传给 bash 脚本的路径要 `filepath.ToSlash`，因为 bash 里反斜杠是转义符。
+- **`git` 的输出永远是正斜杠**，即使在 Windows 上；和原生路径比较前要 `filepath.FromSlash`（见 `worktree/registry.go` 的 `parseWorktreeList`）。反过来，传给 bash 脚本的路径要 `filepath.ToSlash`，因为 bash 里反斜杠是转义符。worktree 名同理：它是分支形状的值，所有平台上都用 `/` 分段，只有落到目录时才经 `worktree` 包的 `namePath` 变成原生路径（契约见 [docs/code/work-system.md](../docs/code/work-system.md#what-a-deletion-leaves-behind)）——测试里写这类值也要写字面量 `"fix/foo"`，别用 `filepath.Join`，那在 Windows 上得到的是 `fix\foo`。
 - **平台相关的测试 skip 必须写明理由**。CI 的测试步骤会在末尾打印 skip 清单——全靠 skip 变绿的矩阵腿比没有这条腿更糟。装了 Git for Windows 的 Windows runner 上**目前只应出现下面这几条**，多出来的每一条都要追：
 
   | 来源 | 调用点 | 为什么 Windows 上做不到 |

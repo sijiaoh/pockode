@@ -612,14 +612,14 @@ func TestSessionSources_NamesWithSlashes(t *testing.T) {
 	repo := initGitRepo(t)
 	dataDir := t.TempDir()
 	registry := NewRegistry(repo, dataDir)
-	live := filepath.Join("fix", "live")
+	live := "fix/live"
 	if _, _, err := registry.EnsureWorktree(live); err != nil {
 		t.Fatalf("EnsureWorktree: %v", err)
 	}
 	m := &Manager{registry: registry, dataDir: dataDir, worktrees: make(map[string]*Worktree)}
 
-	gone := filepath.Join("fix", "gone")
-	deep := filepath.Join("feature", "a", "b")
+	gone := "fix/gone"
+	deep := "feature/a/b"
 	createSessionIn(t, m, live, "sess-live")
 	createSessionIn(t, m, gone, "sess-gone")
 	createSessionIn(t, m, deep, "sess-deep")
@@ -652,9 +652,9 @@ func TestSessionSources_NamesWithSlashes(t *testing.T) {
 // Pruning a nested worktree takes the levels its name made with it once
 // nothing else is in them — and only then.
 func TestDeleteSession_LastOneInANestedWorktreeTakesEmptyParentsWithIt(t *testing.T) {
-	name := filepath.Join("fix", "a", "x")
+	name := "fix/a/x"
 	m, dataDir := managerOverDeletedWorktree(t, name, "sess-1")
-	sibling := filepath.Join("fix", "b")
+	sibling := "fix/b"
 	createSessionIn(t, m, sibling, "sess-sibling")
 
 	if err := m.DeleteSession(context.Background(), name, "sess-1"); err != nil {
@@ -662,7 +662,7 @@ func TestDeleteSession_LastOneInANestedWorktreeTakesEmptyParentsWithIt(t *testin
 	}
 
 	worktrees := filepath.Join(dataDir, "worktrees")
-	for _, gone := range []string{name, filepath.Join("fix", "a")} {
+	for _, gone := range []string{name, "fix/a"} {
 		if _, err := os.Stat(filepath.Join(worktrees, gone)); !os.IsNotExist(err) {
 			t.Errorf("%s is still there: %v", gone, err)
 		}
@@ -682,11 +682,60 @@ func TestDeleteSession_LastOneInANestedWorktreeTakesEmptyParentsWithIt(t *testin
 	}
 }
 
+// A deletion names its worktree as the caller spells it, and a spelling the
+// registry does not list may still reach a live worktree's directory —
+// `fix//foo` anywhere, `FIX/foo` on a case-insensitive file system (Windows,
+// macOS by default), `fix\foo` too on Windows. That is not a worktree that is
+// gone: the deletion is refused rather than rewriting the index under the live
+// worktree's store and then pruning its data as a deleted worktree's.
+func TestDeleteSession_ANameSpelledOtherwiseLeavesALiveWorktreeAlone(t *testing.T) {
+	spellings := []string{"fix//foo"}
+	if caseInsensitiveTempDir(t) {
+		spellings = append(spellings, "FIX/foo")
+	}
+	for _, spelling := range spellings {
+		t.Run(spelling, func(t *testing.T) {
+			repo := initGitRepo(t)
+			dataDir := t.TempDir()
+			registry := NewRegistry(repo, dataDir)
+			if _, _, err := registry.EnsureWorktree("fix/foo"); err != nil {
+				t.Fatalf("EnsureWorktree: %v", err)
+			}
+			m := &Manager{registry: registry, dataDir: dataDir, worktrees: make(map[string]*Worktree)}
+			createSessionIn(t, m, "fix/foo", "sess-1")
+
+			if err := m.DeleteSession(context.Background(), spelling, "sess-1"); err == nil {
+				t.Error("DeleteSession succeeded, want it refused")
+			}
+
+			sessions, err := session.NewDirReader(m.dataDirFor("fix/foo")).List()
+			if err != nil {
+				t.Fatalf("the live worktree's sessions are unreadable: %v", err)
+			}
+			if len(sessions) != 1 {
+				t.Errorf("live worktree has %d sessions, want its one left alone", len(sessions))
+			}
+		})
+	}
+}
+
+// caseInsensitiveTempDir reports whether the file system under t.TempDir
+// resolves a name regardless of its case, as Windows and macOS do by default.
+func caseInsensitiveTempDir(t *testing.T) bool {
+	t.Helper()
+	probe := filepath.Join(t.TempDir(), "probe")
+	if err := os.Mkdir(probe, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := os.Stat(filepath.Join(filepath.Dir(probe), "PROBE"))
+	return err == nil
+}
+
 // `fix` and `fix/foo` are both worktree names, and the second's data lives
 // inside the first's directory: emptying `fix` must leave `fix/foo` alone.
 func TestDeleteSession_PruningKeepsANestedWorktreesData(t *testing.T) {
 	m, dataDir := managerOverDeletedWorktree(t, "fix", "sess-1")
-	nested := filepath.Join("fix", "foo")
+	nested := "fix/foo"
 	createSessionIn(t, m, nested, "sess-nested")
 
 	if err := m.DeleteSession(context.Background(), "fix", "sess-1"); err != nil {
@@ -720,8 +769,8 @@ func TestPruningEmptyParentsDoesNotBreakAStoreOpeningUnderThem(t *testing.T) {
 	registry := NewRegistry(repo, dataDir)
 	m := &Manager{registry: registry, dataDir: dataDir, worktrees: make(map[string]*Worktree)}
 
-	opening := filepath.Join("fix", "b")
-	for _, deleted := range []string{"fix", filepath.Join("fix", "a")} {
+	opening := "fix/b"
+	for _, deleted := range []string{"fix", "fix/a"} {
 		for round := range 50 {
 			if err := os.RemoveAll(filepath.Join(dataDir, "worktrees")); err != nil {
 				t.Fatal(err)

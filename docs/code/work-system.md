@@ -1839,12 +1839,36 @@ worktree checks the same thing, so a worktree whose sessions were all deleted
 before it was leaves nothing behind either.
 
 A worktree's name may contain slashes (`fix/foo`, after its branch), and its data
-directory is then nested to match. The levels in between are not worktrees: a
-data directory is recognised by the `sessions` directory every one has, so the
-source list finds `fix/foo` under its full name and never offers `fix` for it.
-Pruning climbs those levels too, removing each one left empty. It never removes
-another worktree's data: `fix` and `fix/foo` can both be names, so when `fix` is
-emptied and something is nested beneath it, only its own `sessions` goes. Nor
+directory is then nested to match. The name is spelled with `/` on every
+platform — in the registry's listing, in work items, in the UI and as the default
+branch — while the directories it occupies (below the worktrees directory and
+below `.pockode/worktrees`) are native paths: `namePath` in
+`server/worktree/registry.go` is the one way from name to path, and
+`filepath.ToSlash` on the path relative to either root is the way back. So that a
+worktree is found again under the name it was given, `worktree.ValidateName`
+refuses at creation — `Registry.Create`, and `story_start` before it pins a
+story — any name the listing would not give back as written: a `\`, a spelling
+that is not the clean one (`fix//foo`, `fix/./foo`, `fix/`), and anything that
+is not a directory of its own inside the worktrees directory. A story an
+earlier version pinned on Windows as `fix\foo` (what the listing used to say
+there) is therefore refused at its next start; its sessions stay readable.
+
+The levels in between are not worktrees: a data directory is recognised by the
+`sessions` directory every one has, so the source list finds `fix/foo` under its
+full name and never offers `fix` for it. Pruning climbs those levels too,
+removing each one left empty. Whether the worktree is gone is decided by its
+data directory, not its name: the name a deletion comes with is the caller's
+spelling, and `fix//foo` — or `FIX/foo` on a case-insensitive file system
+(Windows, macOS by default), and `fix\foo` on Windows — reaches live `fix/foo`'s
+directory while naming no worktree the registry lists. Read as a gone worktree,
+it would have its index rewritten under the live store (whose claim on the
+directory is keyed by its own spelling) and then its data pruned, so such a
+deletion is refused, and pruning checks again on its own. The directories are
+compared as files (`os.SameFile`), since no rule about spelling agrees with
+every file system. It
+never removes another worktree's data: `fix` and `fix/foo` can both be names, so
+when `fix` is emptied and something is nested beneath it, only its own
+`sessions` goes. Nor
 does it pull a directory out from under a worktree whose store is opening beneath
 it (`fix/bar` while `fix` is pruned): the manager serialises the two, and once a
 store has opened, its `sessions` directory keeps every level above it non-empty.
