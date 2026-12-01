@@ -21,19 +21,21 @@ export type SessionFilter =
 export const CURRENT_WORKTREE_FILTER: SessionFilter = { kind: "current" };
 
 /**
- * The kinds of session the list leaves out: those a work item drives, and
- * permission reviewers. Both are the server's to apply — they are parameters of
- * `session.list.subscribe` and `session_view.list`, not predicates over what
- * came back (docs/code/subscription-system.md#which-sessions-belong-to-work).
+ * The kinds of session the list leaves out: those a work item drives,
+ * permission reviewers and helper sessions. All are the server's to apply —
+ * they are parameters of `session.list.subscribe` and `session_view.list`,
+ * not predicates over what came back (docs/code/subscription-system.md#which-sessions-belong-to-work).
  */
 export interface SessionListExclusions {
 	workSessions: boolean;
 	permissionReviewerSessions: boolean;
+	helperSessions: boolean;
 }
 
 export const NO_EXCLUSIONS: SessionListExclusions = {
 	workSessions: false,
 	permissionReviewerSessions: false,
+	helperSessions: false,
 };
 
 /**
@@ -44,12 +46,14 @@ export const NO_EXCLUSIONS: SessionListExclusions = {
 export function sessionListExclusionParams(exclusions: SessionListExclusions): {
 	exclude_work_sessions?: true;
 	exclude_permission_reviewer_sessions?: true;
+	exclude_helper_sessions?: true;
 } {
 	return {
 		...(exclusions.workSessions ? { exclude_work_sessions: true } : {}),
 		...(exclusions.permissionReviewerSessions
 			? { exclude_permission_reviewer_sessions: true }
 			: {}),
+		...(exclusions.helperSessions ? { exclude_helper_sessions: true } : {}),
 	};
 }
 
@@ -60,7 +64,9 @@ export function isExcludedSession(
 ): boolean {
 	return (
 		(exclusions.workSessions && !!session.work_id) ||
-		(exclusions.permissionReviewerSessions && !!session.permission_reviewer_of)
+		(exclusions.permissionReviewerSessions &&
+			!!session.permission_reviewer_of) ||
+		(exclusions.helperSessions && !!session.helper_for)
 	);
 }
 

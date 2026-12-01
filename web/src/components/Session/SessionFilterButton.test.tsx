@@ -161,6 +161,26 @@ describe("SessionFilterButton", () => {
 		).toBeInTheDocument();
 	});
 
+	// The third kind, kept the same way (docs/helper-sessions-ui.md §2.1).
+	it("toggles helper sessions and remembers the choice", async () => {
+		localStorage.removeItem("show-helper-sessions");
+		useSessionStore.setState({ showHelperSessions: false });
+		const user = await openPanel();
+
+		const box = screen.getByRole("checkbox", {
+			name: /Show helper sessions/,
+		});
+		expect(box).not.toBeChecked();
+		await user.click(box);
+
+		expect(box).toBeChecked();
+		expect(useSessionStore.getState().showHelperSessions).toBe(true);
+		expect(localStorage.getItem("show-helper-sessions")).toBe("true");
+		expect(
+			screen.getByRole("button", { name: "Filter sessions" }),
+		).toBeInTheDocument();
+	});
+
 	// One choice, not two: the headings separate the deleted from the live, and
 	// a radio group per heading would make picking one of each possible.
 	it("keeps every worktree in one choice", async () => {

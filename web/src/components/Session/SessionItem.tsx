@@ -1,4 +1,4 @@
-import { Archive, Bot, FolderGit2, GitBranch } from "lucide-react";
+import { Archive, Bot, FolderGit2, GitBranch, Sparkles } from "lucide-react";
 import { memo } from "react";
 import { isWorkActive, sessionActivity } from "../../lib/activity";
 import type { SessionOrigin } from "../../lib/sessionFilter";
@@ -52,6 +52,10 @@ const SessionItem = memo(function SessionItem({
 	// often has no row here — a work session with task sessions hidden, or one on
 	// a page not loaded yet (docs/unattended-mode-ui.md §4).
 	const reviewerOf = session.permission_reviewer_of;
+	// The title is already the feature's (the server names every helper after
+	// it), so the row adds only the kind — what tells a helper apart from a chat
+	// that happens to carry the same title (docs/helper-sessions-ui.md §2.2).
+	const isHelper = !!session.helper_for;
 	const mainTitle = useSessionStore((s) =>
 		reviewerOf ? selectSessionTitle(reviewerOf)(s) : null,
 	);
@@ -76,13 +80,14 @@ const SessionItem = memo(function SessionItem({
 			// forks of forks and for parents that are gone. It answers the only
 			// question the list is asked — why two rows look alike.
 			title={
-				htmlFirst || forkedFrom ? (
+				htmlFirst || forkedFrom || isHelper ? (
 					<>
 						{session.title}
 						{/* Said in words for a screen reader, next to the title rather
 						    than as the row's aria-label, which would replace the whole
 						    name and take the row's own state indicator down with it. */}
 						{htmlFirst && <span className="sr-only">, {HTML_FIRST.label}</span>}
+						{isHelper && <span className="sr-only">, helper session</span>}
 						{forkedFrom && (
 							<span className="sr-only">
 								, forked from {parentTitle ?? UNLISTED_SESSION_NAME}
@@ -120,10 +125,21 @@ const SessionItem = memo(function SessionItem({
 			// allowed to truncate — a row that ate its own timestamp to fit a
 			// worktree name would lose the one thing the list is sorted by.
 			subtitle={
-				origin || reviewerOf ? (
+				origin || reviewerOf || isHelper ? (
 					<span className="flex min-w-0 items-center gap-1">
 						{origin && <OriginLabel origin={origin} />}
-						{origin && reviewerOf && <span className="shrink-0">·</span>}
+						{origin && (reviewerOf || isHelper) && (
+							<span className="shrink-0">·</span>
+						)}
+						{isHelper && (
+							<>
+								<Sparkles
+									className="size-3 shrink-0 text-th-text-muted"
+									aria-hidden="true"
+								/>
+								<span className="shrink-0">Helper</span>
+							</>
+						)}
 						{reviewerOf && (
 							<>
 								<Bot

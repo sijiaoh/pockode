@@ -17,8 +17,8 @@ interface Props {
 
 /**
  * What stands where the composer stands, on a session that cannot be written
- * to: one read out of another worktree, or a permission reviewer. Each caller
- * says why and offers its own way out.
+ * to: one read out of another worktree, a permission reviewer or a helper
+ * session. Each caller says why and offers its own way out, if it has one.
  *
  * It replaces `InputBar` rather than disabling it: a disabled box invites the
  * user to wait for it to come back, and nothing is coming back. It is

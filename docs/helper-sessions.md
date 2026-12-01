@@ -255,4 +255,4 @@ The web app has to:
   swallowed.
 - **Show its usage** in the session panel, which already reads `usage`.
 
-How each of these looks is the frontend story's design doc to decide.
+How each of these looks is [helper-sessions-ui.md](helper-sessions-ui.md).

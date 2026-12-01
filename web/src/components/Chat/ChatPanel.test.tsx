@@ -197,6 +197,8 @@ const mockState = vi.hoisted(() => ({
 	isInvalidParamsRejection: vi.fn((_error: unknown) => false),
 	/** A send refused because the session is a permission reviewer. */
 	isPermissionReviewerRejection: vi.fn((_error: unknown) => false),
+	/** A send refused because the session is a helper session. */
+	isHelperRejection: vi.fn((_error: unknown) => false),
 	// Another session's detail, which a reviewer's page follows for the main
 	// session's title.
 	sessionDetailSubscribe: vi.fn(),
@@ -301,6 +303,7 @@ vi.mock("../../lib/wsStore", () => {
 		wsActions: actions,
 		isInvalidParamsRejection: mockState.isInvalidParamsRejection,
 		isPermissionReviewerRejection: mockState.isPermissionReviewerRejection,
+		isHelperRejection: mockState.isHelperRejection,
 		// The real check reads the JSON-RPC code: 0 is the transport's own.
 		isServerRejection: (error: unknown) =>
 			error instanceof JSONRPCErrorException && error.code !== 0,
@@ -6651,6 +6654,224 @@ describe("ChatPanel", () => {
 
 			expect(
 				await screen.findByText("Read-only — Pockode writes here, not you."),
+			).toBeInTheDocument();
+			expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+			expect(screen.queryByText(/Failed to send/)).not.toBeInTheDocument();
+			expect(screen.queryByText("Why?")).not.toBeInTheDocument();
+			expect(useInputStore.getState().inputs["test-session"]).toBe("Why?");
+		});
+	});
+
+	// The record of one AI call Pockode made: live like any session of this
+	// worktree, but nothing can be sent, stopped or forked there
+	// (docs/helper-sessions-ui.md §3).
+	describe("a helper session", () => {
+		const PROMPT = "Write a commit message.\n\n# Diff\n*bold* stays raw";
+
+		beforeEach(() => {
+			seedSessionDetail({
+				title: "Commit message draft",
+				helper_for: "commit_draft",
+				model: "sonnet",
+				effort: "high",
+			});
+			mockState.page = fx.page([
+				fx.turn(
+					{},
+					fx.msg(PROMPT, { origin: "system" }),
+					fx.text("Fix redirect loop after login"),
+				),
+			]);
+		});
+		afterEach(() => {
+			mockState.isHelperRejection.mockReturnValue(false);
+		});
+
+		it("draws no composer and says what the record is", async () => {
+			render(
+				<ChatPanel
+					{...defaultProps}
+					sessionTitle="Commit message draft"
+					onSelectSession={vi.fn()}
+				/>,
+			);
+			await waitForHistoryLoad();
+
+			expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+			expect(
+				screen.getByText(
+					"Read-only — a record of Pockode drafting a commit message.",
+				),
+			).toBeInTheDocument();
+			expect(mockState.chatMessagesSubscribe).toHaveBeenCalled();
+			// The reply is drawn as any reply, and nothing offers to fork it: the
+			// server keeps no CLI conversation to fork from.
+			expect(
+				await screen.findByText("Fix redirect loop after login"),
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole("button", { name: "Fork from here" }),
+			).not.toBeInTheDocument();
+		});
+
+		it("shows the prompt collapsed, and as plain text when opened", async () => {
+			const user = userEvent.setup();
+			render(
+				<ChatPanel {...defaultProps} sessionTitle="Commit message draft" />,
+			);
+			await waitForHistoryLoad();
+
+			const row = await screen.findByRole("button", {
+				name: /Pockode · Prompt/,
+			});
+			expect(row).toHaveAttribute("aria-expanded", "false");
+			expect(row).toHaveTextContent("Commit message draft");
+			expect(
+				screen.queryByText("Pockode · System Message"),
+			).not.toBeInTheDocument();
+
+			await user.click(row);
+			// Verbatim: markdown would have turned the heading and the emphasis
+			// into formatting.
+			expect(
+				screen.getByText(
+					(_, el) => el?.tagName === "PRE" && el.textContent === PROMPT,
+				),
+			).toBeInTheDocument();
+		});
+
+		// The run is the feature's to stop; the server refuses the interrupt.
+		it("offers no Stop, and Escape does not stop it", async () => {
+			const user = userEvent.setup();
+			render(
+				<ChatPanel {...defaultProps} sessionTitle="Commit message draft" />,
+			);
+			await waitForHistoryLoad();
+
+			act(() => {
+				acceptSetting({
+					turn: { phase: "running", open: true, since: "2024-01-01T00:00:00Z" },
+				});
+			});
+			await user.keyboard("{Escape}");
+
+			expect(
+				screen.queryByRole("button", { name: /Stop/ }),
+			).not.toBeInTheDocument();
+			expect(mockState.interrupt).not.toHaveBeenCalled();
+		});
+
+		it("names the kind in the header and states what the call ran on", async () => {
+			const user = userEvent.setup();
+			render(
+				<ChatPanel {...defaultProps} sessionTitle="Commit message draft" />,
+			);
+			await waitForHistoryLoad();
+
+			const trigger = sessionTrigger();
+			expect(trigger).toHaveAccessibleName(
+				"Session: Commit message draft, Sonnet · Helper",
+			);
+			await user.click(trigger);
+
+			const helper = await screen.findByRole("region", { name: "Helper" });
+			expect(helper).toHaveTextContent(
+				"Commit message draftRan on Claude · Sonnet · High effort",
+			);
+			expect(
+				screen.queryByRole("group", { name: "Permissions" }),
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByRole("button", { name: /^Engine:/ }),
+			).not.toBeInTheDocument();
+		});
+
+		it("leaves out what the CLI chose, and names no feature it does not know", async () => {
+			const user = userEvent.setup();
+			seedSessionDetail({
+				title: "Something new",
+				helper_for: "future_feature",
+				model: "",
+				effort: "",
+			});
+			render(<ChatPanel {...defaultProps} sessionTitle="Something new" />);
+			await waitForHistoryLoad();
+
+			expect(
+				screen.getByText(
+					"Read-only — a record of an AI call Pockode made for you.",
+				),
+			).toBeInTheDocument();
+			const trigger = sessionTrigger();
+			expect(trigger).toHaveAccessibleName(
+				"Session: Something new, Claude · Helper",
+			);
+			await user.click(trigger);
+			expect(await screen.findByText("Ran on Claude")).toBeInTheDocument();
+		});
+
+		// The foreign transcript's copy wins, but what the record was is still
+		// told — and a viewed session never resolves in this worktree, so the
+		// facts must not wait for that.
+		it("read out of another worktree, keeps the prompt row and the Helper facts", async () => {
+			const user = userEvent.setup();
+			mockState.sessionViewGet.mockResolvedValue(
+				makeSessionDetail({
+					id: "test-session",
+					title: "Commit message draft",
+					helper_for: "commit_draft",
+					model: "sonnet",
+				}),
+			);
+			mockState.sessionViewHistory.mockResolvedValue(mockState.page);
+			render(
+				<ChatPanel
+					{...defaultProps}
+					sessionTitle="Commit message draft"
+					isSessionResolved={false}
+					view={{ worktree: "feature-x", exists: true, label: "feature-x" }}
+				/>,
+			);
+
+			expect(
+				await screen.findByText(
+					'Read-only — this session belongs to "feature-x".',
+				),
+			).toBeInTheDocument();
+			expect(
+				await screen.findByRole("button", { name: /Pockode · Prompt/ }),
+			).toBeInTheDocument();
+			await user.click(sessionTrigger());
+			expect(
+				await screen.findByRole("region", { name: "Helper" }),
+			).toHaveTextContent("Commit message draftRan on Claude · Sonnet");
+		});
+
+		// Before the detail lands nothing says it is a helper; the refusal does.
+		it("turns read-only when a send is refused as a helper's, keeping the draft", async () => {
+			const user = userEvent.setup();
+			seedSessionDetail({ title: "Commit message draft" });
+			const refusal = new JSONRPCErrorException(
+				"this session is a helper session",
+				JSONRPCErrorCode.InvalidParams,
+				{ reason: "helper" },
+			);
+			mockState.sendMessage.mockRejectedValue(refusal);
+			mockState.isHelperRejection.mockImplementation(
+				(error) => error === refusal,
+			);
+			render(
+				<ChatPanel {...defaultProps} sessionTitle="Commit message draft" />,
+			);
+			await waitForHistoryLoad();
+
+			await user.type(screen.getByRole("textbox"), "Why?");
+			await user.click(screen.getByRole("button", { name: /Send/ }));
+
+			expect(
+				await screen.findByText(
+					"Read-only — a record of an AI call Pockode made for you.",
+				),
 			).toBeInTheDocument();
 			expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 			expect(screen.queryByText(/Failed to send/)).not.toBeInTheDocument();

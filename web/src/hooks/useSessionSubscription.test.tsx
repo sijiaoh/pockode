@@ -306,6 +306,18 @@ describe("useSessionSubscription", () => {
 
 				expect(ids()).toEqual(["shown", "a", "b"]);
 			});
+
+			it("never inserts a helper session the filter hides", async () => {
+				await subscribeWith([at("a", 30), at("b", 20)], null, {
+					...NO_EXCLUSIONS,
+					helperSessions: true,
+				});
+
+				update({ ...at("hidden", 40), helper_for: "commit_draft" });
+				update({ ...at("shown", 50), permission_reviewer_of: "a" });
+
+				expect(ids()).toEqual(["shown", "a", "b"]);
+			});
 		});
 
 		it("reflects server-side unread flag from update notification", async () => {
@@ -640,6 +652,7 @@ describe("useSessionSubscription", () => {
 			const exclusions = {
 				workSessions: true,
 				permissionReviewerSessions: true,
+				helperSessions: true,
 			};
 			renderHook(() => useSessionSubscription(true, exclusions));
 

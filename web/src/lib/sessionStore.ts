@@ -10,6 +10,7 @@ import { compareSessions } from "./sessionMerge";
 
 const SHOW_TASK_SESSIONS_KEY = "show-task-sessions";
 const SHOW_REVIEWER_SESSIONS_KEY = "show-reviewer-sessions";
+const SHOW_HELPER_SESSIONS_KEY = "show-helper-sessions";
 
 function loadFlag(key: string): boolean {
 	return localStorage.getItem(key) === "true";
@@ -17,8 +18,8 @@ function loadFlag(key: string): boolean {
 
 interface SessionState {
 	/**
-	 * The list as the server sent it, already narrowed by `showTaskSessions` and
-	 * `showReviewerSessions`.
+	 * The list as the server sent it, already narrowed by `showTaskSessions`,
+	 * `showReviewerSessions` and `showHelperSessions`.
 	 * Nothing filters it again on the way to the screen, and nothing may treat a
 	 * session's absence from it as proof the session is gone — with the filter on
 	 * it is also how a hidden work session looks
@@ -90,6 +91,11 @@ interface SessionState {
 	 */
 	showReviewerSessions: boolean;
 	/**
+	 * Whether the list should include helper sessions, the same kind of
+	 * parameter again (docs/helper-sessions-ui.md §2.1).
+	 */
+	showHelperSessions: boolean;
+	/**
 	 * Which worktree's sessions the sidebar lists.
 	 *
 	 * Beside `showTaskSessions` because it is the other half of one filter, and
@@ -146,6 +152,7 @@ interface SessionActions {
 	beginReload: () => void;
 	toggleShowTaskSessions: () => void;
 	toggleShowReviewerSessions: () => void;
+	toggleShowHelperSessions: () => void;
 	setWorktreeFilter: (filter: SessionFilter) => void;
 	reset: () => void;
 }
@@ -166,6 +173,7 @@ export const useSessionStore = create<SessionStore>((set) => ({
 	isReloading: false,
 	showTaskSessions: loadFlag(SHOW_TASK_SESSIONS_KEY),
 	showReviewerSessions: loadFlag(SHOW_REVIEWER_SESSIONS_KEY),
+	showHelperSessions: loadFlag(SHOW_HELPER_SESSIONS_KEY),
 	worktreeFilter: CURRENT_WORKTREE_FILTER,
 	setSessions: (page, isResync = false) =>
 		set((state) => ({
@@ -243,6 +251,12 @@ export const useSessionStore = create<SessionStore>((set) => ({
 			localStorage.setItem(SHOW_REVIEWER_SESSIONS_KEY, String(next));
 			return { showReviewerSessions: next };
 		}),
+	toggleShowHelperSessions: () =>
+		set((state) => {
+			const next = !state.showHelperSessions;
+			localStorage.setItem(SHOW_HELPER_SESSIONS_KEY, String(next));
+			return { showHelperSessions: next };
+		}),
 	setWorktreeFilter: (worktreeFilter) => set({ worktreeFilter }),
 	reset: () =>
 		set((state) => ({
@@ -261,19 +275,21 @@ export const useSessionStore = create<SessionStore>((set) => ({
 }));
 
 /**
- * What the list leaves out, as the two toggles say. One object for the
+ * What the list leaves out, as the toggles say. One object for the
  * subscription and the cross-worktree read alike, so the two lists cannot be
- * narrowed differently; stable while neither toggle moves.
+ * narrowed differently; stable while no toggle moves.
  */
 export function useSessionListExclusions(): SessionListExclusions {
 	const showTaskSessions = useSessionStore((s) => s.showTaskSessions);
 	const showReviewerSessions = useSessionStore((s) => s.showReviewerSessions);
+	const showHelperSessions = useSessionStore((s) => s.showHelperSessions);
 	return useMemo(
 		() => ({
 			workSessions: !showTaskSessions,
 			permissionReviewerSessions: !showReviewerSessions,
+			helperSessions: !showHelperSessions,
 		}),
-		[showTaskSessions, showReviewerSessions],
+		[showTaskSessions, showReviewerSessions, showHelperSessions],
 	);
 }
 

@@ -859,10 +859,10 @@ carries the count too.
 
 #### What the Client Gives Up by Letting the Server Filter
 
-The "show task sessions" and "show reviewer sessions" toggles are subscription
-parameters, carried together as one `SessionListExclusions`
-(`lib/sessionFilter.ts`), so flipping either resubscribes
-(`useSessionSubscription`). The list already on screen is kept
+The "show task sessions", "show reviewer sessions" and "show helper sessions"
+toggles are subscription parameters, carried together as one
+`SessionListExclusions` (`lib/sessionFilter.ts`), so flipping any of them
+resubscribes (`useSessionSubscription`). The list already on screen is kept
 until the new snapshot replaces it — a filter the user flipped is not a reason to
 blank the sidebar and lose their place in it.
 

@@ -73,6 +73,7 @@ of its own:
 ```
 Show task sessions
 Show reviewer sessions
+Show helper sessions
 ──────────────────────────────
 WORKTREES
   ○ This worktree
@@ -107,10 +108,13 @@ DELETED
   among several is over once made, and on a phone the panel sits over the very
   list it just changed. A toggle is flipped, looked at, and often flipped back.
 
-`Show reviewer sessions` is the second checkbox, the same kind as the first:
-persisted, sent as `exclude_permission_reviewer_sessions` to both
-`session.list.subscribe` and `session_view.list`, and no part of the dot or the
-rename below — both checkboxes are preferences, not somebody else's list
+`Show reviewer sessions` and `Show helper sessions`
+([helper-sessions-ui.md §2.1](helper-sessions-ui.md#21-the-filter)) are the
+second and third checkboxes, the same kind as the first:
+persisted, sent as `exclude_permission_reviewer_sessions` /
+`exclude_helper_sessions` to both `session.list.subscribe` and
+`session_view.list`, and no part of the dot or the rename below — all three
+checkboxes are preferences, not somebody else's list
 ([unattended-mode-ui.md §4](unattended-mode-ui.md#4-the-session-list)).
 
 While the filter is anything but `This worktree`, the trigger button carries a
@@ -251,13 +255,14 @@ that worktree regardless.
 
 The same `ChatPanel`, with three strips changed and several controls gone.
 
-It is one of two kinds of read-only. The other is a permission reviewer, a live
-session of this worktree that takes no input from a person; it shares the
+It is one of three kinds of read-only. The others are a permission reviewer
+and a helper session ([helper-sessions-ui.md](helper-sessions-ui.md)), live
+sessions of this worktree that take no input from a person; they share the
 composer's replacement and little else, and which features each kind turns off
 is tabled in
 [unattended-mode-ui.md §5](unattended-mode-ui.md#5-the-reviewer-session-page).
 In `ChatPanel` the two are separate conditions — `isReadOnly` for this screen,
-`noInput` for either — never one wider flag.
+`noInput` for any of the three — never one wider flag.
 
 **Which of its two wordings a user actually meets.** Nothing in the app routes
 here for a worktree that still exists: a sidebar row and a work's chat link both

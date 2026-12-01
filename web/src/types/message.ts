@@ -115,6 +115,12 @@ export interface SessionListItem {
 	 * (docs/unattended-mode.md#the-permission-reviewer-session).
 	 */
 	permission_reviewer_of?: string;
+	/**
+	 * The feature whose one-shot AI call this session records (`commit_draft`),
+	 * absent on every other session. Fixed at creation, like
+	 * `permission_reviewer_of` (docs/helper-sessions.md).
+	 */
+	helper_for?: string;
 }
 
 /** One story a session watches: enough to list it and open its detail. */
@@ -1287,6 +1293,12 @@ export interface SessionDetail {
 	 * (docs/unattended-mode-ui.md §5).
 	 */
 	permission_reviewer_of?: string;
+	/**
+	 * `SessionListItem.helper_for`, here for the reason `work_id` is: the filter
+	 * hides helper sessions too. It is what makes the screen read-only
+	 * (docs/helper-sessions-ui.md §3).
+	 */
+	helper_for?: string;
 	/**
 	 * The stories `watching` counts, for the open session: the chat that says it
 	 * is watching is the surface that lists what. A row is sent the count alone.

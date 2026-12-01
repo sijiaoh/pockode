@@ -147,6 +147,7 @@ describe("SessionsTab showing another worktree", () => {
 			worktreeFilter: { kind: "worktree", worktree: "feature-x" },
 			showTaskSessions: false,
 			showReviewerSessions: true,
+			showHelperSessions: false,
 		});
 		sessionViewWorktrees.mockResolvedValue([
 			{ worktree: "feature-x", exists: true, session_count: 1 },
@@ -164,7 +165,11 @@ describe("SessionsTab showing another worktree", () => {
 		expect(screen.queryByText("a1")).not.toBeInTheDocument();
 		expect(sessionViewList).toHaveBeenCalledWith(
 			"feature-x",
-			{ workSessions: true, permissionReviewerSessions: false },
+			{
+				workSessions: true,
+				permissionReviewerSessions: false,
+				helperSessions: true,
+			},
 			undefined,
 		);
 	});

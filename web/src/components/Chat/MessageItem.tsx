@@ -75,8 +75,10 @@ import AttachmentStrip from "./AttachmentStrip";
 import CliRefusalNotice from "./CliRefusalNotice";
 import { DiscardedNote, DiscardedSummary } from "./DiscardedMessage";
 import { HeaderlessMainBlock } from "./HeaderlessMainBlock";
+import HelperPromptItem from "./HelperPromptItem";
 import { HtmlActionBubble } from "./HtmlActionBubble";
 import { HtmlRenderCard } from "./HtmlRenderCard";
+import { useHelperFor } from "./helperSessionContext";
 import MessageMenuTrigger, { type ForkBlocked } from "./MessageMenuTrigger";
 import { readVerdict, SuggestionLine, VerdictLine } from "./PermissionAnswer";
 import {
@@ -1433,6 +1435,7 @@ const MessageItem = memo(function MessageItem({
 	onRestoreMessages,
 }: MessageItemProps) {
 	const chatUIConfig = useChatUIConfig();
+	const helperFor = useHelperFor();
 	const UserAvatar = chatUIConfig.UserAvatar;
 	const AssistantAvatar = chatUIConfig.AssistantAvatar;
 	const userBubbleClass = chatUIConfig.userBubbleClass ?? "";
@@ -1490,6 +1493,15 @@ const MessageItem = memo(function MessageItem({
 		// beside it runs to the reading column's edge now, so there is no bubble
 		// edge left for an empty slot to line up with.
 		if (message.source === "system") {
+			if (helperFor !== undefined && message.subtype === undefined) {
+				return (
+					<HelperPromptItem
+						id={message.id}
+						content={message.content}
+						helperFor={helperFor}
+					/>
+				);
+			}
 			if (isReviewerEventSubtype(message.subtype)) {
 				return (
 					<ReviewerEventItem

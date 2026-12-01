@@ -3,7 +3,14 @@ import {
 	useHasCoarsePointer,
 	useIsPageCovered,
 } from "@pockode/shared";
-import { AlertTriangle, Archive, Bot, FolderGit2, X } from "lucide-react";
+import {
+	AlertTriangle,
+	Archive,
+	Bot,
+	FolderGit2,
+	Sparkles,
+	X,
+} from "lucide-react";
 import {
 	type Ref,
 	useCallback,
@@ -32,6 +39,7 @@ import { takeAnswerIntent } from "../../lib/answerIntent";
 import type { ChatAttachment } from "../../lib/chatAttachments";
 import { useCliLoginStore } from "../../lib/cliLoginStore";
 import { profileIdsOf } from "../../lib/cliProfiles";
+import { helperReadOnlySentence } from "../../lib/helperSession";
 import {
 	attachmentActions,
 	inputActions,
@@ -54,7 +62,11 @@ import { type SessionView, SessionViewProvider } from "../../lib/sessionView";
 import { subagentPath } from "../../lib/subagentRun";
 import { useWorkStore } from "../../lib/workStore";
 import { useIsGitRepo, useWorktreeStore } from "../../lib/worktreeStore";
-import { isPermissionReviewerRejection, useWSStore } from "../../lib/wsStore";
+import {
+	isHelperRejection,
+	isPermissionReviewerRejection,
+	useWSStore,
+} from "../../lib/wsStore";
 import type {
 	HistorySeq,
 	PermissionRequest,
@@ -108,6 +120,7 @@ import ChatSkeleton from "./ChatSkeleton";
 import ForkSessionSheet from "./ForkSessionSheet";
 import { FullScreenHost } from "./FullScreenHost";
 import HtmlFirstSwitch, { useHtmlFirstSwitch } from "./HtmlFirstSwitch";
+import { HelperForProvider } from "./helperSessionContext";
 import DefaultInputBar from "./InputBar";
 import type { PromptError } from "./MessageItem";
 import MessageList, { type MessageListHandle } from "./MessageList";
@@ -312,18 +325,24 @@ function ChatPanel({
 	);
 	const sessionDetail = viewedSession ? viewedSession.detail : liveDetail;
 
-	// A permission reviewer takes no input from a person, but it is a live
-	// session of this worktree — subscribed, marked read, forkable — so it is a
-	// second condition beside `isReadOnly`, not a wider one
-	// (docs/unattended-mode-ui.md §5). Until the detail lands it is not known; a
-	// send the server refuses as a reviewer's says so first.
-	const [refusedAsReviewer, setRefusedAsReviewer] = useState<string | null>(
-		null,
-	);
+	// A permission reviewer or a helper session takes no input from a person,
+	// but each is a live session of this worktree — subscribed, marked read — so
+	// it is a condition beside `isReadOnly`, not a wider one
+	// (docs/unattended-mode-ui.md §5, docs/helper-sessions-ui.md §3). Until the
+	// detail lands the kind is not known; a send the server refuses as one says
+	// so first, and the refusal's kind is held for the session it was sent to.
+	const [refusedAs, setRefusedAs] = useState<{
+		sessionId: string;
+		kind: "reviewer" | "helper";
+	} | null>(null);
+	const refusedKind =
+		refusedAs?.sessionId === sessionId ? refusedAs.kind : null;
 	const reviewerOf = sessionDetail?.permission_reviewer_of;
-	const isReviewer = !!reviewerOf || refusedAsReviewer === sessionId;
-	// No composer, no answer handlers, no answer panel or strip: true of both.
-	const noInput = isReadOnly || isReviewer;
+	const isReviewer = !!reviewerOf || refusedKind === "reviewer";
+	const helperFor = sessionDetail?.helper_for;
+	const isHelper = !!helperFor || refusedKind === "helper";
+	// No composer, no answer handlers, no answer panel or strip: true of all.
+	const noInput = isReadOnly || isReviewer || isHelper;
 	// From the main session's own detail, not the list, which often lacks it.
 	const reviewerMainTitle = useSessionTitleOf(
 		reviewerOf,
@@ -562,7 +581,11 @@ function ChatPanel({
 					}
 					// Not an error to show: the screen goes read-only, the draft kept.
 					if (isPermissionReviewerRejection(error)) {
-						setRefusedAsReviewer(sentTo);
+						setRefusedAs({ sessionId: sentTo, kind: "reviewer" });
+						return "refused";
+					}
+					if (isHelperRejection(error)) {
+						setRefusedAs({ sessionId: sentTo, kind: "helper" });
 						return "refused";
 					}
 					setCommandError({
@@ -1436,8 +1459,10 @@ function ChatPanel({
 			if (isSheetOpen) return;
 			// Stopping a reviewer denies every request it holds; the user who wants
 			// to decide answers the card in the main session instead
-			// (docs/unattended-mode-ui.md §5, "No Stop").
-			if (isReviewer) return;
+			// (docs/unattended-mode-ui.md §5, "No Stop"). A helper's run belongs
+			// to the feature that started it, and the server refuses the
+			// interrupt (docs/helper-sessions-ui.md §3).
+			if (isReviewer || isHelper) return;
 			if (e.key === "Escape" && turnOpen) {
 				handleInterrupt();
 			}
@@ -1445,7 +1470,7 @@ function ChatPanel({
 
 		document.addEventListener("keydown", handleKeyDown);
 		return () => document.removeEventListener("keydown", handleKeyDown);
-	}, [turnOpen, handleInterrupt, overlay, isSheetOpen, isReviewer]);
+	}, [turnOpen, handleInterrupt, overlay, isSheetOpen, isReviewer, isHelper]);
 
 	// What the transcript region shows. Rendered whether or not an overlay is
 	// up: an overlay covers this, it no longer replaces it.
@@ -1530,8 +1555,12 @@ function ChatPanel({
 							// for a host that can navigate. Restoring a discarded message needs
 							// none and brings its own slot (docs/session-fork-ui.md, "Which rows
 							// reserve a slot").
+							// A helper session keeps no CLI conversation to fork from.
 							onForkMessage={
-								!isReadOnly && onSelectSession && forkSupport !== "none"
+								!isReadOnly &&
+								!isHelper &&
+								onSelectSession &&
+								forkSupport !== "none"
 									? handleStartFork
 									: undefined
 							}
@@ -1584,6 +1613,7 @@ function ChatPanel({
 				onOpenWorkDetail={onOpenWorkDetail}
 				readOnly={isReadOnly}
 				isPermissionReviewer={isReviewer}
+				isHelper={isHelper}
 				onOpenSettings={onOpenSettings}
 				agentType={agentType}
 				model={model}
@@ -1749,7 +1779,11 @@ function ChatPanel({
 					{/* Around the viewer too: a page sends from full screen as
 					    from its card. */}
 					<PageSendContext value={pageSender}>
-						<FullScreenHost>{renderTranscript()}</FullScreenHost>
+						<FullScreenHost>
+							<HelperForProvider value={helperFor}>
+								{renderTranscript()}
+							</HelperForProvider>
+						</FullScreenHost>
 					</PageSendContext>
 				</CoveredSurface>
 			</div>
@@ -1972,6 +2006,11 @@ function ChatPanel({
 											}
 										: undefined
 								}
+							/>
+						) : isHelper ? (
+							<ReadOnlyBar
+								icon={Sparkles}
+								sentence={helperReadOnlySentence(helperFor)}
 							/>
 						) : isReviewer ? (
 							<ReadOnlyBar
