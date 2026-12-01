@@ -16,6 +16,7 @@ interface SessionViewListParams {
 	worktree: string;
 	exclude_work_sessions?: boolean;
 	exclude_permission_reviewer_sessions?: boolean;
+	exclude_helper_sessions?: boolean;
 	cursor?: string;
 }
 

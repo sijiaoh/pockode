@@ -43,6 +43,7 @@ import {
 import { isTurnOpen } from "../lib/turnOverview";
 import {
 	type ConnectionStatus,
+	isHelperRejection,
 	isInvalidParamsRejection,
 	isPermissionReviewerRejection,
 	isServerRejection,
@@ -960,12 +961,14 @@ export function useChatMessages({
 					// files is taken back on a refusal for the same reason: the files
 					// are the composer's to keep, and an agent that cannot receive them
 					// is said so there.
-					// A reviewer refusing a person is no failure of this message: the
-					// screen turns read-only and the draft goes back to the input
-					// store (docs/unattended-mode-ui.md §5).
+					// A reviewer or helper session refusing a person is no failure of
+					// this message: the screen turns read-only and the draft goes back
+					// to the input store (docs/unattended-mode-ui.md §5,
+					// docs/helper-sessions-ui.md §3.5).
 					takeBack: (error) =>
 						answers !== undefined ||
 						isPermissionReviewerRejection(error) ||
+						isHelperRejection(error) ||
 						((command !== undefined || files !== undefined) &&
 							isInvalidParamsRejection(error)),
 					rethrow: false,

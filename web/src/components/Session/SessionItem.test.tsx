@@ -355,3 +355,36 @@ describe("a permission reviewer row", () => {
 		expect(screen.getByText("for another session")).toBeInTheDocument();
 	});
 });
+
+// The title already names the feature; the row adds only the kind
+// (docs/helper-sessions-ui.md §2.2).
+describe("a helper session row", () => {
+	it("says it is a helper, in the subtitle and to a screen reader", () => {
+		renderRow({
+			title: "Commit message draft",
+			work_id: undefined,
+			helper_for: "commit_draft",
+			turn: turn("idle"),
+		});
+
+		expect(screen.getByText("Helper")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", {
+				name: /^Commit message draft, helper session/,
+			}),
+		).toBeInTheDocument();
+	});
+
+	it("is marked the same for a feature this client has no label for", () => {
+		renderRow({
+			title: "Helper",
+			work_id: undefined,
+			helper_for: "some_future_feature",
+			turn: turn("idle"),
+		});
+
+		expect(
+			screen.getByRole("button", { name: /^Helper, helper session/ }),
+		).toBeInTheDocument();
+	});
+});

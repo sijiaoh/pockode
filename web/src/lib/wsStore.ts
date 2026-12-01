@@ -694,6 +694,15 @@ export function isPermissionReviewerRejection(error: unknown): boolean {
 	return refusalReason(error) === "permission_reviewer";
 }
 
+/**
+ * Whether the server refused a request because the session is a helper session,
+ * which takes no input from anyone (`rpc.ChatReasonHelper`,
+ * docs/helper-sessions.md#read-only).
+ */
+export function isHelperRejection(error: unknown): boolean {
+	return refusalReason(error) === "helper";
+}
+
 function getClient(): JSONRPCRequester<void> | null {
 	return rpcClients?.withTimeout ?? null;
 }

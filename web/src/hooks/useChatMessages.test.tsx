@@ -91,6 +91,10 @@ vi.mock("../lib/wsStore", () => {
 			error.code === JSONRPCErrorCode.InvalidParams &&
 			(error.data as { reason?: unknown } | undefined)?.reason ===
 				"permission_reviewer",
+		isHelperRejection: (error: unknown) =>
+			error instanceof JSONRPCErrorException &&
+			error.code === JSONRPCErrorCode.InvalidParams &&
+			(error.data as { reason?: unknown } | undefined)?.reason === "helper",
 	};
 });
 

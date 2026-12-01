@@ -720,10 +720,10 @@ noticed. One representation with a test on it is the only thing that ends that.
      paste the expected side of its diff. Do not edit by hand. -->
 
 ```text
-46 controls render text, state no height of their own and carry no touch-target.
+47 controls render text, state no height of their own and carry no touch-target.
 
 29 state their own font size, so the height below is exact: 16–40px.
-17 inherit it, so the height below is an upper bound — the ancestor that
+18 inherit it, so the height below is an upper bound — the ancestor that
   sets it may well set a smaller one: 24–48px.
 
 5 are under the 36px fine-pointer floor.
@@ -742,6 +742,7 @@ noticed. One representation with a test on it is the only thing that ends that.
   36px  exact  web/src/components/Settings/SettingsNav.tsx
   36px  exact  web/src/extensions/ExampleExtension/chatUI/CustomEmptyState.tsx
   40px  bound  web/src/components/Chat/ForkOriginBanner.tsx
+  40px  bound  web/src/components/Chat/HelperPromptItem.tsx
   40px  bound  web/src/components/Chat/MessageItem.tsx ×4
   40px  bound  web/src/components/Chat/QuestionRecordItem.tsx
   40px  bound  web/src/components/Chat/ReviewerEventItem.tsx

@@ -39,6 +39,8 @@ export default function SessionFilterButton({ disabled }: Props) {
 	const toggleShowReviewers = useSessionStore(
 		(s) => s.toggleShowReviewerSessions,
 	);
+	const showHelperSessions = useSessionStore((s) => s.showHelperSessions);
+	const toggleShowHelpers = useSessionStore((s) => s.toggleShowHelperSessions);
 	const filter = useSessionStore((s) => s.worktreeFilter);
 	const setFilter = useSessionStore((s) => s.setWorktreeFilter);
 	const currentWorktree = useWorktreeStore((s) => s.current);
@@ -130,6 +132,12 @@ export default function SessionFilterButton({ disabled }: Props) {
 							description="Include the sessions that review unattended sessions' permission requests"
 							checked={showReviewerSessions}
 							onChange={toggleShowReviewers}
+						/>
+						<FilterOption
+							label="Show helper sessions"
+							description="Include the records of AI calls Pockode made for a feature, such as drafting a commit message"
+							checked={showHelperSessions}
+							onChange={toggleShowHelpers}
 						/>
 					</div>
 

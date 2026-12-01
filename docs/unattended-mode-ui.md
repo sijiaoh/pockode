@@ -268,10 +268,11 @@ normal — `[+N]` counts them):
 - `Filter sessions` gets a second checkbox under `Show task sessions`:
   `Show reviewer sessions`. Off by default, persisted the same way, sent as
   `exclude_permission_reviewer_sessions` to both `session.list.subscribe` and
-  `session_view.list`. Both toggles travel as one `SessionListExclusions`
-  (`web/src/lib/sessionFilter.ts`), which the live-notification narrowing
-  reads too (`isExcludedSession`).
-- The filter button's dot/rename rule is unchanged: these two checkboxes are
+  `session_view.list`. The toggles (a third, for helper sessions, is
+  [helper-sessions-ui.md §2.1](helper-sessions-ui.md#21-the-filter)) travel
+  as one `SessionListExclusions` (`web/src/lib/sessionFilter.ts`), which the
+  live-notification narrowing reads too (`isExcludedSession`).
+- The filter button's dot/rename rule is unchanged: these checkboxes are
   preferences, not "somebody else's list".
 - **A reviewer row says whose it is.** Every reviewer is titled `Permission
   reviewer`, so the title cannot tell two apart: the subtitle reads
@@ -298,16 +299,19 @@ reads a transcript out of another worktree through `session_view` (`from` in
 the URL, `ChatPanel`'s `view`). A reviewer is a live session of *this*
 worktree: it is subscribed as usual, so its transcript streams while a review
 runs, and it is marked read like any session. Only input is withheld.
-So `ChatPanel` gets two conditions, not a wider `isReadOnly`:
+So `ChatPanel` gets two conditions, not a wider `isReadOnly` (a helper
+session is a third kind of no-input, below):
 
-| Gate | Foreign transcript (`view`) | No input (reviewer) |
-|---|---|---|
-| Composer → `ReadOnlyBar` | yes | yes |
-| Engine / Permissions in the panel | removed | replaced (below) |
-| Permission and question answer handlers, answer panel, `AttentionStrip` | withheld | withheld |
-| Escape interrupts the turn | no turn to end | **off** (see No Stop) |
-| Fork | withheld | **kept** |
-| Mark as read, live subscription | no | **yes** |
+| Gate | Foreign transcript (`view`) | No input (reviewer) | No input (helper) |
+|---|---|---|---|
+| Composer → `ReadOnlyBar` | yes | yes | yes |
+| Engine / Permissions in the panel | removed | replaced (below) | replaced by a fact section |
+| Permission and question answer handlers, answer panel, `AttentionStrip` | withheld | withheld | withheld |
+| Escape interrupts the turn | no turn to end | **off** (see No Stop) | **off** (server refuses) |
+| Fork | withheld | **kept** | withheld (server refuses) |
+| Mark as read, live subscription | no | **yes** | **yes** |
+
+The helper column is [helper-sessions-ui.md §3](helper-sessions-ui.md#3-the-session-screen)'s.
 
 A reviewer read out of another worktree meets both; the foreign-transcript
 copy wins (`Open there` first — the reviewer bar's way back would lead into a

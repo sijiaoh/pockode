@@ -1,5 +1,11 @@
 import { useIsExpanded } from "@pockode/shared";
-import { Bot, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+	Bot,
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	Sparkles,
+} from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
 	useModeConfirmation,
@@ -7,6 +13,7 @@ import {
 } from "../../hooks/useModeConfirmation";
 import { AUTO_ID } from "../../lib/agentOptions";
 import { hasPermissionReviewer } from "../../lib/agentType";
+import { helperFeature } from "../../lib/helperSession";
 import { useChatUIConfig } from "../../lib/registries/chatUIRegistry";
 import { useHeaderUIConfig } from "../../lib/registries/headerUIRegistry";
 import {
@@ -59,6 +66,12 @@ interface Props {
 	 * run on instead of offering a selector, and has no Permissions.
 	 */
 	isPermissionReviewer?: boolean;
+	/**
+	 * A helper session (docs/helper-sessions-ui.md §3.2–§3.3): the record of one
+	 * call, so the panel states what it was for and what it ran on instead of
+	 * offering Engine and Permissions, and the second line names the kind.
+	 */
+	isHelper?: boolean;
 	/** Opens Settings, where a reviewer's engine is chosen. */
 	onOpenSettings?: () => void;
 	agentType: AgentType;
@@ -95,6 +108,7 @@ function SessionHeader({
 	onOpenWorkDetail,
 	readOnly,
 	isPermissionReviewer = false,
+	isHelper = false,
 	onOpenSettings,
 	agentType,
 	model,
@@ -177,7 +191,9 @@ function SessionHeader({
 	// line is what the *last* review ran on.
 	const modeText = isPermissionReviewer
 		? "Permission reviewer"
-		: modeInfo.label;
+		: isHelper
+			? "Helper"
+			: modeInfo.label;
 	const subtitleText = readOnly
 		? "Read-only"
 		: hasLabel
@@ -205,10 +221,9 @@ function SessionHeader({
 		}
 	};
 
-	const showEngine =
-		!readOnly && !isPermissionReviewer && CustomEngineSelector !== null;
-	const showMode =
-		!readOnly && !isPermissionReviewer && CustomModeSelector !== null;
+	const takesSettings = !readOnly && !isPermissionReviewer && !isHelper;
+	const showEngine = takesSettings && CustomEngineSelector !== null;
+	const showMode = takesSettings && CustomModeSelector !== null;
 
 	const renderEngineSection = () => {
 		if (CustomEngineSelector) {
@@ -403,12 +418,19 @@ function SessionHeader({
 									    still stand. */}
 									<span className="min-w-0 truncate">{engineText}</span>
 									<span className="shrink-0 px-1">·</span>
-									{isPermissionReviewer ? (
+									{isPermissionReviewer || isHelper ? (
 										<span className="flex shrink-0 items-center gap-0.5">
-											<Bot
-												className="size-3 text-th-text-muted"
-												aria-hidden="true"
-											/>
+											{isHelper ? (
+												<Sparkles
+													className="size-3 text-th-text-muted"
+													aria-hidden="true"
+												/>
+											) : (
+												<Bot
+													className="size-3 text-th-text-muted"
+													aria-hidden="true"
+												/>
+											)}
 											{modeText}
 										</span>
 									) : (
@@ -506,6 +528,7 @@ function SessionHeader({
 											}
 										/>
 									)}
+								{isHelper && <HelperSection detail={detail} />}
 								{detail?.html_first && detail.started && <HtmlFirstSection />}
 								<SessionWorkSection
 									detail={detail}
@@ -569,6 +592,51 @@ function NextReviewsSection({
 					{content}
 				</div>
 			)}
+		</PanelSection>
+	);
+}
+
+/**
+ * What a helper session's call was for and what it ran on, as facts: the
+ * server refuses every setting, and the stored mode means nothing
+ * (docs/helper-sessions-ui.md §3.3). An empty model or effort is the CLI's
+ * choice and is left out of the line rather than shown as a value.
+ *
+ * Read off the detail rather than the header's settings, which wait for the
+ * session to resolve in this worktree — and one read out of another never
+ * does, so the line would say "loading" for good there.
+ */
+function HelperSection({ detail }: { detail: SessionDetail | null }) {
+	const { agentInfo, modelLabel, effortLabel, hasLabel } = useEngineSummary({
+		agentType: detail?.agent_type ?? "claude",
+		model: detail?.model ?? AUTO_ID,
+		effort: detail?.effort ?? AUTO_ID,
+		hasSessionSettings: detail !== null,
+	});
+	const feature = helperFeature(detail?.helper_for);
+	const ranOn = hasLabel
+		? [
+				agentInfo.label,
+				detail?.model === AUTO_ID ? null : modelLabel,
+				effortLabel && `${effortLabel} effort`,
+			]
+				.filter(Boolean)
+				.join(" · ")
+		: "loading";
+	return (
+		<PanelSection title="Helper">
+			<div className="flex items-start gap-2 px-3 py-2">
+				<Sparkles
+					className="mt-0.5 size-4 shrink-0 text-th-text-muted"
+					aria-hidden="true"
+				/>
+				<div className="min-w-0">
+					{feature && (
+						<p className="text-sm text-th-text-primary">{feature.label}</p>
+					)}
+					<p className="text-xs text-th-text-muted">{`Ran on ${ranOn}`}</p>
+				</div>
+			</div>
 		</PanelSection>
 	);
 }
