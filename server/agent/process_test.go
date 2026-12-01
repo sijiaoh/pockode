@@ -40,6 +40,10 @@ const (
 	// roleEcho stands in for a one-shot CLI: it prints back what it read on
 	// stdin, then stays up as a CLI still working would, until it is killed.
 	roleEcho = "echo"
+	// echoCopyEnv, when set, names a file roleEcho also copies its stdin into
+	// as it reads it: the only way to tell what reached a CLI that was killed
+	// before it printed anything.
+	echoCopyEnv = "POCKODE_TEST_ECHO_COPY"
 	// rolePath prints the PATH it was started with and POCKODE_TEST_EXTRA, one
 	// per line: what an off-PATH CLI's own children would resolve through, and
 	// whether variables added on top survived beside it.
@@ -115,7 +119,15 @@ func runArgvRole() {
 }
 
 func runEchoRole() {
-	if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+	var out io.Writer = os.Stdout
+	if path := os.Getenv(echoCopyEnv); path != "" {
+		copyFile, err := os.Create(path)
+		if err != nil {
+			os.Exit(1)
+		}
+		out = io.MultiWriter(os.Stdout, copyFile)
+	}
+	if _, err := io.Copy(out, os.Stdin); err != nil {
 		os.Exit(1)
 	}
 	time.Sleep(leafLifetime)

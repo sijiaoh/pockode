@@ -73,6 +73,10 @@ var oneShotArgs = func() []string {
 var _ agent.OneShotRunner = (*Agent)(nil)
 
 // RunOneShot implements agent.OneShotRunner.
+//
+// TODO: Record the run through req.Recorder once exec --json items are mapped
+// onto session records (docs/helper-sessions.md#codex-recording); until then
+// a Codex run is not recorded.
 func (a *Agent) RunOneShot(ctx context.Context, req agent.OneShotRequest) (string, error) {
 	log := slog.With("cli", Binary, "purpose", "one-shot")
 	args := slices.Clone(oneShotArgs)
@@ -94,7 +98,7 @@ func (a *Agent) RunOneShot(ctx context.Context, req agent.OneShotRequest) (strin
 	// The prompt is read from stdin.
 	args = append(args, "-")
 	var reader oneShotReader
-	res, err := agent.RunStream(ctx, log, Binary, req.WorkDir, profile.Env, args, req.Prompt, reader.line)
+	res, err := agent.RunStream(ctx, log, Binary, req.WorkDir, profile.Env, args, req.Prompt, nil, reader.line)
 	if err != nil {
 		return "", err
 	}

@@ -40,6 +40,45 @@ type OneShotRequest struct {
 	// caller. Empty passes nothing and lets the CLI decide.
 	Model  string
 	Effort string
+	// Recorder, when set, is handed the run as it happens
+	// (docs/helper-sessions.md). Nil runs it unrecorded.
+	Recorder OneShotRecorder
+}
+
+// OneShotRecorder keeps the record of one-shot runs.
+//
+// A runner calls StartRecording once its CLI has started and before it hands
+// the CLI the prompt — a run that fails before then called no AI and is not
+// recorded, and one whose recording cannot start is stopped before it costs
+// anything. Through the returned recording it then hands every event its CLI
+// produced, parsed as a session of that agent parses them, the usage the CLI
+// reported, and last, End with the error it is about to return.
+//
+// A runner that cannot record yet runs as if Recorder were nil.
+type OneShotRecorder interface {
+	StartRecording(ctx context.Context, run OneShotRun) (OneShotRecording, error)
+}
+
+// OneShotRun is what a recording is made for: the request as the CLI is about
+// to be handed it, and who runs it.
+type OneShotRun struct {
+	AgentType session.AgentType
+	// ProfileID is the account the CLI runs as.
+	ProfileID string
+	Prompt    string
+	Model     string
+	Effort    string
+}
+
+// OneShotRecording is one run being recorded. Its methods take no context:
+// what they write already happened, and a run its caller gave up on is one
+// whose record matters most.
+type OneShotRecording interface {
+	Record(event AgentEvent)
+	AddUsage(report session.UsageReport)
+	// End closes the record with what the runner returns: nil for an answer,
+	// otherwise the error the caller gets.
+	End(runErr error)
 }
 
 // ErrOneShotToolUse reports a one-shot run in which the model called a tool.
@@ -77,7 +116,8 @@ const maxOneShotStderr = 16 << 10
 // line, and the output has to be read while the CLI runs so that a run going
 // somewhere it must not (a tool call) can be stopped at once instead of being
 // waited out. When onLine returns an error the CLI's whole process tree is
-// killed and that error is returned.
+// killed and that error is returned; a line longer than MaxLineBytes, which no
+// reader could check, ends the run the same way with a *OneShotFailedError.
 //
 // As with Run, a non-zero exit is not an error: the returned RunResult carries
 // the exit code and stderr (Stdout is left empty — it went to onLine). err is
@@ -86,13 +126,26 @@ const maxOneShotStderr = 16 << 10
 //
 // env ("KEY=value") is added to the environment the CLI inherits, as
 // StartProcessEnv adds it.
-func RunStream(ctx context.Context, log *slog.Logger, name, dir string, env, args []string, input string, onLine func(line []byte) error) (RunResult, error) {
+//
+// onStart, when not nil, is called once the CLI has started and before it is
+// handed input: what a run that never started must not do — be recorded —
+// goes there. When it fails the CLI is killed unread and its error returned.
+func RunStream(ctx context.Context, log *slog.Logger, name, dir string, env, args []string, input string, onStart func() error, onLine func(line []byte) error) (RunResult, error) {
 	procCtx, stop := context.WithCancel(ctx)
 	defer stop()
 
 	proc, err := StartProcessEnv(procCtx, log, name, args, dir, env)
 	if err != nil {
 		return RunResult{}, err
+	}
+	if onStart != nil {
+		if err := onStart(); err != nil {
+			// Killed with nothing read: OutputDone lets the pipes go at once.
+			stop()
+			_ = proc.Wait()
+			proc.OutputDone()
+			return RunResult{}, err
+		}
 	}
 
 	go func() {
@@ -117,6 +170,14 @@ func RunStream(ctx context.Context, log *slog.Logger, name, dir string, env, arg
 	var lineErr error
 	scanner := NewLineScanner(proc.Stdout, MaxLineBytes)
 	for scanner.Scan() {
+		if scanner.Truncated() {
+			// Only the line's head is left, so a reader cannot tell whether it
+			// was a tool call: the run is stopped as one whose output could
+			// not be read, as OneShotUnreadableError stops one.
+			lineErr = &OneShotFailedError{Message: fmt.Sprintf("%s printed a line too large to read (%d bytes), so the run was stopped", name, scanner.Len())}
+			stop()
+			break
+		}
 		if lineErr = onLine(scanner.Bytes()); lineErr != nil {
 			stop()
 			break

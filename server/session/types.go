@@ -152,6 +152,18 @@ type CreateSpec struct {
 	Effort    string
 }
 
+// HelperSpec describes a helper session: the record of one call a feature made
+// to an AI CLI outside any conversation (docs/helper-sessions.md).
+type HelperSpec struct {
+	// For names the feature that made the call (HelperCommitDraft, ...).
+	For string
+	// AgentType, Model and Effort are what the call ran on. Empty Model and
+	// Effort mean the CLI chose.
+	AgentType AgentType
+	Model     string
+	Effort    string
+}
+
 // ForkSpec describes a session created as a copy of another one. Everything a
 // fork inherits is decided here, in one place, and written in one index update:
 // a fork that flickered through three states on its way into the session list
@@ -227,6 +239,12 @@ type SessionMeta struct {
 	// a reviewer belongs to one main session for life, is deleted with it, and
 	// takes no input from a person.
 	PermissionReviewerOf string `json:"permission_reviewer_of,omitempty"`
+	// HelperFor is set on a helper session and names the feature whose call to
+	// an AI CLI it records (HelperCommitDraft, ...); empty on every other
+	// session. Fixed at birth (CreateHelper) like PermissionReviewerOf: which
+	// feature a call was made for is a fact about how the session came to be.
+	// A helper session takes no input from anyone — see docs/helper-sessions.md.
+	HelperFor string `json:"helper_for,omitempty"`
 	// Usage is what this session has consumed, accumulated from what its agent
 	// reported (see usage.go). A fork starts it empty rather than copying the
 	// source's: the tokens behind the copied history were spent by the source,
@@ -244,6 +262,11 @@ type SessionMeta struct {
 // permission reviewer (see PermissionReviewerOf).
 func (m SessionMeta) IsPermissionReviewer() bool {
 	return m.PermissionReviewerOf != ""
+}
+
+// IsHelper reports whether this session is a helper session (see HelperFor).
+func (m SessionMeta) IsHelper() bool {
+	return m.HelperFor != ""
 }
 
 // Cursor is this session's position in the list's sort order. See ListCursor.

@@ -762,12 +762,15 @@ client that says nothing gets every session, so the field could be added without
 a client change landing first.
 
 `exclude_permission_reviewer_sessions` narrows the same list by
-`SessionListItem.permission_reviewer_of`, and is the simpler of the two because
-that relation is stored on the session and fixed at its birth: a row never moves
-into or out of the narrowing, so nothing is ever retracted for it, and a
-subscriber that hides reviewers is sent nothing at all about one. The unread
-badge is judged per subscriber against both narrowings, from the unread rows
-themselves (`watch.unreadTally`), rather than one flag per combination.
+`SessionListItem.permission_reviewer_of`, and `exclude_helper_sessions` by
+`SessionListItem.helper_for` ([helper-sessions.md](../helper-sessions.md)).
+Both are simpler than the work filter because what they read is stored on the
+session and fixed at its birth: a row never moves into or out of the narrowing,
+so nothing is ever retracted for it, and a subscriber that hides such sessions
+is sent nothing at all about one (`watch.SessionListFilter.excludesForLife`).
+The unread badge is judged per subscriber against every narrowing, from the
+unread rows themselves (`watch.unreadTally`), rather than one flag per
+combination.
 
 **And the re-send is judged on the relation, not on the work item.** A work is
 written many times while it runs — a wait declared, a nudge counted, a step

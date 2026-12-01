@@ -43,8 +43,12 @@ const (
 	// fakeExternal reports an API key from the environment.
 	fakeExternal = "external"
 	// fakeSession plays a session — it runs until stdin closes — or, with
-	// --print, a one-shot that answers "ok".
+	// --print, a one-shot that answers "ok", or prints fakeOneShotOutputEnv.
 	fakeSession = "session"
+	// fakeOneShotOutputEnv, when set, is what a fakeSession one-shot prints
+	// instead of its answer; with no result frame in it, it then fails as a
+	// CLI that crashed.
+	fakeOneShotOutputEnv = "POCKODE_TEST_FAKE_CLAUDE_ONESHOT"
 )
 
 const (
@@ -68,6 +72,15 @@ func runFakeClaude(role string, args []string) {
 		fmt.Println("2.1.283 (Claude Code)")
 		os.Exit(0)
 	case role == fakeSession && slices.Contains(args, "--print"):
+		if output, ok := os.LookupEnv(fakeOneShotOutputEnv); ok {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			fmt.Print(output)
+			if !strings.Contains(output, `"type":"result"`) {
+				fmt.Fprintln(os.Stderr, "fake claude: crashed")
+				os.Exit(1)
+			}
+			os.Exit(0)
+		}
 		fmt.Println(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`)
 		os.Exit(0)
 	case role == fakeSession:

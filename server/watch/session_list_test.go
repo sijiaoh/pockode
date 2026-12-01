@@ -69,6 +69,10 @@ func (m *mockSessionStore) EnsurePermissionReviewer(ctx context.Context, mainSes
 	return session.SessionMeta{}, false, nil
 }
 
+func (m *mockSessionStore) CreateHelper(ctx context.Context, sessionID string, spec session.HelperSpec) (session.SessionMeta, error) {
+	return session.SessionMeta{}, nil
+}
+
 func (m *mockSessionStore) WriteHistory(ctx context.Context, sessionID string, records []json.RawMessage) error {
 	return nil
 }

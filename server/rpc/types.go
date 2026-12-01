@@ -287,6 +287,13 @@ const ChatReasonAwaitingPermission = "awaiting_permission"
 // renaming it, stopping its turn and deleting it are allowed.
 const ChatReasonPermissionReviewer = "permission_reviewer"
 
+// ChatReasonHelper: the session is a helper session, the record of one call a
+// feature made to an AI CLI, which takes no input from anyone — the reviewer's
+// refusals, plus stopping its turn (the feature owns that) and forking it (no
+// CLI conversation is kept to fork). Reading it, renaming it and deleting it
+// are allowed.
+const ChatReasonHelper = "helper"
+
 type InterruptParams struct {
 	SessionID string `json:"session_id"`
 }
@@ -901,6 +908,10 @@ type SessionListItem struct {
 	// row. Unlike WorkID it is stored on the session, because it is fixed at the
 	// reviewer's birth and has no other record to be derived from.
 	PermissionReviewerOf string `json:"permission_reviewer_of,omitempty"`
+	// HelperFor is session.SessionMeta.HelperFor: the feature whose call to an
+	// AI CLI this row records, absent on every other row. Stored on the
+	// session for the reviewer's reason.
+	HelperFor string `json:"helper_for,omitempty"`
 }
 
 // Turn is session.TurnState as a client receives it: the instant the open turn
@@ -998,6 +1009,7 @@ func NewSessionListItem(meta session.SessionMeta, sw SessionWork) SessionListIte
 		ForkedFrom:           meta.ForkedFrom,
 		HTMLFirst:            meta.HTMLFirst,
 		PermissionReviewerOf: meta.PermissionReviewerOf,
+		HelperFor:            meta.HelperFor,
 	}
 }
 
@@ -1028,6 +1040,9 @@ type SessionListSubscribeParams struct {
 	// reason as ExcludeWorkSessions: the unread badge rides on every
 	// notification and is over the whole list, which only the server holds.
 	ExcludePermissionReviewerSessions bool `json:"exclude_permission_reviewer_sessions,omitempty"`
+	// ExcludeHelperSessions drops every helper session
+	// (SessionListItem.HelperFor), for the same reason.
+	ExcludeHelperSessions bool `json:"exclude_helper_sessions,omitempty"`
 }
 
 // SessionListSubscribeResult is the first page of the list, plus the two facts
@@ -2194,6 +2209,8 @@ type SessionViewListParams struct {
 	// ExcludePermissionReviewerSessions is
 	// SessionListSubscribeParams.ExcludePermissionReviewerSessions.
 	ExcludePermissionReviewerSessions bool `json:"exclude_permission_reviewer_sessions,omitempty"`
+	// ExcludeHelperSessions is SessionListSubscribeParams.ExcludeHelperSessions.
+	ExcludeHelperSessions bool `json:"exclude_helper_sessions,omitempty"`
 	// Cursor is what the previous page reported as NextCursor; empty asks for
 	// the first page. Opaque (session.ListCursor).
 	Cursor string `json:"cursor,omitempty"`

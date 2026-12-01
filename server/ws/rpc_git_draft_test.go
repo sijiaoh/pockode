@@ -76,6 +76,44 @@ func TestHandler_GitCommitDraft(t *testing.T) {
 	}
 }
 
+// The draft's AI call is recorded as a commit_draft helper session in the
+// worktree it ran in, and the reply says nothing of it.
+func TestHandler_GitCommitDraft_RecordsAHelperSession(t *testing.T) {
+	env, _ := newDraftTestEnv(t, func(ctx context.Context, req agent.OneShotRequest) (string, error) {
+		if req.Recorder == nil {
+			t.Fatal("the draft's call has no recorder")
+		}
+		recording, err := req.Recorder.StartRecording(ctx, agent.OneShotRun{AgentType: session.AgentTypeClaude, Prompt: req.Prompt, Model: req.Model})
+		if err != nil {
+			t.Fatalf("start recording: %v", err)
+		}
+		recording.Record(agent.TextEvent{Content: "Add div"})
+		recording.Record(agent.DoneEvent{})
+		recording.End(nil)
+		return "Add div", nil
+	})
+
+	resp := env.call("git.commit.draft", rpc.GitCommitDraftParams{DraftID: "d1", AgentType: session.AgentTypeClaude, Model: "sonnet"})
+	if resp.Error != nil {
+		t.Fatalf("error: %s", resp.Error.Message)
+	}
+	var reply map[string]any
+	if err := json.Unmarshal(resp.Result, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if len(reply) != 1 || reply["message"] != "Add div" {
+		t.Errorf("reply = %v, want the message alone", reply)
+	}
+
+	sessions, err := env.getMainWorktree().SessionStore.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 || sessions[0].HelperFor != session.HelperCommitDraft || sessions[0].Model != "sonnet" || sessions[0].Turn.Open {
+		t.Fatalf("sessions = %+v, want one finished commit_draft helper", sessions)
+	}
+}
+
 func TestHandler_GitCommitDraft_UnknownAgent(t *testing.T) {
 	env, _ := newDraftTestEnv(t, nil)
 
