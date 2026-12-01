@@ -95,11 +95,17 @@ function portalTargets(source: string): string[] {
  * a style, read from the file's own strings with its comments taken out — the
  * word is ordinary English in a comment. A class kept in a constant is caught
  * in the file that writes the string, which is the one to portal or list.
+ *
+ * Except `[&:modal]:fixed`: fixed only while the element is itself in the top
+ * layer — a modal dialog, shown with `showModalBelowOverlays` (which the
+ * `showModal()` check holds) so the overlays go above it, or the element of
+ * the Fullscreen API, which `:modal` matches too and nothing here uses.
  */
 function fixedLines(source: string): number[] {
 	const code = source
 		.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
-		.replace(/(^|[^:"'`\w])\/\/[^\n]*/g, "$1");
+		.replace(/(^|[^:"'`\w])\/\/[^\n]*/g, "$1")
+		.replaceAll("[&:modal]:fixed", "");
 	const out: number[] = [];
 	code.split("\n").forEach((line, i) => {
 		if (

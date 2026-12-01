@@ -37,7 +37,7 @@ export function BlockHeader({
 
 /**
  * How large a header's buttons are drawn: `sm` on a block's line in the
- * transcript, `lg` in a toolbar of their own — the full screen viewer's, at the
+ * transcript, `lg` in a toolbar of their own — a full screen view's, at the
  * rung of the sheet's close button.
  */
 export type HeaderButtonSize = "sm" | "lg";

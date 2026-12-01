@@ -1,31 +1,46 @@
-import { AppWindow, Code, Maximize2, TriangleAlert } from "lucide-react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { InPlaceFullScreen } from "@pockode/shared";
+import { AppWindow, Code, Maximize2, TriangleAlert, X } from "lucide-react";
+import {
+	useCallback,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useHtmlPage } from "../../hooks/useHtmlPage";
 import { useInView } from "../../hooks/useInView";
-import {
-	FULL_SCREEN_OPENER_ATTR,
-	type FullScreenSource,
-} from "../../lib/fullScreen";
 import {
 	htmlEditInput,
 	htmlRenderInput,
 	isHtmlEditTool,
 } from "../../lib/htmlRender";
-import { outputLineCount } from "../../lib/textLines";
+import { formatCount } from "../../lib/hugeContent";
+import { outputLineCount, outputLines } from "../../lib/textLines";
 import type { ToolRun } from "../../types/message";
 import { errorMessage } from "../../utils/errorMessage";
 import {
 	BlockHeader,
 	ClampedContent,
+	HeaderCopyButton,
 	headerButtonClass,
 	TEXT_BUTTON,
 	TRANSCRIPT_HEIGHT_VAR,
+	WrapLinesToggle,
 } from "../ui";
 import { CodeBlock } from "../ui/CodeBlock";
-import { useFullScreen } from "./FullScreenHost";
+import {
+	FindBar,
+	FindButton,
+	type FindModel,
+	useFindBar,
+} from "./FullScreenFind";
+import { CodeLines, FULL_SCREEN_SCROLLER_CLASS } from "./FullScreenLines";
 import { HtmlFrame } from "./HtmlFrame";
 import { useTranscriptView } from "./transcriptViewContext";
 import { WIDE_BLOCK_STYLE } from "./transcriptWidth";
+import type { VirtualLinesHandle } from "./VirtualLines";
 
 /**
  * Inline, a page takes at most this share of the transcript and scrolls inside
@@ -52,6 +67,14 @@ const measuredHeights = new Map<string, number>();
  * A render's input is its page. An edit's holds only the edits, so its page is
  * read from the server by the id its result carries — once, since a page never
  * changes — and the card that drew the page it started from stays as it was.
+ *
+ * Full screen is the card itself drawn over the viewport (`InPlaceFullScreen`)
+ * rather than a second frame: the page is the one the reader was using, its
+ * video playing on, its form still filled in, and what they do there is still
+ * there when it closes. So the card's header and its switch to the source are
+ * the full screen view's too, and everything the card hides — the page under
+ * the source — is hidden inside it, never around it, since hiding an ancestor
+ * hides the full screen view with it.
  */
 export function HtmlRenderCard({
 	run,
@@ -104,18 +127,40 @@ export function HtmlRenderCard({
 				: "Loading page…");
 	const [height, setHeight] = useState(() => measuredHeights.get(run.id));
 	const [cut, setCut] = useState(false);
+	const [fullScreen, setFullScreen] = useState(false);
 	const boxRef = useRef<HTMLDivElement>(null);
+	const contentRef = useRef<HTMLDivElement>(null);
+	const toggleRef = useRef<HTMLButtonElement>(null);
+	const cutLineRef = useRef<HTMLButtonElement>(null);
+	const openedFromCutRef = useRef(false);
+	const sourceScrollerRef = useRef<HTMLElement>(null);
+	const linesRef = useRef<VirtualLinesHandle>(null);
+	const [wrapSource, setWrapSource] = useState(false);
+	const find = useFindBar(fullScreen && showSource);
+	const setFindOpen = find.setOpen;
+	const findBarId = useId();
+
+	// What the card is drawn as now, which the browser may have changed ahead
+	// of `fullScreen` — closing the dialog on Escape — and reports and
+	// measurements arrive in between.
+	const drawnFullScreen = useCallback(
+		() => contentRef.current?.closest("dialog")?.matches(":modal") ?? false,
+		[],
+	);
 
 	const onHeight = useCallback(
 		(reported: number) => {
 			// Zero is a frame not laid out — hidden under the source view — or a
-			// page blank for a moment; neither is the page's height.
-			if (reported <= 0) return;
+			// page blank for a moment; neither is the page's height. Full screen,
+			// the page is laid out to the screen's width, a height the card does
+			// not have: the card keeps its own, and hears the page's at its width
+			// again when it is drawn back (the frame reports on every resize).
+			if (reported <= 0 || drawnFullScreen()) return;
 			const next = Math.max(MIN_HEIGHT, reported);
 			measuredHeights.set(run.id, next);
 			setHeight(next);
 		},
-		[run.id],
+		[run.id, drawnFullScreen],
 	);
 
 	// Cut when the cap holds the box below the page's height. Watched rather
@@ -127,41 +172,78 @@ export function HtmlRenderCard({
 			setCut(false);
 			return;
 		}
-		const measure = () => setCut(box.clientHeight + 1 < height);
+		// Full screen the box is the screen, which cuts nothing; the card's cut
+		// is kept for when it comes back, so its *Full screen* line holds its
+		// place meanwhile.
+		const measure = () => {
+			if (!drawnFullScreen()) setCut(box.clientHeight + 1 < height);
+		};
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(box);
 		return () => observer.disconnect();
-	}, [height, inView]);
+	}, [height, inView, drawnFullScreen]);
 
 	const boxHeight = `min(${height ?? PLACEHOLDER_HEIGHT}px, ${CAP})`;
-	const fullScreenKey = `${run.id}:page`;
-	const source = useMemo<FullScreenSource | undefined>(
-		() =>
-			html === undefined
-				? undefined
-				: {
-						title: name,
-						label: "Page",
-						noun: "page",
-						from: "start",
-						copyText: html,
-						content: {
-							kind: "html",
-							html,
-							showSource,
-							pageKey: run.id,
-							...(pageId ? { page: pageId } : {}),
-						},
-					},
-		[name, html, showSource, run.id, pageId],
+
+	// Read full screen by the line, as any code is, and searched.
+	const sourceLines = useMemo(
+		() => (html === undefined ? [] : outputLines(html)),
+		[html],
 	);
-	const openFullScreen = useFullScreen(fullScreenKey, source);
-	const opener = openFullScreen && {
-		onClick: openFullScreen,
-		"aria-haspopup": "dialog" as const,
-		[FULL_SCREEN_OPENER_ATTR]: fullScreenKey,
+	const findModel = useMemo<FindModel>(
+		() => ({ kind: "lines", lines: sourceLines }),
+		[sourceLines],
+	);
+
+	// Closing hands focus back to what had it before going full screen, which
+	// may be nothing — the *Full screen* line is not drawn while full screen,
+	// and Safari does not focus a clicked button — and then leaves it on the
+	// dialog it was in, or in the page if the reader was in it (closed by
+	// Back). The line takes it back once it is drawn again, and the header's
+	// toggle if it is not, so focus never falls to the body or stays in the
+	// page.
+	const wasFullScreenRef = useRef(false);
+	useEffect(() => {
+		if (fullScreen) {
+			wasFullScreenRef.current = true;
+			return;
+		}
+		const fromCut = openedFromCutRef.current;
+		openedFromCutRef.current = false;
+		if (!wasFullScreenRef.current) return;
+		wasFullScreenRef.current = false;
+		setFindOpen(false);
+		const active = document.activeElement;
+		const content = contentRef.current;
+		if (
+			!active ||
+			active === document.body ||
+			active === content?.closest("dialog") ||
+			(active instanceof HTMLIFrameElement && content?.contains(active))
+		) {
+			const back = fromCut ? cutLineRef.current : null;
+			(back ?? toggleRef.current)?.focus({ preventScroll: true });
+		}
+	}, [fullScreen, setFindOpen]);
+
+	const toggleSource = () => {
+		// Put away with the source it searched, or the next Escape would close
+		// a bar no longer drawn.
+		if (showSource) find.setOpen(false);
+		setShowSource(!showSource);
 	};
+	const sourceButton = (size: "sm" | "lg") => (
+		<button
+			type="button"
+			aria-label="Show source"
+			aria-pressed={showSource}
+			onClick={toggleSource}
+			className={headerButtonClass(size, showSource)}
+		>
+			<Code size={size === "sm" ? 14 : 16} aria-hidden="true" />
+		</button>
+	);
 
 	return (
 		<section
@@ -169,134 +251,247 @@ export function HtmlRenderCard({
 			className="overflow-clip rounded-lg border border-th-border text-xs"
 			style={wide ? WIDE_BLOCK_STYLE : undefined}
 		>
-			<div className="flex min-h-9 items-center gap-1.5 border-b border-th-border px-2 py-1.5 pointer-coarse:min-h-11 pointer-coarse:gap-2 sm:px-2.5">
-				<AppWindow
-					className="size-3 shrink-0 text-th-text-muted"
-					aria-hidden="true"
-				/>
-				<div className="min-w-0 flex-1">
-					<BlockHeader
-						label={
-							<>
-								<span className="truncate font-medium text-th-text-primary">
-									{name}
-								</span>
-								{/* The id is how the agent is asked about a page — "change
-								    p3" — so it is shown where the reader can read it off. */}
-								{pageId && (
-									<span className="ml-1.5 shrink-0 font-mono">
-										{base ? `${pageId} · from ${base}` : pageId}
-									</span>
-								)}
-							</>
-						}
-						actions={
-							html !== undefined && (
-								<>
-									<button
-										type="button"
-										aria-label="Show source"
-										aria-pressed={showSource}
-										onClick={() => setShowSource(!showSource)}
-										className={headerButtonClass("sm", showSource)}
-									>
-										<Code size={14} aria-hidden="true" />
-									</button>
-									{/* Always offered, and last: a card is never the best
-									    place to read a page. */}
-									{opener && (
-										<button
-											type="button"
-											aria-label="Open page in full screen"
-											{...opener}
-											className={headerButtonClass()}
-										>
-											<Maximize2 size={14} aria-hidden="true" />
-										</button>
-									)}
-								</>
-							)
-						}
-					/>
-				</div>
-			</div>
-			{/* Hidden rather than unmounted under the source, so the page keeps
-			    its state and its scripts do not run again. The strip of hosts it
-			    was refused goes with it: the source has nothing to load. */}
-			<div ref={inViewRef} hidden={showSource}>
-				{failed ? (
+			<InPlaceFullScreen
+				fullScreen={fullScreen}
+				onClose={() => setFullScreen(false)}
+				label={name}
+				initialFocusRef={sourceScrollerRef}
+			>
+				{/* biome-ignore lint/a11y/noStaticElementInteractions: claims Escape for the find bar inside it */}
+				<div
+					ref={contentRef}
+					className={fullScreen ? "flex h-full flex-col text-xs" : undefined}
+					onKeyDown={find.onColumnKeyDown}
+				>
 					<div
-						role="alert"
-						className="flex items-center gap-2 px-2 py-2 sm:px-2.5"
-					>
-						<TriangleAlert
-							className="size-3.5 shrink-0 text-th-error"
-							aria-hidden="true"
-						/>
-						<span className="min-w-0 flex-1 break-words text-th-text-secondary">
-							Couldn't load page {pageId}: {errorMessage(stored.error)}
-						</span>
-						<button
-							type="button"
-							onClick={() => stored.refetch()}
-							className={TEXT_BUTTON}
-						>
-							Retry
-						</button>
-					</div>
-				) : inView && html !== undefined ? (
-					<HtmlFrame
-						html={html}
-						title={name}
-						pageKey={run.id}
-						page={pageId}
-						onHeight={onHeight}
-						shown={!showSource}
-						boxRef={boxRef}
-						boxStyle={{ height: boxHeight }}
-					/>
-				) : (
-					// Grey rather than white: an unloaded white block glares in the
-					// dark theme, where grey reads as "not here yet".
-					<div
-						aria-busy="true"
-						className="flex items-center justify-center bg-th-bg-secondary"
-						style={{ height: boxHeight }}
+						className={
+							fullScreen
+								? "flex shrink-0 items-center gap-2 border-b border-th-border px-4 py-3"
+								: "flex min-h-9 items-center gap-1.5 border-b border-th-border px-2 py-1.5 pointer-coarse:min-h-11 pointer-coarse:gap-2 sm:px-2.5"
+						}
 					>
 						<AppWindow
-							className="size-5 text-th-text-muted"
+							className={`shrink-0 text-th-text-muted ${fullScreen ? "size-4" : "size-3"}`}
 							aria-hidden="true"
 						/>
+						<div className="min-w-0 flex-1">
+							<BlockHeader
+								label={
+									<>
+										{/* Full screen, the view's heading, as a sheet's title is. */}
+										{fullScreen ? (
+											<h2 className="truncate text-base font-bold text-th-text-primary">
+												{name}
+											</h2>
+										) : (
+											<span className="truncate font-medium text-th-text-primary">
+												{name}
+											</span>
+										)}
+										{/* The id is how the agent is asked about a page — "change
+										    p3" — so it is shown where the reader can read it off. */}
+										{pageId && (
+											<span className="ml-1.5 shrink-0 font-mono">
+												{base ? `${pageId} · from ${base}` : pageId}
+											</span>
+										)}
+									</>
+								}
+								actions={
+									html !== undefined && (
+										<>
+											{!fullScreen && sourceButton("sm")}
+											{/* Always offered, and last: a card is never the best
+											    place to read a page. The same button closes, so
+											    focus has it to come back to. */}
+											<button
+												ref={toggleRef}
+												type="button"
+												aria-label={
+													fullScreen ? "Close" : "Open page in full screen"
+												}
+												aria-haspopup={fullScreen ? undefined : "dialog"}
+												onClick={() => {
+													openedFromCutRef.current = false;
+													setFullScreen(!fullScreen);
+												}}
+												// Full screen, eating into the header's padding as a
+												// sheet's ✕ does, so the header is a sheet's height.
+												className={
+													fullScreen
+														? `${headerButtonClass("lg")} -my-1.5 -mr-1`
+														: headerButtonClass("sm")
+												}
+											>
+												{fullScreen ? (
+													<X size={20} aria-hidden="true" />
+												) : (
+													<Maximize2 size={14} aria-hidden="true" />
+												)}
+											</button>
+										</>
+									)
+								}
+							/>
+						</div>
 					</div>
-				)}
-				{/* The frame's own scrollbar is invisible on a phone, so the cut
-				    says itself here. */}
-				{cut && opener && (
-					<div className="flex border-t border-th-border px-1 py-1 pointer-coarse:py-1.5">
-						<button
-							type="button"
-							aria-label="Open page in full screen"
-							{...opener}
-							className={`flex items-center gap-1 ${TEXT_BUTTON}`}
-						>
-							<Maximize2 className="size-3" aria-hidden="true" />
-							Full screen
-						</button>
-					</div>
-				)}
-			</div>
-			{showSource && html !== undefined && (
-				<div className="p-2 sm:p-2.5">
-					<ClampedContent
-						budget="main"
-						name="source"
-						view={view}
-						count={{ noun: "line", total: outputLineCount(html) }}
+					{/* The full screen view's toolbar, as every block's is. */}
+					{fullScreen && html !== undefined && (
+						<div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-th-border px-3 pointer-coarse:min-h-11 sm:px-4">
+							<div className="flex min-w-0 flex-1 items-center gap-2 text-th-text-muted">
+								<span className="min-w-[3ch] shrink-[1000] truncate">Page</span>
+								{showSource && (
+									<span className="shrink-0 tabular-nums">
+										{formatCount(outputLineCount(html), "line")}
+									</span>
+								)}
+							</div>
+							<div className="flex shrink-0 items-center gap-1 pointer-coarse:gap-2">
+								{sourceButton("lg")}
+								{showSource && (
+									<WrapLinesToggle
+										pressed={wrapSource}
+										onToggle={() => setWrapSource(!wrapSource)}
+										size="lg"
+									/>
+								)}
+								<HeaderCopyButton text={html} label="Copy page" size="lg" />
+								{/* Rendered, the page is out of find's reach — the
+								    browser's and this one's alike. */}
+								{showSource && <FindButton find={find} barId={findBarId} />}
+							</div>
+						</div>
+					)}
+					{fullScreen && showSource && find.open && (
+						<FindBar
+							id={findBarId}
+							noun="page"
+							model={findModel}
+							query={find.query}
+							onQueryChange={find.setQuery}
+							onClose={find.closeFind}
+							inputRef={find.inputRef}
+							scrollerRef={sourceScrollerRef}
+							linesRef={linesRef}
+						/>
+					)}
+					{/* Hidden rather than unmounted under the source, so the page keeps
+					    its state and its scripts do not run again. The strip of hosts
+					    it was refused goes with it: the source has nothing to load. */}
+					<div
+						ref={inViewRef}
+						hidden={showSource}
+						className={fullScreen ? "flex min-h-0 flex-1 flex-col" : undefined}
 					>
-						<CodeBlock code={html} language="html" />
-					</ClampedContent>
+						{failed ? (
+							<div
+								role="alert"
+								className="flex items-center gap-2 px-2 py-2 sm:px-2.5"
+							>
+								<TriangleAlert
+									className="size-3.5 shrink-0 text-th-error"
+									aria-hidden="true"
+								/>
+								<span className="min-w-0 flex-1 break-words text-th-text-secondary">
+									Couldn't load page {pageId}: {errorMessage(stored.error)}
+								</span>
+								<button
+									type="button"
+									onClick={() => stored.refetch()}
+									className={TEXT_BUTTON}
+								>
+									Retry
+								</button>
+							</div>
+						) : inView && html !== undefined ? (
+							<HtmlFrame
+								html={html}
+								title={name}
+								pageKey={run.id}
+								page={pageId}
+								// Passed full screen too, where its reports are not taken:
+								// whether a frame is sized is part of its document, and
+								// another document would lose the page's state.
+								onHeight={onHeight}
+								shown={!showSource}
+								className={
+									fullScreen ? "flex min-h-0 flex-1 flex-col" : undefined
+								}
+								boxRef={boxRef}
+								boxClassName={fullScreen ? "min-h-0 flex-1" : undefined}
+								boxStyle={fullScreen ? undefined : { height: boxHeight }}
+							/>
+						) : (
+							// Grey rather than white: an unloaded white block glares in the
+							// dark theme, where grey reads as "not here yet".
+							<div
+								aria-busy="true"
+								className={`flex items-center justify-center bg-th-bg-secondary ${
+									fullScreen ? "min-h-0 flex-1" : ""
+								}`}
+								style={fullScreen ? undefined : { height: boxHeight }}
+							>
+								<AppWindow
+									className="size-5 text-th-text-muted"
+									aria-hidden="true"
+								/>
+							</div>
+						)}
+						{/* The frame's own scrollbar is invisible on a phone, so the cut
+						    says itself here. */}
+						{cut && !fullScreen && html !== undefined && (
+							<div className="flex border-t border-th-border px-1 py-1 pointer-coarse:py-1.5">
+								<button
+									ref={cutLineRef}
+									type="button"
+									aria-haspopup="dialog"
+									onClick={() => {
+										openedFromCutRef.current = true;
+										setFullScreen(true);
+									}}
+									className={`flex items-center gap-1 ${TEXT_BUTTON}`}
+								>
+									<Maximize2 className="size-3" aria-hidden="true" />
+									Full screen
+								</button>
+							</div>
+						)}
+					</div>
+					{showSource &&
+						html !== undefined &&
+						(fullScreen ? (
+							// Focused on open, so the keys scroll it at once.
+							<section
+								ref={sourceScrollerRef}
+								// biome-ignore lint/a11y/noNoninteractiveTabindex: a scroller the keyboard has to reach
+								tabIndex={0}
+								aria-label="page"
+								className={FULL_SCREEN_SCROLLER_CLASS}
+							>
+								<div>
+									<CodeLines
+										content={{ kind: "code", text: html, language: "html" }}
+										lines={sourceLines}
+										wrap={wrapSource}
+										scrollerRef={sourceScrollerRef}
+										ref={linesRef}
+									/>
+								</div>
+							</section>
+						) : (
+							<div className="p-2 sm:p-2.5">
+								<ClampedContent
+									budget="main"
+									name="source"
+									view={view}
+									count={{ noun: "line", total: outputLineCount(html) }}
+								>
+									<CodeBlock code={html} language="html" />
+								</ClampedContent>
+							</div>
+						))}
 				</div>
-			)}
+			</InPlaceFullScreen>
 		</section>
 	);
 }

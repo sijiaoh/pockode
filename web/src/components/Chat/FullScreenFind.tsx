@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type RefObject,
@@ -715,4 +715,115 @@ export function diffSegments(root: HTMLElement): Text[][] {
 		(cell) => !cell.parentElement?.closest(DIFF_CODE),
 	);
 	return cells.map((cell) => textNodes(cell));
+}
+
+/**
+ * The F of Ctrl/Cmd+F: the letter where the layout has it, and the key where
+ * it has none — on a Cyrillic or Greek layout the key says `а` or `φ`.
+ */
+function isFindKey(event: globalThis.KeyboardEvent): boolean {
+	const key = event.key.toLowerCase();
+	return key === "f" || (!/^[a-z]$/.test(key) && event.code === "KeyF");
+}
+
+/**
+ * A full screen view's find: the bar's state, the button that opens it, and
+ * the keys — Ctrl/Cmd+F to open, Escape to put away — while `enabled`.
+ */
+export function useFindBar(enabled: boolean) {
+	const [open, setOpen] = useState(false);
+	// Kept while the bar is closed, and restored, selected, on reopening.
+	const [query, setQuery] = useState("");
+	const inputRef = useRef<HTMLInputElement>(null);
+	const buttonRef = useRef<HTMLButtonElement>(null);
+
+	const openFind = () => {
+		setOpen(true);
+		// Already open: the field is focused again, its query ready to replace.
+		inputRef.current?.focus();
+		inputRef.current?.select();
+	};
+	const closeFind = () => {
+		setOpen(false);
+		buttonRef.current?.focus();
+	};
+
+	useEffect(() => {
+		if (!open) return;
+		inputRef.current?.focus();
+		inputRef.current?.select();
+	}, [open]);
+
+	// The browser's own find cannot see lines not drawn, so the view's takes
+	// the keys — on the document, so they work from wherever focus is in the
+	// view, the parts outside its column too.
+	const openFindRef = useRef(openFind);
+	openFindRef.current = openFind;
+	useEffect(() => {
+		if (!enabled) return;
+		const onKeyDown = (event: globalThis.KeyboardEvent) => {
+			if (
+				(event.ctrlKey || event.metaKey) &&
+				!event.altKey &&
+				!event.shiftKey &&
+				isFindKey(event)
+			) {
+				event.preventDefault();
+				openFindRef.current();
+			}
+		};
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, [enabled]);
+
+	/**
+	 * For the view's whole column: the first Escape puts find away and the
+	 * next reaches whatever closes the view (docs/answering-ui.md#who-owns-escape)
+	 * — as focus is as often in the content as in the field, and claimed while
+	 * composing too, where it only cancels the composition. Marked as well as
+	 * stopped: a modal dialog reads an unmarked Escape as its own close
+	 * request.
+	 */
+	const onColumnKeyDown = (event: KeyboardEvent) => {
+		if (event.key !== "Escape" || !open) return;
+		event.stopPropagation();
+		event.preventDefault();
+		if (composing(event)) return;
+		closeFind();
+	};
+
+	return {
+		open,
+		setOpen,
+		query,
+		setQuery,
+		inputRef,
+		buttonRef,
+		openFind,
+		closeFind,
+		onColumnKeyDown,
+	};
+}
+
+/** The toolbar's Find, last, nearest the thumb. */
+export function FindButton({
+	find,
+	barId,
+}: {
+	find: ReturnType<typeof useFindBar>;
+	barId: string;
+}) {
+	return (
+		<button
+			ref={find.buttonRef}
+			type="button"
+			aria-label="Find"
+			aria-expanded={find.open}
+			aria-controls={find.open ? barId : undefined}
+			onClick={find.openFind}
+			className={headerButtonClass("lg", find.open)}
+		>
+			<Search size={16} aria-hidden="true" />
+		</button>
+	);
 }

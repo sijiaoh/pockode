@@ -27,8 +27,8 @@ const withQueryClient = ({ children }: { children: ReactNode }) => (
 );
 
 describe("HtmlFrame", () => {
-	// The card and the full screen viewer both draw a page through this frame,
-	// so this is the one place the security floor is held.
+	// Every agent's page is drawn through this frame, full screen too, so this
+	// is the one place the security floor is held.
 	it("lets scripts and popups run, and never same-origin or modals", () => {
 		render(<HtmlFrame html="<p>hi</p>" title="Page" pageKey="call" />, {
 			wrapper: withQueryClient,

@@ -1,13 +1,5 @@
-import { ChevronDown, Code, Search } from "lucide-react";
-import {
-	type KeyboardEvent,
-	type RefObject,
-	useEffect,
-	useId,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { ChevronDown } from "lucide-react";
+import { type RefObject, useId, useMemo, useRef, useState } from "react";
 import type {
 	FullScreenContent,
 	FullScreenSource,
@@ -18,12 +10,10 @@ import { outputLines } from "../../lib/textLines";
 import { pathParts } from "../../lib/toolSummary";
 import { useWSStore } from "../../lib/wsStore";
 import { HIGHLIGHT_LIMIT } from "../../utils/fileView";
-import { composing } from "../../utils/keyboard";
 import { formatFilePath } from "../../utils/path";
 import {
 	FileContentDisplay,
 	HeaderCopyButton,
-	headerButtonClass,
 	MarkdownContent,
 	Sheet,
 	WrapLinesToggle,
@@ -31,16 +21,18 @@ import {
 import {
 	diffSegments,
 	FindBar,
+	FindButton,
 	type FindModel,
 	markdownSegments,
+	useFindBar,
 } from "./FullScreenFind";
 import {
 	CodeLines,
 	FileLines,
+	FULL_SCREEN_SCROLLER_CLASS,
 	OutputLines,
 	parseOutput,
 } from "./FullScreenLines";
-import { HtmlFrame } from "./HtmlFrame";
 import {
 	changeHasDiffs,
 	DiffWrapToggle,
@@ -153,7 +145,6 @@ function findModelOf(
 }
 
 function ContentView({
-	title,
 	content,
 	contentLines,
 	from,
@@ -162,8 +153,6 @@ function ContentView({
 	linesRef,
 	onClose,
 }: {
-	/** The viewer's, which names a page's frame. */
-	title: string;
 	content: FullScreenContent;
 	contentLines: ContentLines;
 	from: "start" | "end";
@@ -239,28 +228,7 @@ function ContentView({
 			);
 		case "change":
 			return <ProposedChange change={content.change} />;
-		// Edge to edge, scrolling itself: it is a page of its own.
-		case "html":
-			return (
-				<HtmlFrame
-					html={content.html}
-					title={title}
-					pageKey={content.pageKey}
-					page={content.page}
-					className="flex h-full flex-col"
-					boxClassName="min-h-0 flex-1"
-				/>
-			);
 	}
-}
-
-/**
- * The F of Ctrl/Cmd+F: the letter where the layout has it, and the key where
- * it has none — on a Cyrillic or Greek layout the key says `а` or `φ`.
- */
-function isFindKey(event: globalThis.KeyboardEvent): boolean {
-	const key = event.key.toLowerCase();
-	return key === "f" || (!/^[a-z]$/.test(key) && event.code === "KeyF");
 }
 
 /** Whether the content is drawn with a wrap switch, and whose choice it is. */
@@ -288,23 +256,7 @@ interface Props {
  * the content uncut in a scroller of its own.
  */
 export function FullScreenViewer({ source, onClose }: Props) {
-	const published = source.content;
-	// A page read as its source is code, drawn and searched as any other.
-	const [pageSource, setPageSource] = useState(
-		published.kind === "html" && published.showSource,
-	);
-	const content = useMemo<FullScreenContent>(
-		() =>
-			published.kind === "html" && pageSource
-				? { kind: "code", text: published.html, language: "html" }
-				: published,
-		[published, pageSource],
-	);
-	// Rendered, the page is out of find's reach — the browser's and the
-	// viewer's alike — so find is not offered at all.
-	const isPage = content.kind === "html";
-	const isPageRef = useRef(isPage);
-	isPageRef.current = isPage;
+	const { content } = source;
 	const scrollerRef = useRef<HTMLElement>(null);
 	const linesRef = useRef<VirtualLinesHandle>(null);
 	// Output wraps by default as the transcript always wraps it; code keeps its
@@ -326,62 +278,8 @@ export function FullScreenViewer({ source, onClose }: Props) {
 		() => findModelOf(content, lines),
 		[lines, firstLine, isChange],
 	);
-	const [findOpen, setFindOpen] = useState(false);
-	// Kept while the bar is closed, and restored, selected, on reopening.
-	const [query, setQuery] = useState("");
+	const find = useFindBar(true);
 	const findBarId = useId();
-	const findInputRef = useRef<HTMLInputElement>(null);
-	const findButtonRef = useRef<HTMLButtonElement>(null);
-
-	const openFind = () => {
-		setFindOpen(true);
-		// Already open: the field is focused again, its query ready to replace.
-		findInputRef.current?.focus();
-		findInputRef.current?.select();
-	};
-	const closeFind = () => {
-		setFindOpen(false);
-		findButtonRef.current?.focus();
-	};
-
-	useEffect(() => {
-		if (!findOpen) return;
-		findInputRef.current?.focus();
-		findInputRef.current?.select();
-	}, [findOpen]);
-
-	// The browser's own find cannot see lines not drawn, so the viewer's takes
-	// the keys — on the document, so they work from the subject and the close
-	// button too, which are outside the viewer's column.
-	const openFindRef = useRef(openFind);
-	openFindRef.current = openFind;
-	useEffect(() => {
-		const onKeyDown = (event: globalThis.KeyboardEvent) => {
-			if (
-				!isPageRef.current &&
-				(event.ctrlKey || event.metaKey) &&
-				!event.altKey &&
-				!event.shiftKey &&
-				isFindKey(event)
-			) {
-				event.preventDefault();
-				openFindRef.current();
-			}
-		};
-		document.addEventListener("keydown", onKeyDown);
-		return () => document.removeEventListener("keydown", onKeyDown);
-	}, []);
-
-	// The first Escape puts find away and the next reaches the sheet, which
-	// closes on it (docs/answering-ui.md#who-owns-escape). Claimed on the whole
-	// column, as focus is as often in the content as in the field — and claimed
-	// while composing too, where it only cancels the composition.
-	const onColumnKeyDown = (event: KeyboardEvent) => {
-		if (event.key !== "Escape" || !findOpen) return;
-		event.stopPropagation();
-		if (composing(event)) return;
-		closeFind();
-	};
 
 	return (
 		<Sheet
@@ -392,7 +290,10 @@ export function FullScreenViewer({ source, onClose }: Props) {
 			initialFocusRef={scrollerRef}
 		>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: claims Escape for the find bar inside it */}
-			<div className="flex h-full flex-col text-xs" onKeyDown={onColumnKeyDown}>
+			<div
+				className="flex h-full flex-col text-xs"
+				onKeyDown={find.onColumnKeyDown}
+			>
 				{/* The block's header, so the reader sees the block they opened. Under
 				    a subject line, cleared of its hit area, which reaches below it
 				    under a thumb. */}
@@ -409,22 +310,6 @@ export function FullScreenViewer({ source, onClose }: Props) {
 						{count && <span className="shrink-0 tabular-nums">{count}</span>}
 					</div>
 					<div className="flex shrink-0 items-center gap-1 pointer-coarse:gap-2">
-						{published.kind === "html" && (
-							<button
-								type="button"
-								aria-label="Show source"
-								aria-pressed={pageSource}
-								onClick={() => {
-									// Put away with the source it searched, or the next Escape
-									// would close a bar no longer drawn.
-									if (pageSource) setFindOpen(false);
-									setPageSource(!pageSource);
-								}}
-								className={headerButtonClass("lg", pageSource)}
-							>
-								<Code size={16} aria-hidden="true" />
-							</button>
-						)}
 						{wraps === "own" && (
 							<WrapLinesToggle
 								pressed={ownWrap}
@@ -441,30 +326,18 @@ export function FullScreenViewer({ source, onClose }: Props) {
 							/>
 						)}
 						{/* Last, nearest the thumb. */}
-						{!isPage && (
-							<button
-								ref={findButtonRef}
-								type="button"
-								aria-label="Find"
-								aria-expanded={findOpen}
-								aria-controls={findOpen ? findBarId : undefined}
-								onClick={openFind}
-								className={headerButtonClass("lg", findOpen)}
-							>
-								<Search size={16} aria-hidden="true" />
-							</button>
-						)}
+						<FindButton find={find} barId={findBarId} />
 					</div>
 				</div>
-				{findOpen && (
+				{find.open && (
 					<FindBar
 						id={findBarId}
 						noun={source.noun}
 						model={findModel}
-						query={query}
-						onQueryChange={setQuery}
-						onClose={closeFind}
-						inputRef={findInputRef}
+						query={find.query}
+						onQueryChange={find.setQuery}
+						onClose={find.closeFind}
+						inputRef={find.inputRef}
 						scrollerRef={scrollerRef}
 						linesRef={linesRef}
 					/>
@@ -475,13 +348,10 @@ export function FullScreenViewer({ source, onClose }: Props) {
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a scroller the keyboard has to reach
 					tabIndex={0}
 					aria-label={source.noun}
-					className={`relative min-h-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset ${
-						isPage ? "overflow-hidden" : "overflow-auto p-3 sm:p-4"
-					}`}
+					className={FULL_SCREEN_SCROLLER_CLASS}
 				>
-					<div className={isPage ? "h-full" : undefined}>
+					<div>
 						<ContentView
-							title={source.title}
 							content={content}
 							contentLines={contentLines}
 							from={source.from}

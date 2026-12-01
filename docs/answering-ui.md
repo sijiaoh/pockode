@@ -1209,7 +1209,8 @@ them:
 |---|---|---|
 | `ConfirmDialog` | `document`, and it calls `stopPropagation` and `preventDefault` | closes itself — or, while the action it confirmed is still running, swallows the press without closing — and the press never reaches `window` at all |
 | `Sheet` — a message's menu, and every other sheet | `document`, and it calls `stopPropagation` and `preventDefault` | the same, and it claims the press even while it is refusing to be dismissed — then it swallows without closing |
-| the full screen viewer's find bar | the viewer's column inside its `Sheet`, and it calls `stopPropagation` | while the bar is open, closes the bar — or, mid-composition, only cancels the composition — and the press never reaches the `Sheet`'s `document` listener, so the next press is the one that closes the viewer |
+| the full screen viewer's find bar, and the find bar of a page's source, full screen | the viewer's column inside its `Sheet`, or the card's column inside its `InPlaceFullScreen`, and it calls `stopPropagation` and `preventDefault` | while the bar is open, closes the bar — or, mid-composition, only cancels the composition — and the press never reaches the layer's `document` listener, so the next press is the one that closes the view |
+| `InPlaceFullScreen` — a page full screen | `document`, and it calls `stopPropagation` and `preventDefault`, standing down while something is drawn over it or for a press already marked | closes the full screen view, and the press never reaches `window` |
 | the commit sheet's replace strip (`Replace your message with an AI draft?`) | the strip inside its `Sheet`, and it calls `stopPropagation` | answers `Keep mine` and the press never reaches the `Sheet`'s `document` listener, so the sheet and the message stay |
 | the Files tab's upload conflict dialog (`UploadConflictDialog`) | `document` in the capture phase, and it calls `stopPropagation` and `preventDefault` | answers `Skip`, and the press never gets past the capture phase — so neither `Sidebar`'s `document` listener nor `window` sees it, and the panel it was asked from stays |
 | the Git History search field | the field, and it calls `stopPropagation` | clears the search and closes its row — or, mid-composition, only cancels the composition ([git-history-ui.md](git-history-ui.md#entering-them)) |
@@ -1325,8 +1326,8 @@ exposed:
 the frame's document, never the app's, so none of the listeners above hears it.
 A surface with no backdrop stays open, and the press goes on into the agent's
 page — which, in a page that sends, may send to the agent. So the frame of
-every page that sends shields itself: `HtmlFrame` (an `html_render` card, and
-the page in its full-screen viewer) lays a `FrameShield` — a transparent
+every page that sends shields itself: `HtmlFrame` (an `html_render` card, in
+place or full screen) lays a `FrameShield` — a transparent
 `aria-hidden` element over the frame alone — while a layer is drawn over it,
 and the press lands in the app's document instead, where the surface closes on
 it the usual way. Because the shield is in the way physically, the page cannot
@@ -1340,13 +1341,14 @@ registry as `useIsPageCovered` but not the same question:
 
 - **A frame on the page** is shielded while any layer is up — any counted by
   `useIsPageCovered`.
-- **A frame inside a `Sheet`** is shielded only by a layer that went up *after*
-  its sheet. Never by its own sheet — the sheet is a layer, and a shield would
-  cover the very page it shows, which could then never be pressed: the page in
-  the full-screen viewer. Nor by a layer it was opened over. A sheet gives its
-  layer to its content for this (`CoverLayerContext`, exported so a layer of a
-  project's own — a level of a subagent's transcript — gives its layer the same
-  way), which is why the registry is ordered rather than a count.
+- **A frame inside a layer** — a `Sheet`, or a page drawn full screen by
+  `InPlaceFullScreen` — is shielded only by a layer that went up *after* its
+  own. Never by its own layer — a shield would cover the very page it shows,
+  which could then never be pressed: the page full screen. Nor by a layer it
+  was opened over. A sheet and `InPlaceFullScreen` give their layer to their
+  content for this (`CoverLayerContext`, exported so a layer of a project's
+  own — a level of a subagent's transcript — gives its layer the same way),
+  which is why the registry is ordered rather than a count.
 
 The rule is unit-tested in `web/src/components/ui/pageCover.test.tsx`.
 

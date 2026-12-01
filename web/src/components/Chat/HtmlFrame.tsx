@@ -112,8 +112,15 @@ const APP_FROM_PAGE = "parent.parent";
  * take room that scrollbar takes it off the client height: the frame is the
  * content plus the scrollbar — the viewport's height past the client height —
  * or the page would scroll down by the scrollbar's height as well.
+ *
+ * A height is sent when it changes, and on every resize of the frame whether
+ * it changed or not: a card does not take what a page says while it is drawn
+ * full screen, and hears its height at the card's width again only this way
+ * when it is the height last said there. Each says the width it was laid out
+ * at, so one that arrives after the frame has changed width — posted full
+ * screen, read once the card is back — is known for stale.
  */
-const HEIGHT_REPORTER = `<script>(function(){var last=-1;function report(){var d=document.documentElement;var h=Math.ceil((d.scrollHeight>d.clientHeight?d.scrollHeight:d.getBoundingClientRect().height)+innerHeight-d.clientHeight);if(h!==last){last=h;${APP_FROM_PAGE}.postMessage({type:"${HEIGHT_MESSAGE}",height:h},"*");}}new ResizeObserver(report).observe(document.documentElement);addEventListener("load",report);})();</script>`;
+const HEIGHT_REPORTER = `<script>(function(){var last=-1;function report(){var d=document.documentElement;var h=Math.ceil((d.scrollHeight>d.clientHeight?d.scrollHeight:d.getBoundingClientRect().height)+innerHeight-d.clientHeight);if(h!==last){last=h;${APP_FROM_PAGE}.postMessage({type:"${HEIGHT_MESSAGE}",height:h,width:innerWidth},"*");}}new ResizeObserver(report).observe(document.documentElement);addEventListener("load",report);addEventListener("resize",function(){last=-1;report();});})();</script>`;
 
 /**
  * What a page reaches of the project: a root capability for the worktree the
@@ -411,8 +418,16 @@ export function HtmlFrame({
 				"type" in data &&
 				data.type === HEIGHT_MESSAGE &&
 				"height" in data &&
-				typeof data.height === "number"
+				typeof data.height === "number" &&
+				"width" in data &&
+				typeof data.width === "number"
 			) {
+				// The page's viewport is the frame's box: the wrapper draws it at
+				// 100%, borderless. A pixel either way is rounding.
+				const frameWidth = ref.current?.clientWidth;
+				if (frameWidth !== undefined && Math.abs(frameWidth - data.width) > 1) {
+					return;
+				}
 				onHeightRef.current?.(data.height);
 			}
 		},
@@ -566,8 +581,8 @@ export function HtmlFrame({
 			>
 				{/* A new frame for a new document, rather than a new `srcdoc`
 				    in the old one, which would add a history entry that Back —
-				    and the full-screen viewer's back-to-close — would step
-				    through with nothing visible happening. */}
+				    and a full screen page's back-to-close — would step through
+				    with nothing visible happening. */}
 				{srcDoc !== null && (
 					<iframe
 						key={doc.id}

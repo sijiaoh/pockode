@@ -246,3 +246,7 @@ export function FileLines({
 		/>
 	);
 }
+
+/** The scroller a full screen view's content is read in. */
+export const FULL_SCREEN_SCROLLER_CLASS =
+	"relative min-h-0 flex-1 overflow-auto p-3 outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset sm:p-4";

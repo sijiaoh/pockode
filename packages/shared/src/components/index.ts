@@ -9,6 +9,10 @@ export {
 	type CrashScreenProps,
 } from "./CrashScreen.tsx";
 export { ErrorBoundary, type ErrorBoundaryProps } from "./ErrorBoundary.tsx";
+export {
+	InPlaceFullScreen,
+	type InPlaceFullScreenProps,
+} from "./InPlaceFullScreen.tsx";
 export { QrCode, type QrCodeProps } from "./QrCode.tsx";
 export {
 	ReconnectBanner,

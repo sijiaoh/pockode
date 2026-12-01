@@ -8,6 +8,8 @@ export {
 	type CrashScreenProps,
 	ErrorBoundary,
 	type ErrorBoundaryProps,
+	InPlaceFullScreen,
+	type InPlaceFullScreenProps,
 	QrCode,
 	type QrCodeProps,
 	ReconnectBanner,

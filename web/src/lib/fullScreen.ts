@@ -37,23 +37,6 @@ export type FullScreenContent =
 			filePath?: string;
 			onOpenFile?: (path: string) => void;
 	  }
-	/**
-	 * An agent's page (`html_render`, `html_edit`), rendered or — `showSource` —
-	 * read as its code; the viewer switches between the two, opening on the
-	 * card's choice.
-	 */
-	| {
-			kind: "html";
-			html: string;
-			showSource: boolean;
-			/** Whose allowance of external hosts the page is drawn under. */
-			pageKey: string;
-			/**
-			 * The id the page is stored under, which a send from the viewer
-			 * names as the card's would; absent on a card from before ids.
-			 */
-			page?: string;
-	  }
 	/** Drawn by `ProposedChange`: an edit's or a Codex change's diffs, never a Write. */
 	| { kind: "change"; change: ProposedChangeData }
 	/** Every path, not the transcript's first hundred. */

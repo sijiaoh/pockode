@@ -4,8 +4,8 @@ How an HTML page shown in the app holds back every request to another host
 until the reader allows it, how the reader learns what was held back, and what
 allowing does. It covers both kinds of page frame:
 
-- **An agent's page** — an `html_render` or `html_edit` card in the chat and
-  its full-screen view ([tool-call-ui.md](tool-call-ui.md#a-page-the-agent-drew-html_render)).
+- **An agent's page** — an `html_render` or `html_edit` card in the chat,
+  in place or full screen ([tool-call-ui.md](tool-call-ui.md#a-page-the-agent-drew-html_render)).
 - **A workspace page** — an `.html` file in the Files tab, in a commit, and in
   the media viewer, served from `/api/raw`
   ([file.md](file.md#html-pages), [media-viewer.md](media-viewer.md#the-html-stage)).
@@ -71,8 +71,7 @@ Agent page (card)                          Workspace page (Files)
 
 | Where | The strip sits |
 |---|---|
-| `HtmlRenderCard` | Under the header, above the frame, inside the part hidden by `</>` — the strip is about the page, and the source view has nothing to load |
-| `FullScreenViewer` (agent page) | Under the viewer's header, above the frame; hidden while the source is shown |
+| `HtmlRenderCard` | Under the header (full screen, under its toolbar), above the frame, inside the part hidden by `</>` — the strip is about the page, and the source view has nothing to load |
 | `PagePreview` (Files, commit) | Under the page bar, above the frame |
 | `HtmlStage` (media viewer) | Under the toolbar, above the frame, as in `PagePreview` |
 
@@ -185,8 +184,8 @@ page again announces it then, once. Load's accessible name is `Load <hosts> and 
 offer two identical "Load" buttons.
 
 **On a phone.** Nothing here is an overlay: no sheet, no dialog, no popover.
-The strip works the same inside the media viewer and the transcript's
-full-screen viewer, which are sheets themselves and could not open another
+The strip works the same in a page drawn full screen and inside the media
+viewer, which is a sheet itself and could not open another
 ([sheets do not nest](../AGENTS.md#shared-code-pockodeshared)); it covers
 none of the page; it needs no Escape and no outside-click handling. Review is
 a disclosure, not a confirmation step: what it adds is the reading, and the
@@ -220,8 +219,8 @@ show it.
   for no reason they can judge; a reader who distrusts one host should not
   load the page's hosts at all, and `</>` shows them what the page does.
 - **"This page" means:**
-  - *An agent page* — that `html_render` or `html_edit` call: its card and
-    its full-screen view. Another call, even with the same HTML — a page
+  - *An agent page* — that `html_render` or `html_edit` call: its card, in
+    place or full screen. Another call, even with the same HTML — a page
     derived from it included — is another page and asks again; this is the
     Markdown rule's "for this text".
   - *A workspace page* — that file (its tree origin: the worktree, or the
@@ -267,7 +266,7 @@ it is first loading, before the reader has done anything in it.
 
 - **Agent page.** The page is drawn again, under the wider policy, in a new
   frame rather than by changing the old one's `srcdoc`, which would add an
-  entry to the browser's history that Back — and the full-screen viewer's
+  entry to the browser's history that Back — and the full-screen view's
   back-to-close — would then step through with nothing visible happening. The
   card keeps its measured height while the new frame comes up.
 - **Workspace page.** The hosts are bound to a capability, and a wrapper holds
@@ -301,11 +300,13 @@ of three things:
 
 The second is how **a frame left behind** reads. Load is the only thing that
 reloads a page for an allowance; a frame never reloads by itself because hosts
-were allowed somewhere else. The card under a full-screen view, or the Files
-page under the media viewer, stays the document the reader left, with their
-place in it ([never behind the user's back](file.md#html-pages)). A frame that
-opens after the allowance — the full-screen view, the media viewer, a remount —
-starts with the hosts allowed and shows no strip for them. On a workspace page
+were allowed somewhere else. The Files page under the media viewer stays the
+document the reader left, with their place in it
+([never behind the user's back](file.md#html-pages)). An agent page has no
+such second frame: full screen is the card's own frame
+([tool-call-ui.md](tool-call-ui.md#full-screen-in-place)). A frame that
+opens after the allowance — the media viewer, a remount — starts with the
+hosts allowed and shows no strip for them. On a workspace page
 ↻ does what Reload does: with hosts allowed since, a new wrapper under them;
 without, the same frame navigated to the entry page.
 
