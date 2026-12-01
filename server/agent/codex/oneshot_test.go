@@ -2,6 +2,7 @@ package codex
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -55,6 +56,7 @@ func TestOneShotReader(t *testing.T) {
 			lines: []string{
 				started, turn,
 				`{"type":"error","message":"Reconnecting... 2/5 (` + refused + `)"}`,
+				`{"type":"error","message":"` + refused + `"}`,
 				`{"type":"turn.failed","error":{"message":"` + refused + `"}}`,
 			},
 			wantErr: func(err error) bool {
@@ -101,7 +103,7 @@ func TestOneShotReader(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var r oneShotReader
+			r := oneShotReader{log: slog.Default()}
 			for _, line := range tt.lines {
 				if err := r.line([]byte(line)); err != nil {
 					t.Fatalf("line(%s) = %v", line, err)
@@ -126,7 +128,7 @@ func TestOneShotReader(t *testing.T) {
 func TestOneShotReader_StopsAtToolUse(t *testing.T) {
 	for _, item := range []string{"command_execution", "file_change", "mcp_tool_call", "web_search", "a_tool_added_later"} {
 		t.Run(item, func(t *testing.T) {
-			var r oneShotReader
+			r := oneShotReader{log: slog.Default()}
 			err := r.line([]byte(`{"type":"item.started","item":{"id":"item_0","type":"` + item + `"}}`))
 			if !errors.Is(err, agent.ErrOneShotToolUse) {
 				t.Fatalf("got %v, want ErrOneShotToolUse", err)
@@ -139,7 +141,7 @@ func TestOneShotReader_StopsAtToolUse(t *testing.T) {
 // changed their shape would otherwise have every event skipped, tool calls
 // included, and the run let through.
 func TestOneShotReader_FailsClosedOnAnUnreadableItem(t *testing.T) {
-	var r oneShotReader
+	r := oneShotReader{log: slog.Default()}
 	err := r.line([]byte(`{"type":"item.started","item":{"id":"item_0","type":{"kind":"command_execution"}}}`))
 	var failed *agent.OneShotFailedError
 	if !errors.As(err, &failed) {

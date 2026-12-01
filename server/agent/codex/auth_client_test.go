@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -44,6 +45,15 @@ const (
 	fakeLoginWaits = "login_waits"
 	// fakeLoginUnreadable ends it with a completion of the wrong shape.
 	fakeLoginUnreadable = "login_unreadable"
+	// fakeExecHangs, for `exec`, prints fakeOneShotOutputEnv and then waits
+	// to be killed.
+	fakeExecHangs = "exec_hangs"
+	// fakeOneShotOutputEnv, when set, is what `exec` prints on stdout once it
+	// has read its prompt. Output that ends no turn is followed by an exit 1
+	// with fakeExecCrash on stderr, as a CLI that died mid-run.
+	fakeOneShotOutputEnv = "POCKODE_TEST_FAKE_CODEX_ONESHOT"
+	fakeExecCrash        = "fake codex: crashed"
+
 	// fakeLoginDisabled refuses a ChatGPT sign-in, as forced_login_method =
 	// "api" in config.toml makes Codex do.
 	fakeLoginDisabled = "login_disabled"
@@ -100,6 +110,11 @@ func TestMain(m *testing.M) {
 
 func runFakeCodex(role string) {
 	cliprofiletest.RecordInvocation(os.Args[1:])
+	if len(os.Args) > 1 && os.Args[1] == "exec" {
+		if output, ok := os.LookupEnv(fakeOneShotOutputEnv); ok {
+			runFakeExec(role, output)
+		}
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--help" {
 		fmt.Println("Commands:\n  app-server        [experimental] Run the app server or related tooling")
 		os.Exit(0)
@@ -153,6 +168,20 @@ func runFakeCodex(role string) {
 			signedIn = false
 			reply(*req.ID, map[string]any{})
 		}
+	}
+	os.Exit(0)
+}
+
+// runFakeExec answers a one-shot `codex exec --json`.
+func runFakeExec(role, output string) {
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	fmt.Print(output)
+	if role == fakeExecHangs {
+		select {}
+	}
+	if !strings.Contains(output, `"turn.completed"`) && !strings.Contains(output, `"turn.failed"`) {
+		fmt.Fprintln(os.Stderr, fakeExecCrash)
+		os.Exit(1)
 	}
 	os.Exit(0)
 }
