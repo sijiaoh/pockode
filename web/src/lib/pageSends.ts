@@ -16,9 +16,9 @@ export type PageSendOutcome =
 	  };
 
 /**
- * Kept by call in memory, as the card's measured height is: the card and its
- * full-screen view are two documents of one page and show one line. The
- * reader's memory of this sitting, so a reload of the app forgets it.
+ * Kept by call in memory, as the card's measured height is, so a card drawn
+ * again — the session left and reopened — still says it. The reader's memory
+ * of this sitting, so a reload of the app forgets it.
  */
 const latestByPage = new Map<
 	string,

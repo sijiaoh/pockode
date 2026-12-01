@@ -909,6 +909,7 @@ menu, or Back leaving the page under a sheet.
 |---|---|---|
 | `Sheet`, every form — drawer, centered modal, `fullScreen` (the full-screen viewer, the media viewer, file and diff readers built on it) | yes | the canonical case |
 | `ConfirmDialog` | yes, as Cancel | Back on a question is "no" — Android's dialog convention |
+| `InPlaceFullScreen` — a page the agent drew, full screen | yes | a full-screen view like the viewer's, only drawn in place ([tool-call-ui.md](tool-call-ui.md#full-screen-in-place)) |
 | The session sidebar *drawer* (below the expanded tier) | yes | Material's navigation drawer |
 | `ResponsivePanel`, both as the drawer and as the expanded tier's dropdown | yes | one component, one rule; see *Desktop* |
 | `InputBar`'s menu | yes | an open popup menu is a layer on every platform |

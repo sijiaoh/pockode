@@ -4,8 +4,8 @@ import type { HtmlActionInput } from "../../lib/rpc";
 /**
  * How a page drawn in the transcript sends to the session's agent
  * (docs/tool-call-ui.md § Sending to the agent). Given by `ChatPanel` around
- * the transcript and its full-screen viewer, so a card and its full-screen
- * view send through the same session.
+ * the transcript, so a card sends through the session it is drawn in — full
+ * screen too, where it is still drawn inside the transcript.
  */
 export interface PageSender {
 	/** `useChatMessages(...).sendHtmlAction`. */

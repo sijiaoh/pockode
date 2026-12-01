@@ -1777,8 +1777,6 @@ function ChatPanel({
 				}
 			>
 				<CoveredSurface covered={transcriptCovered}>
-					{/* Around the viewer too: a page sends from full screen as
-					    from its card. */}
 					<PageSendContext value={pageSender}>
 						<FullScreenHost>
 							<HelperForProvider value={helperFor}>

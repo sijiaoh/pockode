@@ -18,8 +18,7 @@ function sentence(outcome: PageSendOutcome): string {
 /**
  * What became of the latest send from the page `pageKey` names, under the
  * page — where the press was, which on an old card may be far from where its
- * bubble lands (docs/tool-call-ui.md § The card's send line). Shared by the
- * card and its full-screen view.
+ * bubble lands (docs/tool-call-ui.md § The card's send line).
  *
  * A refusal after a press is an alert; one the reader never pressed for
  * (`inactive`, a page sending on load) is muted and silent, so a session

@@ -2859,7 +2859,6 @@ key it was opened with:
 | `<run>:result` | a tool row's outcome, live or final — *Output so far* and *Output* share it, so an open viewer carries on into the result |
 | `<run>:plan` · `card:<toolUseId>:plan` · `card:<toolUseId>:change` | the row's plan; a permission card's plan and *Proposed change*, apart from the row's because both can be on screen |
 | `turn:<run>:<path>:<index>` | a diff in [the turn's changes](#the-turns-changes) — a Codex change can list one path twice |
-| `<run>:page` | [a page the agent drew](#a-page-the-agent-drew-html_render) |
 | `report:<run>` · `thought:<hash>` · `sent:<message>` | a subagent's report; a thought's text and its *Full reasoning*, each keyed by a hash of its opening (200 characters, or its first six lines if they end sooner) so it carries over from the turn's tail into its row; a command's *Sent to the agent* |
 | `system:<part>` · `raw:<part>` · `command-output:<part>` · `event:<message>` | a system, raw or command-output message's body; a work event's message |
 | `question:<request>` | a question record — the viewer shows the question, not its options |
@@ -2874,6 +2873,9 @@ An image is not one of these sources. Attachments and the images in Files and
 Git open in the [media viewer](media-viewer.md), a `Sheet` of its own; why it is
 not this host is
 [there](media-viewer.md#why-a-sheet-and-not-fullscreenhost-or-a-lightbox-library).
+Nor is a page the agent drew: its card is drawn full screen itself, the same
+frame, so the page is never a second document
+([full screen, in place](#full-screen-in-place)).
 
 #### Layout
 
@@ -2930,7 +2932,6 @@ props for it: `subtitle`, drawn under the title, and `initialFocusRef`.
 | a diff (`Edit`, `MultiEdit`, a Codex change) | `ProposedChange`, whole | the transcript's remembered one (`diffSettingsStore`) | the top |
 | files (`Glob`, `Grep`'s file lists) | by the row, virtualized; **every** path, each with *Open* | none | the top |
 | Markdown (`WebFetch`, a `WebSearch`'s links then its summary, the plan, a report, reasoning, a `.md` file) | `MarkdownContent`, whole — a `.md` file through `FileContentDisplay`, so its relative images resolve against its own directory; plain wrapped text past `HIGHLIGHT_LIMIT` | none: it reflows | the top |
-| a page (`html_render`) | `HtmlFrame`, edge to edge with no padding, scrolling itself; its source, under the toolbar's `</>`, as code | the code's, while its source is shown | the top, in the mode the card was in |
 
 - **Wrap.** Only the diff's choice is remembered, and it is the same switch every
   diff in the chat shares. Output wraps by default because the transcript always
@@ -2985,9 +2986,8 @@ again refocuses it and selects the query.
   parse that is drawn, so lines not mounted are found and counted; Markdown in
   its rendered text; a diff in its code cells only, never its line numbers or
   `@@` headers, searched again when the diff library swaps in highlighted nodes.
-  A page only as its source: rendered, it is a document of another origin that
-  neither this find nor the browser's reaches, so there is no 🔍 and
-  Ctrl/Cmd+F is left to the browser rather than opening a bar that finds nothing.
+  A page full screen is not this viewer, but takes the same bar for its source
+  ([full screen, in place](#full-screen-in-place)).
 - **Highlights** are the CSS Custom Highlight API (`::highlight(find-match)` at
   20% accent, `::highlight(find-current)` at 45% plus an underline, so hue is not
   the only cue): ranges over the text that is drawn, so no `<mark>` is put into
@@ -4583,11 +4583,11 @@ folded and then pulled out. A subagent's Process goes through the same
 - **Frame**: the list's own `rounded-lg border border-th-border overflow-clip`.
   The header keeps the row's height floor and puts an `AppWindow` where the
   glyph column would be; the title is one `truncate`d line, `Untitled page`
-  when empty, and whole in the viewer's title. No chevron: the card does not
+  when empty, and whole in the full-screen heading. No chevron: the card does not
   fold, it is the reply.
 - **Hosts not loaded.** The strip of hosts the page was refused sits between
   the header and the page ([why](#the-sandbox-and-the-policy)). It is part of
-  what `</>` hides, and the full-screen view shows its own.
+  what `</>` hides, full screen as in the card.
 - **`</>`** (`aria-pressed`, *Show source*) swaps the page for its source: the
   `CodeBlock` every other code uses, clamped at the main budget
   ([budgets](#budgets)), so the transcript keeps the drag. The frame is only
@@ -4595,9 +4595,9 @@ folded and then pulled out. A subagent's Process goes through the same
   do not run again.
 - **⤢** is always there, and last: unlike a section's, it does not wait for a
   cut, since a card is never the best place to read a page and nothing can tell
-  whether it was read to the end. The viewer ([per kind](#per-kind-of-content))
-  opens in the mode the card is in, titled by the page alone — the reader is
-  reading a page, not a tool call.
+  whether it was read to the end. It draws the card itself over the screen
+  ([full screen, in place](#full-screen-in-place)), in the mode the card is in,
+  titled by the page alone — the reader is reading a page, not a tool call.
 - **Height** follows the page, up to 70% of the transcript's height
   (`TRANSCRIPT_HEIGHT_VAR`, as the budgets are, so a phone on its side does not
   overflow), and past it the page scrolls inside itself. A body refuses a
@@ -4607,12 +4607,14 @@ folded and then pulled out. A subagent's Process goes through the same
   is invisible on a phone, so once cut the card says so itself with *⤢ Full
   screen* under it. A frame has no height of its own to measure — it is another
   origin — so the card appends **one small script** to the page that posts the
-  document element's height on every resize — its scroll height instead once
-  that passes the frame, since a page pinned to its frame (`html, body {
+  document element's height whenever it changes — its scroll height instead
+  once that passes the frame, since a page pinned to its frame (`html, body {
   height: 100% }`, common in generated pages) keeps its content in the
-  overflow; only messages whose `source` is
+  overflow — and again on every resize of the frame, changed or not, with the
+  width it was laid out at. Only messages whose `source` is
   that page's own window — inside [its wrapper](#the-sandbox-and-the-policy) —
-  are taken, 0 is ignored (a hidden or momentarily
+  are taken, one laid out at another width than the frame has now (more than
+  1px off) is stale and dropped, 0 is ignored (a hidden or momentarily
   blank page), and the floor is 48px. The cap is CSS (`min(<reported>px,
   calc(… * 0.7))`), so it moves with the transcript, and a page that is
   `min-height: 100vh` — or pinned to 100% with the body's default margin, which
@@ -4635,7 +4637,7 @@ folded and then pulled out. A subagent's Process goes through the same
   break out of the other.
 - **A page wider than its card scrolls sideways, inside itself.** The card and
   the transcript never get wider: the page's own document scrolls, in the card
-  as in the full-screen view, which needed nothing new. A vertical swipe is not
+  and full screen alike. A vertical swipe is not
   caught by it: the browser locks a gesture to the axis it started on, and a
   page with no vertical room to scroll hands it on to the transcript, so no
   `touch-action` or script is involved. Where a scrollbar takes room (desktop
@@ -4666,6 +4668,72 @@ folded and then pulled out. A subagent's Process goes through the same
   page that uses them is drawn in the theme instead
   ([theme](#theme-a-page-that-asks-for-it)).
 
+### Full screen, in place
+
+A page's full screen is not the transcript's viewer
+([full screen](#full-screen)) but the card itself, drawn over the viewport:
+the same nodes, the same frame, the same document. The page the reader was
+using is the page they read full screen — a video plays on, a form keeps what
+was typed, a chart keeps its zoom — and what they do there is still there when
+it closes. A second frame would be a second run of the page, with none of
+that, and with sends, allowed hosts and heights to keep in step between two
+documents. The card is wrapped in `InPlaceFullScreen` from `@pockode/shared`,
+which lifts it into the top layer with `showModal()` and holds a box of the
+card's height in its place; what that asks of the caller is in its doc
+comment, and the summary in [AGENTS.md](../AGENTS.md#shared-code-pockodeshared).
+
+```
+375px coarse
+┌───────────────────────────────────────────┐
+│ ▢ Q3 Latency Report  p3                ✕  │  the card's header, a sheet's height
+├───────────────────────────────────────────┤
+│ Page                      </>   ⧉         │  toolbar; ↩ and 🔍 with the source
+├───────────────────────────────────────────┤
+│ ⊘ Not loaded · cdn.jsdelivr.net    [Load] │  the strip, as in the card
+├───────────────────────────────────────────┤
+│   the page, edge to edge, no padding      │
+└───────────────────────────────────────────┘
+```
+
+- **Its header is the card's**, grown to a sheet's: the icon, the title as an
+  `<h2>`, the page id. **⤢ becomes ✕** — one button that changes its label
+  and icon, so what opened the view is still mounted for focus to return to.
+  Opened from *⤢ Full screen* under a cut page, which is not drawn while full
+  screen, focus goes back to that line once it is drawn again.
+- **Names.** The header's ⤢ is *Open page in full screen*
+  (`aria-haspopup="dialog"`) and becomes *Close*; the line under a cut page is
+  named by its words, *Full screen*, so the two are not one name twice. Inline
+  the card is a region named by the page's title, never a dialog; full screen
+  it is a modal dialog of that name, and focus goes into it — onto the
+  source's scroller while the source is shown.
+- **The toolbar** is a block's ([layout](#layout)): `Page`, the line count
+  while the source is shown, then `</>`, wrap (source only), *Copy page* and
+  🔍 (source only). `</>` moves here from the header.
+- **One source switch for both.** `</>` is the card's state, so the view
+  opens in the mode the card is in and the card comes back in the mode the
+  view was left in. The source is drawn full screen by the line, as any code in
+  the viewer ([per kind](#per-kind-of-content)), and searched with the same
+  bar ([find](#find)); the first Escape closes the bar, the next the view.
+  Rendered, the page is a document of another origin that neither this find
+  nor the browser's reaches, so there is no 🔍 and Ctrl/Cmd+F is left to the
+  browser.
+- **The transcript does not move.** The box left in the card's place holds the
+  card's last inline height, so nothing after it shifts, and the card comes
+  back exactly where it was. While full screen the frame's height reports are
+  not taken — the page is laid out to the screen's width, a height the card
+  does not have — and the cut is not measured, so *⤢ Full screen* keeps its
+  place. Back in the card, the resize makes the page report its height at the
+  card's width again, and a report posted full screen that arrives late is
+  dropped for its width ([height](#a-page-the-agent-drew-html_render)).
+- **It is a layer like a `Sheet`**: Back, Escape and ✕ close it, the page
+  under it is scroll-locked, and it closes when its surface is covered — and
+  when the transcript is made `inert`, which is how a question arriving while a
+  page is full screen shows: the view closes and the answer panel opens
+  ([answering-ui.md](answering-ui.md#4-when-the-panel-is-up)). A sheet opened
+  over it is drawn above it.
+- **Anywhere a card is.** It needs no `FullScreenHost`, so a card outside a
+  transcript is offered ⤢ too.
+
 ### The sandbox and the policy
 
 The page is drawn **as the agent wrote it**: no filtering, and no base
@@ -4681,7 +4749,7 @@ host the reader has not allowed for it — the rule every surface follows
 ([markdown-images-ui.md](markdown-images-ui.md#external-requests-wait-for-the-reader)),
 and for a page, with its strip, wrapper and security boundary, in
 [page-external-hosts-ui.md](page-external-hosts-ui.md). Both are in
-`HtmlFrame.tsx`, the one frame component the card and the viewer share, which
+`HtmlFrame.tsx`, the card's frame, in place and full screen, which
 takes the policy from `lib/pageHosts.ts`. The frame the app holds is a wrapper whose one child is the page:
 
 ```
@@ -4773,7 +4841,7 @@ path instead of carrying their bytes, which the transcript would keep for good
   under a `PageNotice` below the strip that says so:
   `Project files won't load on this page: <error>`.
 - **Each document asks again.** Every document drawn — a Load or a Reload in
-  the strip, the full-screen view, the card mounted again in a reopened session
+  the strip, the card mounted again in a reopened session
   — takes the cached capability only while it has at least five minutes left
   (`fresh`, `useRawMediaSource`) and a new one otherwise, so a page drawn hours
   later is not drawn under one that has expired. A page already on screen is
@@ -4786,7 +4854,7 @@ path instead of carrying their bytes, which the transcript would keep for good
 **Known limits.** An unclosed `<script>` or `<!--` in the page swallows the
 appended script, and the card stays at its placeholder height (⤢ still reads
 it). While focus is inside the page, keys go to the page's document, so Escape
-never reaches the viewer — ✕ closes it. A link in the page does not navigate
+never closes the full-screen view — ✕ or Back does. A link in the page does not navigate
 the frame, except into the page itself (`#section`): it opens in a new tab, on
 the reader's tap or from the strip
 ([links](page-external-hosts-ui.md#links-inside-the-page)). A frame scrolled out of view is
@@ -4873,7 +4941,7 @@ What differs from the canvas:
 
 `pageBridgeScript` (`lib/pageBridge.ts`, from the canvas branch's
 `canvasBridge.ts`) runs in the page after the reporter and before the agent's
-markup, in every card and full-screen view of a page that sends or follows the
+markup, in every card of a page that sends or follows the
 theme. In every such page it reports when the page is ready and applies the
 theme the app posts (in a page that follows it). In a page that sends it also
 defines `window.pockode.send` and nothing else; takes `click`, `submit` and
@@ -4908,14 +4976,12 @@ app, which is what lets the app show it.
 It is a script in the agent's own document, so the page can call or replace
 anything in it — including `active`. That is accepted: the page can only ask
 the app to send, which it may do anyway once used. What it cannot choose is
-filled in by the app: the session, and the page id, which is the card's. The
-page id reaches the full-screen viewer from the card that opened it (its
-content gains `page` beside `pageKey`, `lib/fullScreen.ts`), so a send from
-the viewer names the same page. The session is not handed over: `ChatPanel`
-gives the transcript and its viewer one `PageSendContext`
+filled in by the app: the session, and the page id, which is the card's —
+full screen too, since that is the same card. The session is not handed
+over: `ChatPanel` gives the transcript one `PageSendContext`
 (`components/Chat/pageSendContext.ts`) — how to send, and whether a
-permission request is open — and is mounted per session, so a viewer can only
-send to the session it was opened in.
+permission request is open — and is mounted per session, so a page can only
+send to the session it was drawn in.
 
 **What else may run in the page.** A host the reader allowed
 ([Load](page-external-hosts-ui.md#what-load-allows)) runs its scripts in the
@@ -4962,9 +5028,9 @@ reader scrolls back through a session or opens it on another device, start a
 turn card after card. Once used, the activation is sticky: a send a moment
 later — after a `fetch`, from a timer the press started — goes as it would.
 
-Activation belongs to one document. A press in the card does not count for its
-full-screen view, which is another document; a Load or Reload in the hosts
-strip draws a new document, used by nobody yet. A press in the app does not
+Activation belongs to one document. A press in the card counts full screen
+too, which is the same document; a Load or Reload in the hosts strip draws a
+new document, used by nobody yet. A press in the app does not
 reach into a frame, and a press in a frame does not reach its neighbours.
 
 A refused send is said three ways, because three different people need it:
@@ -5037,9 +5103,7 @@ transcript where the bubble lands:
 
 - One line, the latest outcome only, `truncate`d; the whole sentence is its
   `title` and its accessible text. It replaces the previous outcome. It is
-  kept by call in memory, as the card's measured height is, and is shared by
-  the card and its full-screen view: the latest send from either document of
-  the page. It goes when the app reloads — the reader's memory of this
+  kept by call in memory, as the card's measured height is. It goes when the app reloads — the reader's memory of this
   sitting, not part of the page.
 - From the press to the answer it reads `Sending "approve"…`, muted, so a slow
   round trip is not a press that did nothing; the page's own element is not
@@ -5053,9 +5117,8 @@ transcript where the bubble lands:
   other: a live region that appears already holding its text, or whose role
   changes under it, is announced unreliably (`PageSendLine.tsx`; the memory is
   `lib/pageSends.ts`).
-- The full-screen view shows the same line under its page. A send from it
-  lands under the viewer; the viewer stays open, and the card shows the same
-  line when it is closed.
+- Full screen it is the same line, under the same page. A send from there
+  lands under the view; the view stays open.
 - **The transcript does not jump to the bubble.** Following the bottom it
   follows, as for any message; scrolled up on an old card it stays there, and
   the line is the confirmation. Moving the reader away from a page they are
@@ -5076,9 +5139,11 @@ rule is in [answering-ui.md](answering-ui.md#who-owns-the-dismissing-click).
 frames of pages that send take it**: under a layer a shielded page cannot be
 pressed or scrolled, which for a page that cannot send would be a change with
 nothing to prevent. The strip
-and the send line are the app's already and are not shielded. The full-screen
-view is a layer over the cards, which are shielded under it, but not over its
-own page: that one is shielded only by a layer opened over the viewer.
+and the send line are the app's already and are not shielded. A page full
+screen is a layer over the other cards, which are shielded under it, but not
+over its own frame: `InPlaceFullScreen` gives its layer to its content as
+`CoverLayerContext`, so that frame is shielded only by a layer opened over
+the view.
 
 #### The action message
 
@@ -5262,9 +5327,7 @@ stylesheet — and the white frame. Whether it sends is a separate question
 need not. Nor does following the theme need a page id: a card from before
 ids, which never sends, follows the theme if its HTML asks.
 
-**The full-screen view follows the same rule**: a page that asks is drawn
-there on `bg-th-bg-primary` under the theme's scheme, one that does not on the
-white it has now.
+Full screen it is the same frame, drawn the same way.
 
 **The theme is not part of what the document is.** The base stylesheet is
 written into the `srcdoc` with the theme current when the document is drawn,
@@ -5742,12 +5805,15 @@ the virtualizer measures it.
 53. A session with many pages, reopened: only the frames near the screen
     mount, and scrolling to the others does not make the transcript jump.
 54. A page full screen: edge to edge, no 🔍, Ctrl/Cmd+F the browser's own;
-    `</>` turns it into code with wrap and find.
+    `</>` turns it into code with wrap and find, and the card is in the source
+    when the view closes. Start a video or fill a field in the card, open
+    full screen and close it: the video never stopped, the field still holds
+    the text, and the messages after the card did not move. With a question
+    arriving while it is full screen, the view closes and the answer panel is
+    usable.
 55. A page that loads a chart library from a CDN: the chart is missing and the
-    strip names the CDN; Load redraws it with the chart, and the full-screen
-    view opened afterwards needs no Load. Allowed full screen first, the card
-    underneath offers *Reload* rather than reloading itself
-    ([page-external-hosts-ui.md](page-external-hosts-ui.md)).
+    strip names the CDN; Load redraws it with the chart, in the card and full
+    screen alike ([page-external-hosts-ui.md](page-external-hosts-ui.md)).
 56. A page that shows a screenshot, a recording and a sound from the project,
     named once by a relative path and once by its absolute path: all load with
     no strip, as does an image under a dot directory

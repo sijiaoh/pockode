@@ -126,8 +126,8 @@ describe("an agent's page in a real browser", () => {
 		expect(document.activeElement).toBe(wrapperOf());
 	});
 
-	// The card under a full-screen view: allowed there, it keeps the document
-	// the reader left, and offers to reload into the allowance.
+	// Another frame of the same page: allowed there, this one keeps the
+	// document the reader left, and offers to reload into the allowance.
 	it("never reloads a frame for hosts allowed in another", async () => {
 		const user = userEvent.setup();
 		const html = `<script src="${SIGNAL_URL}"></script>`;
