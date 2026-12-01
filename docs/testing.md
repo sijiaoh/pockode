@@ -361,7 +361,11 @@ why none of that is cached. A failing test leaves a screenshot in
 `__screenshots__/` beside the file, which is gitignored.
 
 **What belongs here.** Only what needs real layout: measured heights, scroll
-offsets the browser clamps, what an observer reports after a resize. Anything
+offsets the browser clamps, what an observer reports after a resize — and the
+top layer, which jsdom does not implement at all: whether an overlay is drawn
+over a modal `<dialog>` or under it, and whether it can be pressed there
+(`isOnTop` in `web/src/test/topLayer.ts` asks what is really drawn at an
+element's centre). Anything
 jsdom can answer stays in jsdom, which is several times cheaper per test and
 needs nothing installed. That is the testing pyramid, and it means this entry
 should stay a handful of files. A test that only renders and clicks does not

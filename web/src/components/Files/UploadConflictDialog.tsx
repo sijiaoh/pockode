@@ -1,3 +1,4 @@
+import { useOverlayRoot } from "@pockode/shared";
 import { File, Folder } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -32,6 +33,7 @@ function UploadConflictDialog({
 }: Props) {
 	const keepBothRef = useRef<HTMLButtonElement>(null);
 	const titleId = useId();
+	const overlayRoot = useOverlayRoot();
 
 	// Escape has to reach the latest `onSkip` without the effect depending on it:
 	// the callers pass a new closure every render, and re-running the effect
@@ -49,6 +51,10 @@ function UploadConflictDialog({
 
 		const handleKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "Escape") {
+				// Marked handled as well: over a dialog the overlays are raised
+				// above, an unmarked Escape is also a close request at the raised
+				// overlay root.
+				e.preventDefault();
 				e.stopPropagation();
 				skipRef.current();
 			}
@@ -157,7 +163,7 @@ function UploadConflictDialog({
 				</div>
 			</div>
 		</div>,
-		document.body,
+		overlayRoot,
 	);
 }
 

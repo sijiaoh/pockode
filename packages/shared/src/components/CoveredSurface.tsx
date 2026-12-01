@@ -28,7 +28,7 @@ export interface CoveredSurfaceProps {
  *
  * A covered surface takes itself off the screen and out of reach with
  * `visibility: hidden` and `inert`, and both of those travel down the DOM —
- * which is the one thing an overlay portalled to `document.body` has left
+ * which is the one thing an overlay portalled out to the overlay root has left
  * behind. A `Sheet` raised from this subtree is a React child of it and a DOM
  * sibling of the whole app, so without this it goes on floating over the thing
  * that covered its opener: lit, clickable, and describing a surface that is no
@@ -53,7 +53,7 @@ export function CoveredSurface({ covered, children }: CoveredSurfaceProps) {
 /**
  * Closes a portalled overlay when the surface it was raised from is covered.
  *
- * Called by everything in this package that portals to `document.body`: the
+ * Called by everything in this package that portals to the overlay root: the
  * portal is what puts a component out of `inert`'s reach, so the portal is what
  * makes this the component's own job rather than its host's. A host only has to
  * say where its coverable surface is (`CoveredSurface`); nothing has to be

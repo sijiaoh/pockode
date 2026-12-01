@@ -1174,9 +1174,10 @@ function ChatPanel({
 	//
 	// One name for both of the things that follow from that: the class that
 	// takes the transcript off the screen, and the `CoveredSurface` that takes
-	// the sheets it raised off with it. A sheet portalled to the body is out of
-	// reach of `invisible` and `inert` alike, so without the second one a fork
-	// menu opened here would go on floating over the overlay, lit and clickable.
+	// the sheets it raised off with it. A sheet portalled to the overlay root is
+	// out of reach of `invisible` and `inert` alike, so without the second one a
+	// fork menu opened here would go on floating over the overlay, lit and
+	// clickable.
 	// Sheets under a *dimmed* transcript are not touched: nobody has gone
 	// anywhere, and the forty `…` glyphs stay exactly where they are.
 	const transcriptCovered = overlayOpen;
@@ -1727,9 +1728,9 @@ function ChatPanel({
 	};
 
 	// The panel and its backdrop are positioned against this wrapper rather than
-	// portalled to the body, so the rectangle they cover is the transcript's own:
-	// no header height, composer height or strip height to measure, and two of
-	// those change because of this very feature. Dimming stops at this
+	// portalled to the overlay root, so the rectangle they cover is the
+	// transcript's own: no header height, composer height or strip height to
+	// measure, and two of those change because of this very feature. Dimming stops at this
 	// rectangle's edges, which is what leaves the composer, the strip and the
 	// header lit and usable. `relative` belongs here and not on `MessageList`,
 	// whose empty-conversation branches have no `relative` of their own for the
@@ -1853,8 +1854,9 @@ function ChatPanel({
 				}
 			>
 				{/* The drop zone: everything under the header. `isolate` keeps the
-				    overlay below the sheets portalled to the body; inside, it ties
-				    with the `+` menu at `z-50` and wins by being the last child. */}
+				    overlay below the sheets portalled to the overlay root; inside, it
+				    ties with the `+` menu at `z-50` and wins by being the last
+				    child. */}
 				<div
 					className="relative isolate flex min-h-0 flex-1 flex-col"
 					{...drop.dropProps}

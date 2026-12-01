@@ -1,5 +1,6 @@
 export { useMediaQuery } from "./useMediaQuery.ts";
 export { useOutsideClick } from "./useOutsideClick.ts";
+export { showModalBelowOverlays, useOverlayRoot } from "./useOverlayRoot.ts";
 export {
 	CoverLayerContext,
 	type CoverPageBack,

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll.ts";
+import { useOverlayRoot } from "../hooks/useOverlayRoot.ts";
 import { useCoverPage } from "../hooks/usePageCover.ts";
 import { useCloseWhenCovered } from "./CoveredSurface.tsx";
 import { Spinner } from "./Spinner.tsx";
@@ -32,7 +33,8 @@ export interface ConfirmDialogProps {
 
 /**
  * Modal confirmation dialog with backdrop, keyboard handling, and accessibility support.
- * Uses createPortal to render at document.body level.
+ * Portalled to the overlay root (`useOverlayRoot`), so it is drawn above a
+ * dialog shown with `showModalBelowOverlays` too.
  */
 export function ConfirmDialog({
 	title,
@@ -77,12 +79,13 @@ export function ConfirmDialog({
 		if (!runningRef.current) onCancel();
 	};
 
+	const overlayRoot = useOverlayRoot();
 	useLockBodyScroll();
 	// Back on a question is "no", and is refused while Cancel is.
 	useCoverPage(true, { onBack: onCancel, refuse: running });
-	// Portalled to the body, so the surface that raised it cannot take it away
-	// by covering itself; cancelling is what a question about a surface the
-	// user has left comes to (CoveredSurface). Even while an action runs: it
+	// Portalled out to the overlay root, so the surface that raised it cannot
+	// take it away by covering itself; cancelling is what a question about a
+	// surface the user has left comes to (CoveredSurface). Even while an action runs: it
 	// carries on, and the dialog has nothing left to show over a surface gone.
 	useCloseWhenCovered(onCancel);
 
@@ -97,7 +100,11 @@ export function ConfirmDialog({
 		const handleKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "Escape") {
 				// Claimed while running too: the dialog is still what the key is for.
+				// `preventDefault` for the browser: over a dialog shown with
+				// `showModalBelowOverlays`, an unmarked Escape is also a close
+				// request to the modal overlay root (useOverlayRoot).
 				e.stopPropagation();
+				e.preventDefault();
 				if (!runningRef.current) onCancel();
 			}
 		};
@@ -169,6 +176,6 @@ export function ConfirmDialog({
 				</div>
 			</div>
 		</div>,
-		document.body,
+		overlayRoot,
 	);
 }

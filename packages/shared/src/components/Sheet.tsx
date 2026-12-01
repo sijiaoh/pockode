@@ -5,10 +5,12 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useLayoutEffect,
 	useRef,
 } from "react";
 import { createPortal } from "react-dom";
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll.ts";
+import { useOverlayRoot } from "../hooks/useOverlayRoot.ts";
 import { CoverLayerContext, useCoverPage } from "../hooks/usePageCover.ts";
 import { useIsExpanded } from "../hooks/useResponsive.ts";
 import { useCloseWhenCovered } from "./CoveredSurface.tsx";
@@ -58,7 +60,8 @@ export function useIsInSheet(): boolean {
 }
 
 /**
- * Moves focus into the sheet on open and hands it back on close.
+ * Moves focus into the sheet on open and hands it back on close, to the
+ * `opener` read before the sheet's overlay root could take focus itself.
  *
  * Focus goes to the dialog element itself (or to `initialFocusRef`, which is
  * inside it), not to the first focusable element.
@@ -78,21 +81,21 @@ export function useIsInSheet(): boolean {
  */
 function useSheetFocus(
 	ref: RefObject<HTMLElement | null>,
+	opener: RefObject<Element | null>,
 	initialFocusRef?: RefObject<HTMLElement | null>,
 ): void {
 	useEffect(() => {
 		const sheet = ref.current;
 		if (!sheet) return;
 
-		const opener = document.activeElement;
 		(initialFocusRef?.current ?? sheet).focus({ preventScroll: true });
 
 		return () => {
-			if (opener instanceof HTMLElement) {
-				opener.focus({ preventScroll: true });
+			if (opener.current instanceof HTMLElement) {
+				opener.current.focus({ preventScroll: true });
 			}
 		};
-	}, [ref, initialFocusRef]);
+	}, [ref, opener, initialFocusRef]);
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -136,6 +139,15 @@ export function Sheet({
 	const asDrawer = !isExpanded && !fullScreen;
 	const sheetRef = useRef<HTMLDivElement>(null);
 
+	// Read before `useOverlayRoot`, whose layout effect can raise the root into
+	// the top layer — and `showModal()` moves focus into it, so by the time a
+	// passive effect asks, the opener is gone from `activeElement`.
+	const openerRef = useRef<Element | null>(null);
+	useLayoutEffect(() => {
+		openerRef.current = document.activeElement;
+	}, []);
+	const overlayRoot = useOverlayRoot();
+
 	// Claims the press, as `ConfirmDialog` does. A surface below a sheet that
 	// also reads Escape as its own dismissal sees the key only if nothing above
 	// it took it, and one genuinely sits below: the chat's answer panel, which
@@ -151,14 +163,17 @@ export function Sheet({
 	// putting away the surface behind, which is the sheet refusing on its own
 	// behalf and consenting on someone else's.
 	//
-	// `stopPropagation` rather than `preventDefault`: either marks the press,
-	// and this is the one the other shared overlay already uses. It does not
-	// silence a sibling listener on `document` itself, which is why a dialog
-	// raised inside a sheet still closes together with it.
+	// `stopPropagation` keeps the press from `window`. It does not silence a
+	// sibling listener on `document` itself, which is why a dialog raised
+	// inside a sheet still closes together with it. `preventDefault` as well,
+	// because the browser reads that one: over a dialog shown with
+	// `showModalBelowOverlays` the sheet sits in a modal overlay root, and an
+	// unmarked Escape is also a close request to that root.
 	useEffect(() => {
 		const handleEscape = (e: KeyboardEvent) => {
 			if (e.key !== "Escape") return;
 			e.stopPropagation();
+			e.preventDefault();
 			if (!dismissible) return;
 			onClose();
 		};
@@ -170,10 +185,10 @@ export function Sheet({
 	useLockBodyScroll();
 	// Back closes the sheet as ✕ does, and is refused while ✕ is.
 	const layer = useCoverPage(true, { onBack: onClose, refuse: !dismissible });
-	useSheetFocus(sheetRef, initialFocusRef);
-	// This sheet is portalled to the body, so nothing its opener does to put
-	// itself away reaches it. Closing with the surface it was raised from is
-	// the sheet's own job, and the only one it can be (CoveredSurface).
+	useSheetFocus(sheetRef, openerRef, initialFocusRef);
+	// This sheet is portalled out of its opener's DOM, so nothing the opener
+	// does to put itself away reaches it. Closing with the surface it was raised
+	// from is the sheet's own job, and the only one it can be (CoveredSurface).
 	useCloseWhenCovered(onClose);
 
 	/**
@@ -329,6 +344,6 @@ export function Sheet({
 				)}
 			</div>
 		</div>,
-		document.body,
+		overlayRoot,
 	);
 }

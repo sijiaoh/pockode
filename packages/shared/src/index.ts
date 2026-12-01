@@ -23,6 +23,7 @@ export {
 	CoverLayerContext,
 	type CoverPageBack,
 	LayerHistoryContext,
+	showModalBelowOverlays,
 	useCoverPage,
 	useHasCoarsePointer,
 	useHasFinePointer,
@@ -31,6 +32,7 @@ export {
 	useIsPageCovered,
 	useMediaQuery,
 	useOutsideClick,
+	useOverlayRoot,
 	useSecondsUntil,
 } from "./hooks/index.ts";
 export {

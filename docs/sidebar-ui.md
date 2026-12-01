@@ -532,7 +532,7 @@ that changes the list, or raises a layer over it, leaves the drawer open.**
 | The 56px strip, the drawer's `✕`, Escape, Back | closes, as on every tab |
 
 **Sheets and dialogs stack over the drawer.** Every `Sheet` and `ConfirmDialog`
-the list raises portals to `body` over the drawer and registers with
+the list raises portals to the overlay root over the drawer and registers with
 `useCoverPage` after it, so it is the topmost layer. Back, Escape or a tap on
 its backdrop closes only the sheet. The next Back closes the drawer, and the one
 after that navigates the page. The sheet's backdrop covers the 56px strip too,

@@ -720,9 +720,9 @@ noticed. One representation with a test on it is the only thing that ends that.
      paste the expected side of its diff. Do not edit by hand. -->
 
 ```text
-47 controls render text, state no height of their own and carry no touch-target.
+46 controls render text, state no height of their own and carry no touch-target.
 
-29 state their own font size, so the height below is exact: 16–40px.
+28 state their own font size, so the height below is exact: 16–40px.
 18 inherit it, so the height below is an upper bound — the ancestor that
   sets it may well set a smaller one: 24–48px.
 
@@ -737,7 +737,6 @@ noticed. One representation with a test on it is the only thing that ends that.
   28px  bound  web/src/components/Chat/MessageItem.tsx
   36px  exact  packages/shared/src/components/ConfirmDialog.tsx ×2
   36px  exact  web/src/components/AppShell.tsx ×2
-  36px  exact  web/src/components/Chat/DialogShell.tsx
   36px  exact  web/src/components/Files/UploadConflictDialog.tsx ×3
   36px  exact  web/src/components/Settings/SettingsNav.tsx
   36px  exact  web/src/extensions/ExampleExtension/chatUI/CustomEmptyState.tsx
@@ -1059,7 +1058,8 @@ Two separate things were wrong, and both halves are the rule:
   it is exactly the viewport, so nothing inside it may grow the document, and
   the next component to state a height carelessly cannot resurrect this bug.
   Clipping the shell does not clip what covers the page: an overlay leaves it
-  either by portalling out to `body` — `Sheet` and `ConfirmDialog` do, and
+  either by portalling out to the overlay root at the end of `body`
+  (`useOverlayRoot`) — `Sheet` and `ConfirmDialog` do, and
   `ResponsivePanel` does in its mobile branch only, its desktop branch staying
   inline and *meant* to be clipped — or by being `position: fixed`, which an
   ancestor's `overflow` clips only when that ancestor is its containing block,
