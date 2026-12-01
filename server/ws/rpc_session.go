@@ -47,6 +47,10 @@ func (h *rpcMethodHandler) handleSessionFork(ctx context.Context, conn *jsonrpc2
 		return
 	}
 
+	if h.refuseHelper(ctx, conn, req, wt, params.SessionID) {
+		return
+	}
+
 	meta, err := wt.ChatClient.Fork(ctx, params.SessionID, params.AnchorSeq, params.Title)
 	if err != nil {
 		h.replyErrorForChat(ctx, conn, req, params.SessionID, err)
@@ -117,7 +121,7 @@ func (h *rpcMethodHandler) handleSessionSetAgentType(ctx context.Context, conn *
 		return
 	}
 
-	if h.refusePermissionReviewer(ctx, conn, req, wt, params.SessionID) {
+	if h.refuseReadOnly(ctx, conn, req, wt, params.SessionID) {
 		return
 	}
 
@@ -166,7 +170,7 @@ func (h *rpcMethodHandler) handleSessionSetMode(ctx context.Context, conn *jsonr
 		return
 	}
 
-	if h.refusePermissionReviewer(ctx, conn, req, wt, params.SessionID) {
+	if h.refuseReadOnly(ctx, conn, req, wt, params.SessionID) {
 		return
 	}
 
@@ -210,7 +214,7 @@ func (h *rpcMethodHandler) handleSessionSetHTMLFirst(ctx context.Context, conn *
 		return
 	}
 
-	if h.refusePermissionReviewer(ctx, conn, req, wt, params.SessionID) {
+	if h.refuseReadOnly(ctx, conn, req, wt, params.SessionID) {
 		return
 	}
 
@@ -254,7 +258,7 @@ func (h *rpcMethodHandler) handleSessionSetModel(ctx context.Context, conn *json
 		return
 	}
 
-	if h.refusePermissionReviewer(ctx, conn, req, wt, params.SessionID) {
+	if h.refuseReadOnly(ctx, conn, req, wt, params.SessionID) {
 		return
 	}
 
@@ -300,7 +304,7 @@ func (h *rpcMethodHandler) handleSessionSetEffort(ctx context.Context, conn *jso
 		return
 	}
 
-	if h.refusePermissionReviewer(ctx, conn, req, wt, params.SessionID) {
+	if h.refuseReadOnly(ctx, conn, req, wt, params.SessionID) {
 		return
 	}
 
@@ -351,6 +355,7 @@ func (h *rpcMethodHandler) handleSessionListSubscribe(ctx context.Context, conn 
 	filter := watch.SessionListFilter{
 		ExcludeWorkSessions:               params.ExcludeWorkSessions,
 		ExcludePermissionReviewerSessions: params.ExcludePermissionReviewerSessions,
+		ExcludeHelperSessions:             params.ExcludeHelperSessions,
 	}
 	snapshot, err := wt.SessionListWatcher.Subscribe(id, notifier, filter)
 	if err != nil {

@@ -35,6 +35,9 @@ type Store interface {
 	// which happened. Find and create are one step under the store lock, so two
 	// requests racing for the first review get the same reviewer.
 	EnsurePermissionReviewer(ctx context.Context, mainSessionID, newSessionID string) (reviewer SessionMeta, created bool, err error)
+	// CreateHelper creates a helper session (SessionMeta.HelperFor) under
+	// sessionID. Writing what the call did into it is process.HelperRun's.
+	CreateHelper(ctx context.Context, sessionID string, spec HelperSpec) (SessionMeta, error)
 	// Delete removes the session and, with it, its permission reviewer if it
 	// has one: a reviewer outliving its main session would answer for nothing.
 	Delete(ctx context.Context, sessionID string) error
@@ -663,6 +666,47 @@ func (s *FileStore) EnsurePermissionReviewer(ctx context.Context, mainSessionID,
 		return SessionMeta{}, false, err
 	}
 	return reviewer, true, nil
+}
+
+// CreateHelper: see Store.
+//
+// The session is born started, so its HTMLFirst is fixed at the false it is
+// born with: the prompt is the feature's, written before anything could switch
+// it. Its mode is the default and means nothing — a helper's call runs with the
+// one-shot path's own restrictions, not a session's permission mode.
+func (s *FileStore) CreateHelper(ctx context.Context, sessionID string, spec HelperSpec) (SessionMeta, error) {
+	if err := ctx.Err(); err != nil {
+		return SessionMeta{}, err
+	}
+	agentType := ResolveAgentType(spec.AgentType)
+	if !IsValidModel(agentType, spec.Model) {
+		return SessionMeta{}, fmt.Errorf("%w: model %q, agent %q", ErrModelNotAvailable, spec.Model, agentType)
+	}
+	if !IsValidEffort(agentType, spec.Effort) {
+		return SessionMeta{}, fmt.Errorf("%w: effort %q, agent %q", ErrEffortNotAvailable, spec.Effort, agentType)
+	}
+
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	now := time.Now()
+	helper := SessionMeta{
+		ID:        sessionID,
+		Title:     helperTitle(spec.For),
+		CreatedAt: now,
+		UpdatedAt: now,
+		AgentType: agentType,
+		Mode:      ModeDefault,
+		Model:     spec.Model,
+		Effort:    spec.Effort,
+		Started:   true,
+		Turn:      NewTurnState(now),
+		HelperFor: spec.For,
+	}
+	if err := s.insertLocked(helper); err != nil {
+		return SessionMeta{}, err
+	}
+	return helper, nil
 }
 
 func (s *FileStore) Delete(ctx context.Context, sessionID string) error {

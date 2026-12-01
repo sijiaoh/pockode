@@ -120,10 +120,11 @@ func (h *rpcMethodHandler) handleGitCommitDraft(ctx context.Context, conn *jsonr
 	defer h.state.drafts.finish(params.DraftID)
 
 	message, err := commitdraft.Draft(draftCtx, runner, commitdraft.Options{
-		Dir:    wt.WorkDir,
-		Amend:  params.Amend,
-		Model:  params.Model,
-		Effort: params.Effort,
+		Dir:      wt.WorkDir,
+		Amend:    params.Amend,
+		Model:    params.Model,
+		Effort:   params.Effort,
+		Recorder: wt.ProcessManager.HelperRecorder(session.HelperCommitDraft),
 	})
 	if ctx.Err() != nil {
 		// The connection is gone: there is nobody to answer.

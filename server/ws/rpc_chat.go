@@ -164,7 +164,7 @@ func (h *rpcMethodHandler) handleMessage(ctx context.Context, conn *jsonrpc2.Con
 		return
 	}
 
-	if h.refusePermissionReviewer(ctx, conn, req, wt, params.SessionID) {
+	if h.refuseReadOnly(ctx, conn, req, wt, params.SessionID) {
 		return
 	}
 
@@ -373,7 +373,7 @@ func (h *rpcMethodHandler) handleHTMLAction(ctx context.Context, conn *jsonrpc2.
 		return
 	}
 
-	if h.refusePermissionReviewer(ctx, conn, req, wt, params.SessionID) {
+	if h.refuseReadOnly(ctx, conn, req, wt, params.SessionID) {
 		return
 	}
 
@@ -454,6 +454,10 @@ func (h *rpcMethodHandler) handleInterrupt(ctx context.Context, conn *jsonrpc2.C
 		return
 	}
 
+	if h.refuseHelper(ctx, conn, req, wt, params.SessionID) {
+		return
+	}
+
 	log := h.log.With("sessionId", params.SessionID)
 
 	// No HandleUserMessage here, and that is the answer to "was interrupt
@@ -481,7 +485,7 @@ func (h *rpcMethodHandler) handlePermissionResponse(ctx context.Context, conn *j
 		return
 	}
 
-	if h.refusePermissionReviewer(ctx, conn, req, wt, params.SessionID) {
+	if h.refuseReadOnly(ctx, conn, req, wt, params.SessionID) {
 		return
 	}
 

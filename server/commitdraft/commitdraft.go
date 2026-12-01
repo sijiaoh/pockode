@@ -34,6 +34,9 @@ type Options struct {
 	// validated against the agent; empty lets the CLI decide.
 	Model  string
 	Effort string
+	// Recorder keeps the record of the AI call as a helper session
+	// (docs/helper-sessions.md); nil leaves it unrecorded.
+	Recorder agent.OneShotRecorder
 }
 
 // Draft returns a commit message for what committing in opts.Dir now would
@@ -61,10 +64,11 @@ func Draft(ctx context.Context, runner agent.OneShotRunner, opts Options) (strin
 	defer cancel()
 
 	answer, err := runner.RunOneShot(ctx, agent.OneShotRequest{
-		WorkDir: opts.Dir,
-		Prompt:  buildPrompt(change),
-		Model:   opts.Model,
-		Effort:  opts.Effort,
+		WorkDir:  opts.Dir,
+		Prompt:   buildPrompt(change),
+		Model:    opts.Model,
+		Effort:   opts.Effort,
+		Recorder: opts.Recorder,
 	})
 	if err != nil {
 		return "", err

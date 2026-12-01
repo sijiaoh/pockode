@@ -56,7 +56,7 @@ cliprofile/             # AI CLI 账号（profile）列表 cli-profiles.json（�
 cliupdate/              # AI CLI 新版本检查与更新（跑 CLI 自己的 update，再核对版本；各 CLI 的定义在 agent/*/update.go，见 docs/code/cli-update.md）
 cloudcred/              # 机器凭据 cloud.json（OS 用户配置目录下、本 OS 用户的所有进程共享；只对签发它的 cloud 使用，见 docs/code/cloud-account.md）
 cloudlogin/             # 关联 / 解除关联本机：RFC 8628 device flow 与吊销（flow.go）为一份实现，两个前端——`pockode login` / `pockode logout`（Linker）与运行中进程替 UI 跑 flow 的 Service（`cloud_link.*` RPC，见 docs/code/cloud-account.md）
-commitdraft/            # 为暂存内容起草提交信息：提示词 + 一次性 AI 调用（见 docs/git.md#drafting-a-commit-message）
+commitdraft/            # 为暂存内容起草提交信息：提示词 + 一次性 AI 调用，每次调用记为一个 helper session（见 docs/git.md#drafting-a-commit-message、docs/helper-sessions.md）
 command/                # 命令存储 + Pockode 命令（`/pockode-*` 的解析与展开，见 docs/pockode-commands.md）
 contents/               # 文件内容获取
 datadir/                # 数据目录的独占锁（lock.go：启动时 `datadir.Lock` 取 `<dataDir>/server.lock` 的 OS 锁，第二个服务器拒绝启动；进程退出即释放，重启前手动释放，见 docs/projects/data-model.md#atomic-persistence）；默认数据目录（<work>/.pockode）自带的 .gitignore（首行标记在时归 Pockode 管理、每次启动覆盖为当前版本的内容，用户删掉标记即接管，见 docs/projects/data-model.md）
@@ -73,7 +73,7 @@ mcp/                    # MCP：stdio 代理客户端 + 服务端 Executor/APIHa
 middleware/             # 密码 / session token 认证中间件
 password/               # 服务器密码的来源（--password / POCKODE_PASSWORD + 弃用别名）与比较（各认证入口共用）；经环境变量把密码交给另一个 pockode 进程（WithEnv：集群启动的节点、重启后的自己；ClearFlags 清空重放命令行里的密码参数）
 permreview/             # Unattended session 的权限审查：把权限请求路由给审查 session、应用 permission_verdict 的结论（见 docs/unattended-mode.md）
-process/                # 进程管理器
+process/                # 进程管理器；helper.go 把一次性调用写成 helper session（不占进程，见 docs/code/agent-integration.md#recording-a-run）
 projection/             # 历史记录的投影：对 history 记录的纯 fold（turn、每次工具调用一个 item（状态、权限请求与结论、后台结果、subagent 嵌套）、问题及其结局、当前 plan、被丢弃的消息与读点），旧格式在进入时统一归一化；任意前缀可 fold、可增量 append，仅内存；live.go 的 `Live` 为活跃的 session（有进程或有聊天订阅者，经 `Hold` 计数）持有并随 store 的写入（`session.HistoryObserver`）保持最新，最后一个持有者放手后、以及无人持有的 session 被读之后再保留 `DefaultLinger`（2 分钟，每次读顺延），之后放掉、下次读时现 fold，folds.go 的 `Folds` 给未加载 worktree 的只读 DirReader（`worktree.Manager.SessionProjections`）保留 fold 的结果，每次读先按 `session.HistoryVersion`（文件的身份、大小、修改时间）核对、变了就现 fold，同样未读 `DefaultLinger` 后放掉；`FromReader` 每次现 fold、什么都不留（见 docs/code/agent-integration.md#the-history-projection）
 relay/                  # NAT 穿透：yamux over WSS 隧道 + 本地反向代理 + 端口预览（认证与转发）
 selfinstall/            # 把一个 release 装到磁盘上的可执行文件位置（下载 → 用同一 release 的 checksums.txt 校验 → 跑 --version → rename 替换；只换文件不重启，同一 OS 用户同时只有一次安装；server 与 cluster 共用，见 docs/code/self-update.md）

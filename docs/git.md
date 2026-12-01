@@ -292,7 +292,7 @@ Then it runs `git branch -D`, so the config section and reflog go as they would 
 
 ## Drafting a Commit Message
 
-`git.commit.draft` asks an AI CLI once for a message describing what committing now would record. It is the first AI call Pockode makes outside a session — a one-shot request: no conversation, no history, nothing kept afterwards ([how that differs from a session](code/agent-integration.md#how-it-differs-from-a-session)). The answer only goes into the commit sheet's text box; nothing is committed until the user commits it.
+`git.commit.draft` asks an AI CLI once for a message describing what committing now would record. It is the first AI call Pockode makes outside a session — a one-shot request: no conversation, and nothing the CLI keeps afterwards ([how that differs from a session](code/agent-integration.md#how-it-differs-from-a-session)). Each call that reaches the CLI is recorded as a `commit_draft` helper session in the worktree — prompt, answer or failure, and cost — for the user to look at later; the reply does not point to it ([helper-sessions.md](helper-sessions.md)). Codex's calls are not recorded yet. The answer only goes into the commit sheet's text box; nothing is committed until the user commits it.
 
 ```
 git.commit.draft         { draft_id, agent_type, model?, effort?, amend }  ->  { message }
@@ -330,7 +330,7 @@ git.commit.draft.cancel  { draft_id }                                      ->  n
 | `empty` | The CLI finished with an empty message |
 | `failed` | The CLI ended without a message — an error result, a failed turn, an exit before answering, or output the tool check could not read |
 
-`cli_not_found` and `auth_failed` are kept apart, though a sheet may show both as "unavailable": only the second is fixed by signing in. An amend on a branch with no commit yet is `InvalidParams` (the sheet does not offer one there). A git command that fails while reading the change is an internal error, as elsewhere. A model that wraps its answer in a code fence or in quotes despite being told not to has them removed — a quote counts as wrapping only if it occurs nowhere else in the message, so `Revert "Add div"` keeps its own.
+`cli_not_found` and `auth_failed` are kept apart, though a sheet may show both as "unavailable": only the second is fixed by signing in. An amend on a branch with no commit yet is `InvalidParams` (the sheet does not offer one there). A git command that fails while reading the change is an internal error, as elsewhere. So is a helper session that cannot be created once the CLI is up: the CLI is stopped before it is handed the prompt, so a call is never made without its session ([Recording a Run](code/agent-integration.md#recording-a-run)). A model that wraps its answer in a code fence or in quotes despite being told not to has them removed — a quote counts as wrapping only if it occurs nowhere else in the message, so `Revert "Add div"` keeps its own.
 
 ## Staging Hunks
 

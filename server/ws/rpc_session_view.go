@@ -113,6 +113,7 @@ func (h *rpcMethodHandler) handleSessionViewList(ctx context.Context, conn *json
 	filter := watch.SessionListFilter{
 		ExcludeWorkSessions:               params.ExcludeWorkSessions,
 		ExcludePermissionReviewerSessions: params.ExcludePermissionReviewerSessions,
+		ExcludeHelperSessions:             params.ExcludeHelperSessions,
 	}
 	items := make([]rpc.SessionListItem, 0, len(sessions))
 	for _, sess := range sessions {

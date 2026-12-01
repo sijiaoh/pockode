@@ -34,6 +34,9 @@ type SessionListFilter struct {
 	// its birth, so a row can never move into or out of this narrowing, and
 	// nothing ever has to be retracted for it.
 	ExcludePermissionReviewerSessions bool
+	// ExcludeHelperSessions drops every helper session. Fixed at birth like
+	// a reviewer, so just as simple.
+	ExcludeHelperSessions bool
 }
 
 // Keeps reports whether the row belongs in the list this filter narrows to.
@@ -41,10 +44,15 @@ func (f SessionListFilter) Keeps(item rpc.SessionListItem) bool {
 	if f.ExcludeWorkSessions && item.WorkID != "" {
 		return false
 	}
-	if f.ExcludePermissionReviewerSessions && item.PermissionReviewerOf != "" {
-		return false
-	}
-	return true
+	return !f.excludesForLife(item)
+}
+
+// excludesForLife reports a row this filter drops for what the session was at
+// its birth, which it can never stop being: such a row was never on the
+// subscriber's screen, so there is nothing to retract.
+func (f SessionListFilter) excludesForLife(item rpc.SessionListItem) bool {
+	return (f.ExcludePermissionReviewerSessions && item.PermissionReviewerOf != "") ||
+		(f.ExcludeHelperSessions && item.HelperFor != "")
 }
 
 // sessionListState is everything a session list subscription remembers: the
@@ -281,8 +289,7 @@ func (w *SessionListWatcher) pushSession(op session.Operation, meta session.Sess
 
 	w.NotifyAll("session.list.changed", func(sub *Subscription) any {
 		filter := filterOf(sub)
-		if filter.ExcludePermissionReviewerSessions && item.PermissionReviewerOf != "" {
-			// Never on this subscriber's screen, so there is nothing to retract.
+		if filter.excludesForLife(item) {
 			return nil
 		}
 		if !filter.Keeps(item) {
