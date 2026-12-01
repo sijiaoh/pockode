@@ -44,6 +44,7 @@ agent/                  # Agent 抽象（接口, 事件, 进程管理, 注册表
   claude/               # Claude CLI 实现
   codex/                # Codex CLI 实现
   wirets/               # 从 agent.WireTypes 生成前端的记录类型 web/src/types/wire.generated.ts；生成文件过期时 go test 失败（见 docs/code/agent-integration.md#the-clients-copy-is-generated）
+  oneshottest/          # 一次性调用测试用的 OneShotRecorder 假实现（claude / codex 的 oneshot 测试共用）
   questioneval/         # question_post 引导评测：真实 CLI 跑场景并判定提问质量（付费，`integration` 标签 + `QUESTION_EVAL_RUNS`）
 agentrole/              # AgentRole 存储 + 类型定义
 apiroute/               # 本进程 API 路径判定（SPA handler 与 relay 代理共用）；/api/raw 的路由判定与日志中 capability 的遮蔽

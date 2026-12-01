@@ -53,8 +53,6 @@ type OneShotRequest struct {
 // anything. Through the returned recording it then hands every event its CLI
 // produced, parsed as a session of that agent parses them, the usage the CLI
 // reported, and last, End with the error it is about to return.
-//
-// A runner that cannot record yet runs as if Recorder were nil.
 type OneShotRecorder interface {
 	StartRecording(ctx context.Context, run OneShotRun) (OneShotRecording, error)
 }

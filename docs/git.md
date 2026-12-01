@@ -292,7 +292,7 @@ Then it runs `git branch -D`, so the config section and reflog go as they would 
 
 ## Drafting a Commit Message
 
-`git.commit.draft` asks an AI CLI once for a message describing what committing now would record. It is the first AI call Pockode makes outside a session — a one-shot request: no conversation, and nothing the CLI keeps afterwards ([how that differs from a session](code/agent-integration.md#how-it-differs-from-a-session)). Each call that reaches the CLI is recorded as a `commit_draft` helper session in the worktree — prompt, answer or failure, and cost — for the user to look at later; the reply does not point to it ([helper-sessions.md](helper-sessions.md)). Codex's calls are not recorded yet. The answer only goes into the commit sheet's text box; nothing is committed until the user commits it.
+`git.commit.draft` asks an AI CLI once for a message describing what committing now would record. It is the first AI call Pockode makes outside a session — a one-shot request: no conversation, and nothing the CLI keeps afterwards ([how that differs from a session](code/agent-integration.md#how-it-differs-from-a-session)). Each call that reaches the CLI is recorded as a `commit_draft` helper session in the worktree — prompt, answer or failure, and cost — for the user to look at later; the reply does not point to it ([helper-sessions.md](helper-sessions.md)). The answer only goes into the commit sheet's text box; nothing is committed until the user commits it.
 
 ```
 git.commit.draft         { draft_id, agent_type, model?, effort?, amend }  ->  { message }

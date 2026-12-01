@@ -14,9 +14,9 @@ coming. A **helper session** is the record of one such call: a read-only
 session in the ordinary session list showing what Pockode sent, what came back,
 and what it cost.
 
-This document is the contract the server, the Codex recording and the frontend
-build on. It fixes what a helper session is and what it holds; how the server
-produces one is left to the implementation, which is described in
+This document is the contract the server and the frontend build on. It fixes
+what a helper session is and what it holds; how the server produces one is left
+to the implementation, which is described in
 [code/agent-integration.md](code/agent-integration.md#recording-a-run).
 
 ## The contract at a glance
@@ -131,9 +131,16 @@ history format, so the existing chat view draws it:
    into the same records a session of that agent produces — text, thinking,
    tool calls, warnings, errors — and appended as it arrives. Claude's one-shot
    already speaks stream-json, so its session parser is reused rather than a
-   second one written. The answer is in the stream like any reply; the
-   feature's own post-processing (stripping a code fence, refusing an empty
-   message) is not recorded — the session shows what the CLI said.
+   second one written. Codex's `exec --json` is not the `app-server` protocol
+   its sessions speak, so its items (`agent_message`, `reasoning`, `error`,
+   `todo_list`, and the tool items that abort the run) are mapped onto the
+   record types a Codex session writes for the same things, and the history
+   reads the same way. Two of them are thinner than a session's, because exec
+   says less: a plan step is only done or not (exec reports no step in
+   progress), and thinking has text only because the one-shot asks for a
+   reasoning summary as a session does. The answer is in the stream like any
+   reply; the feature's own post-processing (stripping a code fence, refusing
+   an empty message) is not recorded — the session shows what the CLI said.
 3. **How it ended.** The turn ends with the records a session's turn ends with,
    and a run that failed says why in its history — the CLI's own account where
    it gave one, which is also what the feature's caller is told. Failed runs
@@ -165,6 +172,12 @@ by the same rules as a session's: Anthropic's token convention, the CLI's own
 cost and never an estimate. The session panel shows it with no new UI. Context
 figures, where the CLI reports them, are recorded as for a session; for a
 conversation that never continues they only say how large the one prompt was.
+
+Codex reports less than Claude. `exec` gives the run's token totals, which are
+recorded with cached input taken out as for a Codex session; it gives no cost,
+so the cost shows as missing rather than zero, and neither the context window
+nor the size of the last request, so no context figures are recorded — reading
+the totals as a context level would be wrong.
 
 ## The feature does not point to it
 
@@ -217,35 +230,13 @@ with one field each keep each rule stated once; what they share — refusing a
 person's input at the RPC edge, narrowing the list on the server — can be
 shared by the implementation without being one kind.
 
-## The seams for the follow-up stories
+## The seam for the follow-up story
 
 The server story builds the session kind, the refusals, the list parameter and
-the recording, and records Claude's one-shot runs end to end. Two follow-ups
-build on it.
-
-### Codex recording
-
-Codex's one-shot runs (`codex exec --json`) must produce a helper session with
-the same contents: the prompt, the event stream as history, the failure, the
-usage. What the Codex story has to supply is the agent-specific part only:
-
-- **Its events as session records.** `exec --json` is not the `app-server`
-  protocol a Codex session speaks, so the session parser cannot be reused as
-  Claude's is. Its items (`agent_message`, `reasoning`, `error`, `todo_list`,
-  and the tool items that abort the run) have to be mapped onto the same
-  record types a Codex session writes, so the history reads the same way.
-- **Its usage.** The token counts `exec` reports, on the Anthropic convention
-  (cached input subtracted out, as `agent/codex/usage.go` does for sessions);
-  no cost, since Codex reports none.
-- **Its failures**, which the reader already tells apart (auth refusal by its
-  `401`, tool-use abort, turn failure, exit without a turn end), recorded as
-  Claude's are.
-
-Everything that is not agent-specific — creating the session, writing the
-prompt record, ending the turn, refusing input, the list parameter — is the
-server story's and is reused unchanged. Until the Codex story lands, a Codex
-one-shot run is still performed but not recorded; that gap is
-the only behaviour difference between the two agents.
+the recording, and records both agents' one-shot runs end to end — each agent
+supplies only the mapping of its own output onto session records
+([code/agent-integration.md](code/agent-integration.md#recording-a-run)).
+What remains is the frontend.
 
 ### Frontend
 

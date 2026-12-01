@@ -4,54 +4,15 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/pockode/server/agent"
+	"github.com/pockode/server/agent/oneshottest"
 	"github.com/pockode/server/cliprofile/cliprofiletest"
 	"github.com/pockode/server/session"
 )
 
-// fakeRecorder keeps what a runner hands a recording.
-type fakeRecorder struct {
-	startErr error
-
-	recordMu sync.Mutex
-	started  []agent.OneShotRun
-	events   []agent.AgentEvent
-	usage    []session.UsageReport
-	ends     []error
-}
-
-func (r *fakeRecorder) StartRecording(_ context.Context, run agent.OneShotRun) (agent.OneShotRecording, error) {
-	r.recordMu.Lock()
-	defer r.recordMu.Unlock()
-	r.started = append(r.started, run)
-	if r.startErr != nil {
-		return nil, r.startErr
-	}
-	return r, nil
-}
-
-func (r *fakeRecorder) Record(event agent.AgentEvent) {
-	r.recordMu.Lock()
-	defer r.recordMu.Unlock()
-	r.events = append(r.events, event)
-}
-
-func (r *fakeRecorder) AddUsage(report session.UsageReport) {
-	r.recordMu.Lock()
-	defer r.recordMu.Unlock()
-	r.usage = append(r.usage, report)
-}
-
-func (r *fakeRecorder) End(runErr error) {
-	r.recordMu.Lock()
-	defer r.recordMu.Unlock()
-	r.ends = append(r.ends, runErr)
-}
-
-func runRecordedOneShot(t *testing.T, output string, rec *fakeRecorder) (string, error) {
+func runRecordedOneShot(t *testing.T, output string, rec *oneshottest.Recorder) (string, error) {
 	t.Helper()
 	f := cliprofiletest.New(t)
 	cliprofiletest.FakeOnPath(t, Binary)
@@ -78,23 +39,23 @@ const (
 // text a session's turn would hold, the turn's ending, and what the CLI said
 // it cost.
 func TestRunOneShot_RecordsAnAnsweredRun(t *testing.T) {
-	rec := &fakeRecorder{}
+	rec := &oneshottest.Recorder{}
 	answer, err := runRecordedOneShot(t, strings.Join([]string{recordInit, recordAnswered, recordResult}, "\n")+"\n", rec)
 	if err != nil || answer != "Add Div" {
 		t.Fatalf("RunOneShot = %q, %v; want the answer", answer, err)
 	}
 
-	if len(rec.started) != 1 {
-		t.Fatalf("recording started %d times, want once", len(rec.started))
+	if len(rec.Started) != 1 {
+		t.Fatalf("recording started %d times, want once", len(rec.Started))
 	}
-	run := rec.started[0]
+	run := rec.Started[0]
 	if run.AgentType != session.AgentTypeClaude || run.Prompt != "Write the commit message." || run.Model != "sonnet" {
 		t.Errorf("recording started for %+v", run)
 	}
 
 	var text string
 	var done bool
-	for _, ev := range rec.events {
+	for _, ev := range rec.Events {
 		switch e := ev.(type) {
 		case agent.TextEvent:
 			text += e.Content
@@ -103,19 +64,19 @@ func TestRunOneShot_RecordsAnAnsweredRun(t *testing.T) {
 		}
 	}
 	if text != "Add Div" || !done {
-		t.Errorf("recorded events = %#v, want the answer and the turn's end", rec.events)
+		t.Errorf("recorded events = %#v, want the answer and the turn's end", rec.Events)
 	}
 
-	if len(rec.usage) != 1 {
-		t.Fatalf("usage = %+v, want one report", rec.usage)
+	if len(rec.Usage) != 1 {
+		t.Fatalf("usage = %+v, want one report", rec.Usage)
 	}
-	u := rec.usage[0]
+	u := rec.Usage[0]
 	if u.Added.InputTokens != 12 || u.Added.OutputTokens != 4 || u.AddedCostUSD == nil || *u.AddedCostUSD != 0.002 || u.ContextTokens != 15 || u.ContextWindow != 200000 {
 		t.Errorf("usage = %+v", u)
 	}
 
-	if len(rec.ends) != 1 || rec.ends[0] != nil {
-		t.Errorf("ends = %v, want one, with no error", rec.ends)
+	if len(rec.Ends) != 1 || rec.Ends[0] != nil {
+		t.Errorf("ends = %v, want one, with no error", rec.Ends)
 	}
 }
 
@@ -185,16 +146,16 @@ func TestRunOneShot_RecordsAFailedRun(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rec := &fakeRecorder{}
+			rec := &oneshottest.Recorder{}
 			_, err := runRecordedOneShot(t, c.output, rec)
 			if !c.wantErr(err) {
 				t.Fatalf("RunOneShot error = %v (%T)", err, err)
 			}
-			if !c.recorded(rec.events) {
-				t.Errorf("recorded events = %#v", rec.events)
+			if !c.recorded(rec.Events) {
+				t.Errorf("recorded events = %#v", rec.Events)
 			}
-			if len(rec.ends) != 1 || rec.ends[0] != err {
-				t.Errorf("ends = %v, want once with %v", rec.ends, err)
+			if len(rec.Ends) != 1 || rec.Ends[0] != err {
+				t.Errorf("ends = %v, want once with %v", rec.Ends, err)
 			}
 		})
 	}
@@ -204,12 +165,12 @@ func TestRunOneShot_RecordsAFailedRun(t *testing.T) {
 // there is no recording to end.
 func TestRunOneShot_StopsWhenRecordingCannotStart(t *testing.T) {
 	refused := errors.New("session store is read-only")
-	rec := &fakeRecorder{startErr: refused}
+	rec := &oneshottest.Recorder{StartErr: refused}
 	_, err := runRecordedOneShot(t, recordInit+"\n"+recordAnswered+"\n"+recordResult+"\n", rec)
 	if !errors.Is(err, refused) {
 		t.Fatalf("RunOneShot error = %v, want the recording's", err)
 	}
-	if len(rec.events) != 0 || len(rec.ends) != 0 {
-		t.Errorf("events %v, ends %v; want nothing recorded", rec.events, rec.ends)
+	if len(rec.Events) != 0 || len(rec.Ends) != 0 {
+		t.Errorf("events %v, ends %v; want nothing recorded", rec.Events, rec.Ends)
 	}
 }
