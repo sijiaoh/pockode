@@ -384,8 +384,8 @@ about 640px once the body's padding is taken off: roughly 90 Latin
 characters or 45 CJK ones per line of `prose-sm`, the top of the comfortable
 range for each. One step wider (`max-w-3xl`) runs Latin text past 100 a line,
 and a percentage width would keep growing with the monitor, so the cap stops
-here at every width. It is not a new number either: `DialogShell` caps its
-card and the settings page its column at the same value, for the same reason.
+here at every width. It is not a new number either: the settings page caps
+its column at the same value, for the same reason.
 
 A phone in portrait never reaches the cap: its column is narrower, so `w-full`
 decides the width and the cap is irrelevant. A phone in landscape does — it is
@@ -1207,10 +1207,11 @@ them:
 
 | Surface | Where it listens | What it does with the press |
 |---|---|---|
-| `ConfirmDialog` | `document`, and it calls `stopPropagation` | closes itself — or, while the action it confirmed is still running, swallows the press without closing — and the press never reaches `window` at all |
-| `Sheet` — a message's menu, and every other sheet | `document`, and it calls `stopPropagation` | the same, and it claims the press even while it is refusing to be dismissed — then it swallows without closing |
+| `ConfirmDialog` | `document`, and it calls `stopPropagation` and `preventDefault` | closes itself — or, while the action it confirmed is still running, swallows the press without closing — and the press never reaches `window` at all |
+| `Sheet` — a message's menu, and every other sheet | `document`, and it calls `stopPropagation` and `preventDefault` | the same, and it claims the press even while it is refusing to be dismissed — then it swallows without closing |
 | the full screen viewer's find bar | the viewer's column inside its `Sheet`, and it calls `stopPropagation` | while the bar is open, closes the bar — or, mid-composition, only cancels the composition — and the press never reaches the `Sheet`'s `document` listener, so the next press is the one that closes the viewer |
 | the commit sheet's replace strip (`Replace your message with an AI draft?`) | the strip inside its `Sheet`, and it calls `stopPropagation` | answers `Keep mine` and the press never reaches the `Sheet`'s `document` listener, so the sheet and the message stay |
+| the Files tab's upload conflict dialog (`UploadConflictDialog`) | `document` in the capture phase, and it calls `stopPropagation` and `preventDefault` | answers `Skip`, and the press never gets past the capture phase — so neither `Sidebar`'s `document` listener nor `window` sees it, and the panel it was asked from stays |
 | the Git History search field | the field, and it calls `stopPropagation` | clears the search and closes its row — or, mid-composition, only cancels the composition ([git-history-ui.md](git-history-ui.md#entering-them)) |
 | `ResponsivePanel` — the header's session panel, the worktree and session-filter dropdowns | `document`, and it calls `preventDefault` | closes itself and **marks the press handled**; while open, at every width, it counts itself as covering the page |
 | `Sidebar` — the session drawer, below the expanded tier | `document`, and it calls `preventDefault` | closes itself and **marks the press handled**; while open as a drawer, it counts itself as covering the page |
@@ -1248,8 +1249,12 @@ Two rules, and they are the whole of it:
    either way — `ForkSessionSheet` mid-fork is reachable from that same menu,
    and a key let through there would answer "cancel this" by putting the panel
    away instead. What *cannot* happen is a sheet left over an **overlay**, and
-   what stops that is not `inert` — a sheet is portalled to the body, which
-   `inert` has never reached — but the covering rule below.
+   what stops that is not `inert` — a sheet is portalled out to the overlay
+   root, which `inert` has never reached — but the covering rule below.
+   The shared overlays mark the press with `preventDefault` as well, for the
+   browser rather than for anything here: over a modal `<dialog>` they sit in
+   the raised overlay root, and an unmarked Escape is also a close request to
+   that root ([AGENTS.md](../AGENTS.md#shared-code-pockodeshared)).
 2. **The answer panel listens on `window`, not on `document`, so that it is
    asked last.** Registration order cannot be relied on — the panel mounts
    first, so a `document` listener of its own would run *before*
@@ -1380,9 +1385,10 @@ transcript in `<CoveredSurface covered={transcriptCovered}>`
 sheet in the same flag, that one being raised from a row and living a level up
 only because forking is a session-level request. Without it a fork menu
 opened on a row goes on floating over the overlay that replaced the row, lit and
-clickable, because a portal to `document.body` is the one child that has left the
-DOM and so the one thing `invisible` and `inert` cannot reach. The rule travels
-down the React tree, which the portal did not leave.
+clickable, because a portal (into the overlay root, at the end of `<body>`) is
+the one child that has left the DOM and so the one thing `invisible` and
+`inert` cannot reach. The rule travels down the React tree, which the portal
+did not leave.
 
 Three things about it are deliberate. It **closes** rather than hides, because
 the open flag belongs to the host and coming back has to hand the user the

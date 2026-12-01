@@ -406,7 +406,7 @@ describe("Sheet", () => {
 			expect(document.body.style.overflow).toBe("");
 		});
 	});
-	// A sheet is portalled to `document.body`, so nothing its host does to put
+	// A sheet is portalled to the overlay root, so nothing its host does to put
 	// itself away — `visibility: hidden`, `inert`, either of which travels down
 	// the DOM — reaches it. `CoveredSurface` is the same fact sent down the
 	// React tree, which the portal did not leave.

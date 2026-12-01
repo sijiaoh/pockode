@@ -311,8 +311,8 @@ dragging a file in while reading another is the common case.
 **Only drags whose DOM target is inside the zone count** (`ownDomOnly` on the
 shared [drag hook](file.md#dropping-files-onto-the-tree)). A sheet raised from
 in here — the fork sheet, the CLI sign-in sheet, the full-screen tool viewer —
-is portalled to `document.body`, but its drag events still bubble up the React
-tree to the zone; taking them would put files into a composer behind the sheet
+is portalled out to the overlay root, but its drag events still bubble up the
+React tree to the zone; taking them would put files into a composer behind the sheet
 and draw the overlay under it. Those drags are left to the window guard and
 its "not allowed" cursor. `useIsPageCovered` would have been the wrong test: it
 also counts the composer's own `+` menu and the header's dropdown, so a drag
@@ -330,7 +330,7 @@ aimed at; the chat has nothing to aim at. The overlay is `pointer-events-none`
 (or the drag would be over it rather than the zone) and `aria-hidden`, has no
 animation, and sits inside the zone's `isolate` stacking context: above the
 answer card, level with the `+` menu at `z-50` and drawn over it by being the
-zone's last child, and below the sheets portalled to the body.
+zone's last child, and below the sheets portalled to the overlay root.
 
 ### Pasting
 

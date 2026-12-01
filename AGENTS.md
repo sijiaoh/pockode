@@ -67,7 +67,7 @@ The `packages/shared` package contains UI components, hooks, stores, and utiliti
 
 **Available exports**:
 - Components: `Spinner`, `ConfirmDialog`, `Sheet`, `ReconnectBanner`, `CoveredSurface`, `QrCode` (an SVG drawn dark on white in every theme, from `uqr`'s module matrix), `ErrorBoundary` (keeps a render-time throw inside its subtree; `resetKey` draws the children afresh when what they show changes), `CrashScreen` (the whole-page fallback for a throw nothing nearer caught — web's router error component and web-cluster's root boundary)
-- Hooks: `useMediaQuery`, `useOutsideClick`, `useIsExpanded`, `useHasCoarsePointer`, `useHasFinePointer`, `useCoverPage` (with `LayerHistoryContext`, and `CoverLayerContext` — the layer a caller draws its content in, given around it so a frame inside asks `useIsDrawnOver` about what is over *that* layer rather than taking the layer itself for a cover), `useIsPageCovered`, `useIsDrawnOver` (whether a layer went up over the caller — over the page, or after the `Sheet` it is drawn in, or after a layer passed in; what a page's frame shields itself on, and what a `document` key listener of a layer's own stands down on), `useSecondsUntil`, `useIsInSheet` (whether a `Sheet` is around — something that would open a sheet of its own offers something else there, since sheets do not nest)
+- Hooks: `useMediaQuery`, `useOutsideClick`, `useIsExpanded`, `useHasCoarsePointer`, `useHasFinePointer`, `useCoverPage` (with `LayerHistoryContext`, and `CoverLayerContext` — the layer a caller draws its content in, given around it so a frame inside asks `useIsDrawnOver` about what is over *that* layer rather than taking the layer itself for a cover), `useIsPageCovered`, `useIsDrawnOver` (whether a layer went up over the caller — over the page, or after the `Sheet` it is drawn in, or after a layer passed in; what a page's frame shields itself on, and what a `document` key listener of a layer's own stands down on), `useSecondsUntil`, `useIsInSheet` (whether a `Sheet` is around — something that would open a sheet of its own offers something else there, since sheets do not nest), `useOverlayRoot` (the container an overlay portals into, in place of `document.body`) and `showModalBelowOverlays` (what a modal `<dialog>` is shown with, in place of `showModal()`)
 - Stores: `createAuthStore` (factory function for the auth store, with configurable localStorage keys)
 - Utils: `createLayerHistory` (the layers' history entries, over an app's own history — see `useCoverPage`), `getWebSocketUrl`, `BREAKPOINTS`, `MEDIA_QUERIES`, `hasCoarsePointer`, `credentialParams` / `authFailureReason` / `authRetryAfterMs` (the `auth` RPC contract both frontends share with the server — see [docs/code/authentication.md](docs/code/authentication.md)), `InstalledVersion` / `restartRefusedReason` / `RESTART_NOT_BACK_MS` (the `server.version` / `server.restart` contract, likewise — see [docs/restart-ui.md](docs/restart-ui.md)), `ServerUpdateCheck` / `UpdateCandidate` / `updateFailedReason` / `updateFailureKind` / `updateCandidateName` / `UPDATE_BUDGET_MS` / `UPDATE_RPC_TIMEOUT_MS` (the `server.update_check` / `server.update` contract, and what each failure reason means for the row in both frontends — see [docs/self-update-ui.md](docs/self-update-ui.md)), `CloudLinkStatus` / `CloudLinkFlow` / `isFlowRunning` / `newerFlow` / `isCloudLinkUnavailable` / `hostOf` / `displayUserCode` / `spokenUserCode` (the `cloud_link.*` contract and the rules both frontends read it by — see [docs/code/cloud-account.md](docs/code/cloud-account.md#linking-from-the-ui)), `openDeferredTab` (opens a tab during the click and sends it on once an async step has its address — a login ticket's, say — or to a fallback the caller names when that step fails; false when the browser blocked it), `isPlainClick` (whether a link's click is the plain primary one such a tab is for; any other is left to the link's plain `href`)
 - `@pockode/shared/vitest`: `vitestRuntimeOptions` — the worker and timeout settings every Vitest config spreads in (both `vitest.config.ts` files and `web/vitest.browser.config.ts`), including the wait timeout the projects' test setup reads through `inject("waitTimeout")` — see [docs/testing.md](docs/testing.md#frontend-which-timeout-is-talking-to-you). A separate subpath because it needs Node types, which the browser entry must not pull in; it lives outside `src` for the same reason. It is the one plain-JavaScript file here: vite leaves a config's bare imports external, so Node loads this one itself, and Node before 22.18 — which the frontends' `engines: >=22` still admit — cannot read `.ts`.
@@ -119,7 +119,7 @@ invisible to the listener reading this one, and Back leaves the page under it.
 screen.
 
 `CoveredSurface` marks a subtree that something else can be drawn over, and
-every overlay this package portals to `document.body` closes when it is: a
+every overlay this package portals out of the page closes when it is: a
 portal is the one child that has left the DOM, so the `visibility: hidden` and
 the `inert` a covered surface puts on itself reach everything *but* the sheet it
 raised, which goes on floating over whatever the user navigated to. Its hook,
@@ -130,6 +130,35 @@ itself (the chat's answer panel) leaves the user where they were, and a sheet
 they opened is still theirs to finish. The one surface that uses it today, and
 what the distinction costs there, is in
 [docs/answering-ui.md](docs/answering-ui.md#who-owns-the-dismissing-click).
+
+Every overlay is portalled into one element, the overlay root
+(`useOverlayRoot(active)`), never straight to `document.body`, and every modal
+`<dialog>` is shown with `showModalBelowOverlays(dialog)`, never with
+`showModal()`. A modal dialog is in the browser's top layer: above anything
+z-index can reach, and everything outside it inert — so a sheet opened from
+inside one, or already open when it went up, would be drawn under it, dead,
+while still holding its Back entry and the scroll lock. The root is a
+`<dialog>` that is laid flat (`display: contents`, no box, the overlays
+stacking by z-index with the page exactly as from the body) until an overlay is
+up while such a dialog is open; then it is raised into the top layer above that
+dialog, overlays and all, without moving them. Bypassing either half is silent
+until the two meet: a portal to the body draws under the dialog, and a bare
+`showModal()` draws over every overlay. `Sheet`, `ConfirmDialog` and the
+project's own overlays already use the root; the design is in the module's own
+doc comment (`packages/shared/src/hooks/useOverlayRoot.ts`).
+
+Two obligations come with a raised root. An overlay that closes on Escape marks
+the key with `preventDefault`, not only `stopPropagation`: an unmarked Escape is
+also a close request to the root, which refuses it only so often before the
+browser forces it shut (it is raised straight back, but focus jitters). And a
+dialog shown through it is closed before it is taken out of the document — a
+removed dialog sends no `close`, so the overlays stay raised over nothing until
+they next change. `web/tests/overlayRoot.test.ts` holds the routing across all
+three source roots — every `createPortal` target, every `fixed` box, every
+append to `<body>`, every `showModal()` — with its exceptions (in-page portal
+slots, the app shell's own fixed parts) listed in that file with a reason each;
+`web/src/components/ui/overlayRoot.browser.test.tsx` holds the stacking itself
+in Chromium and WebKit.
 
 `useOutsideClick` hands its callback the event beside the target, and an overlay
 with no backdrop of its own has to `stopPropagation` on the press it closes on:

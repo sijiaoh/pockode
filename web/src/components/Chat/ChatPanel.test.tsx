@@ -6044,11 +6044,11 @@ describe("ChatPanel", () => {
 		/** The menu `openMenu` raises. */
 		const menu = () => screen.queryByRole("dialog", { name: "Your message" });
 
-		// Both sheets below are portalled to the body, which is the whole of the
-		// problem: `invisible` and `inert` travel down the DOM, and a portal is
-		// the one child that has left it. Without the rule they go on floating
-		// over the overlay, lit and clickable, describing a conversation that is
-		// no longer on the screen. Reached by a navigation and only by one — the
+		// Both sheets below are portalled to the overlay root, which is the whole
+		// of the problem: `invisible` and `inert` travel down the DOM, and a
+		// portal is the one child that has left it. Without the rule they go on
+		// floating over the overlay, lit and clickable, describing a conversation
+		// that is no longer on the screen. Reached by a navigation and only by one — the
 		// sheet's own backdrop swallows every press in the app — so: Android's
 		// back button, or an iOS swipe back, onto a URL that carries an overlay.
 		it("takes the message menu away with the transcript an overlay covers", async () => {

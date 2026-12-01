@@ -1,4 +1,9 @@
-import { useCoverPage, useIsDrawnOver, useOutsideClick } from "@pockode/shared";
+import {
+	useCoverPage,
+	useIsDrawnOver,
+	useOutsideClick,
+	useOverlayRoot,
+} from "@pockode/shared";
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -140,6 +145,11 @@ function ResponsivePanel({
 		};
 	}, [isOpen, mobile]);
 
+	// Only the drawer leaves for the overlay root: the dropdown hangs off its
+	// trigger, so it is already wherever the trigger is — inside a dialog when
+	// the trigger is.
+	const overlayRoot = useOverlayRoot(isOpen && mobile);
+
 	if (!isOpen) return null;
 
 	const desktopPositionClass =
@@ -210,7 +220,7 @@ function ResponsivePanel({
 				/>
 				{content}
 			</>,
-			document.body,
+			overlayRoot,
 		);
 	}
 
