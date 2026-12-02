@@ -23,10 +23,7 @@ export function useGitChangeCount(): number | undefined {
 	}, [status]);
 }
 
-/**
- * The count as it is spoken — by the Git tab's badge and by the chat's review
- * row, which show the same number and so must say it the same way.
- */
+/** The count as the Git tab's badge speaks it, in place of the bare number. */
 export function describeChangeCount(count: number): string {
 	return `${formatBadgeCount(count)} changed ${count === 1 ? "file" : "files"}`;
 }

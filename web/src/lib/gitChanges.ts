@@ -263,23 +263,6 @@ export function orderChanges(
 }
 
 /**
- * Where a review entered from outside a file starts: the first file in review
- * order, on the side `reviewSideOf` opens — the chat's review row starts here
- * (docs/agent-handoff-ui.md §2.5). Not necessarily the list's first row, which
- * is the first conflict or unstaged change.
- * Null for a clean tree.
- */
-export function firstReviewTarget(
-	files: ChangedFile[],
-	view: ChangesView,
-): { path: string; staged: boolean } | null {
-	const [first] = orderChanges(files, view);
-	return first
-		? { path: first.path, staged: reviewSideOf(first, false) }
-		: null;
-}
-
-/**
  * The file after (`1`) or before (`-1`) `path` in the current list, found by
  * position in the order rather than by index: `path` need not be in `files`
  * any more, and a file added or dropped elsewhere meanwhile never makes the

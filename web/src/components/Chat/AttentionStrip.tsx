@@ -5,20 +5,17 @@ import {
 	CircleHelp,
 	CornerDownRight,
 	Eye,
-	FileDiff,
 	Hourglass,
 	Lock,
 	X,
 } from "lucide-react";
 import {
 	type MouseEvent,
-	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
-import { describeChangeCount } from "../../hooks/useGitChangeCount";
 import { ACTIVITY_VIEW, watchingLabel } from "../../lib/activity";
 import { hasProcess, isLiveRun } from "../../lib/subagentRun";
 import { toolRunLook } from "../../lib/toolRun";
@@ -134,14 +131,6 @@ interface Props {
 	watchedStories?: WatchedStory[];
 	/** Opens a watched story's detail, from the row's Details list. */
 	onOpenWorkDetail?: (workId: string) => void;
-	/**
-	 * The worktree's changed files, passed only while the review row may show —
-	 * a gate the caller holds, because the same flag keeps the count live
-	 * (docs/agent-handoff-ui.md §2.3). Absent or 0, the row does not exist.
-	 */
-	changeCount?: number;
-	/** Opens the review at the first changed file. */
-	onReview?: () => void;
 }
 
 /**
@@ -502,49 +491,10 @@ function WatchingRow({
 }
 
 // One line that truncates part of its statement, where the other rows wrap:
-// the review row, whose action has to stay beside the count it acts on, and the
-// background row naming its task, whose name is cut so that "nothing to
+// the background row naming its task, whose name is cut so that "nothing to
 // answer" never is.
 const ONE_LINE =
 	"mx-auto flex max-w-3xl items-center justify-center gap-1.5 px-3 py-2 text-th-text-muted text-xs";
-
-/**
- * The lowest row of all: the agent is idle and left files changed. It says the
- * worktree's live state, never the turn's — the transcript's change cards are
- * that history — so it goes the moment the tree is clean or a turn opens
- * (docs/agent-handoff-ui.md §2). No `aria-live`, like the tab's badge: the
- * count reaches a screen reader when the reader reaches the row.
- */
-function ReviewRow({
-	count,
-	onReview,
-}: {
-	count: number;
-	onReview: () => void;
-}) {
-	// The count is what the button acts on, and a reader tabbing to it skips
-	// the statement beside it.
-	const countId = useId();
-	return (
-		<div className={STRIP_FRAME}>
-			<div className={ONE_LINE}>
-				<FileDiff className="size-3 shrink-0" aria-hidden="true" />
-				<span id={countId} className="min-w-0 truncate">
-					{describeChangeCount(count)}
-				</span>
-				<span aria-hidden="true">·</span>
-				<button
-					type="button"
-					aria-describedby={countId}
-					onClick={onReview}
-					className={`${STRIP_ACTION} shrink-0`}
-				>
-					Review
-				</button>
-			</div>
-		</div>
-	);
-}
 
 /**
  * One line between the transcript and the composer, saying what needs the user
@@ -582,17 +532,14 @@ function AttentionStrip({
 	promptError,
 	watchedStories,
 	onOpenWorkDetail,
-	changeCount,
-	onReview,
 }: Props) {
 	const blocker =
 		turn.phase === "blocked" ? leadingBlocker(turn.blockers ?? []) : undefined;
 	const unanswered = turn.unanswered?.length ?? 0;
 
-	// The line is one of six things, and the branches below are in that order:
+	// The line is one of five things, and the branches below are in that order:
 	// permission, unanswered questions, the send receipt, then a background wait
-	// or the stories being watched — two activity leaves, so never both — and
-	// last the files the idle agent left changed.
+	// or the stories being watched — two activity leaves, so never both.
 	//
 	// A permission request comes first, and now for a sharper reason than
 	// precedence: it is the only row the composer is disabled under, and the only
@@ -741,11 +688,6 @@ function AttentionStrip({
 					onOpenWorkDetail={onOpenWorkDetail}
 				/>
 			);
-		}
-		// Last, and in practice alone: the caller only passes a count while no
-		// turn is open, nothing is watched and no question waits.
-		if (changeCount && onReview) {
-			return <ReviewRow count={changeCount} onReview={onReview} />;
 		}
 		return null;
 	}
