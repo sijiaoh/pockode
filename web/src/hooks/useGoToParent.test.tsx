@@ -90,7 +90,7 @@ describe("useGoToParent", () => {
 		expect(behind()).toEqual([CHAT]);
 	});
 
-	// The chat's review row: no list behind the review.
+	// A review opened from outside the list: no list behind it.
 	it("puts the list in place of the files when it is not behind them", async () => {
 		const { up, here, behind, history } = setup([
 			CHAT,

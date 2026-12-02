@@ -190,7 +190,6 @@ Staged 1                 [Unstage all]
 - The `sr-only` hint `Stage a file to commit` stays sr-only by git-ui.md's test, at any scroll: with nothing staged every row on screen carries a `+` stage button, the list opens on `Stage all` and ends on `No staged changes.` right above the bar. The Staged group alone would not pass — a long Unstaged list scrolls it out of view.
 - `Commit n files` opens the existing commit sheet. n is the root repository's staged count, as before.
 - The bar and the sheet stay siblings, so a refresh that empties the tree does not unmount a half-written message ([git-ui.md](git-ui.md#commit)).
-- The chat's [review row](agent-handoff-ui.md#25-pressing-review) starts at the first file in review order, through `firstReviewTarget` in `lib/gitChanges.ts` — not necessarily the list's first row, which is the first conflict or unstaged change.
 
 ### Clean, loading, failed
 
@@ -268,7 +267,7 @@ The left button acts on **the side on screen**, the primary on **the file**:
 - **`Discard file`** opens the existing `ConfirmDialog` with the single-file copy. It discards the unstaged side only, as discard always has, so on a partly staged file the dialog reads `Discard unstaged changes?` and says the staged changes are kept ([git-ui.md](git-ui.md#discard)). On success the layer moves to the next file — replacing, since the discarded file has no review left to come back to — or to the list when it was the last.
 - **`Unstage`** queues `git.reset` and stays on the file, on its unstaged side; the buttons then follow the tables again. A staged side has nothing to discard, so the left slot offers the undo of staging instead — the same rule as the action sheet.
 - **Each file is a history entry.** `‹ ›`, `Next` and `Stage & next` **push**: the next file is a page the reader moved to, so Back returns to the file before it, one at a time ([project-ui.md §5.1](project-ui.md#51-back-up-and-replace)). A file staged in passing is still there to come back to — its side follows on return ([below](#partially-and-fully-staged-files)) — and one that stopped being changed meanwhile is still a readable page ([below](#when-the-list-changes-under-the-review)), so Back never reaches a dead end. At `expanded`, a row tapped in the sidebar's list beside an open review pushes too, as `‹ ›` would; the row of the file already under review adds nothing, and its other side replaces, as the side switch does. **Discard** is the exception: it **replaces**, since the reader's own action has emptied the page, and Back to it would show nothing to decide about.
-- **Leaving** the review — `←`, a commit made from it, discarding its last file, `Back to changes` — goes **up** to the list (`useGoToParent`, [project-ui.md §5.1](project-ui.md#51-back-up-and-replace)), however many files were paged through — and to a list put in the review's place when none is behind it: a link, the chat's review row. So Back after leaving never reopens a committed or discarded file, and never shows the list twice. A leave that answers late — a commit, a discard — moves the reader only if the file that asked is still on screen.
+- **Leaving** the review — `←`, a commit made from it, discarding its last file, `Back to changes` — goes **up** to the list (`useGoToParent`, [project-ui.md §5.1](project-ui.md#51-back-up-and-replace)), however many files were paged through — and to a list put in the review's place when none is behind it, as after a link. So Back after leaving never reopens a committed or discarded file, and never shows the list twice. A leave that answers late — a commit, a discard — moves the reader only if the file that asked is still on screen.
 
 ### Review order
 
@@ -282,7 +281,7 @@ The left button acts on **the side on screen**, the primary on **the file**:
 
 ### Partially and fully staged files
 
-The review layer keeps the diff route's two sides — the route still names a path and which side is on screen. A list row opens its own side, so a partly staged file's Staged row opens the staged side. Everything else — `‹ ›`, `Stage & next`, the chat's review row — picks a *file*, and the side follows it:
+The review layer keeps the diff route's two sides — the route still names a path and which side is on screen. A list row opens its own side, so a partly staged file's Staged row opens the staged side. Everything else — `‹ ›`, `Stage & next` — picks a *file*, and the side follows it:
 
 | File | Side opened | Side switch |
 |---|---|---|

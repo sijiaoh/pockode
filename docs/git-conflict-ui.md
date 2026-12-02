@@ -293,8 +293,6 @@ Every write the workspace offers, reviewed. "Disabled" keeps the control in plac
 
 The server refuses the stopped writes on its own as well — commit, amend, checkout, new branch, branch delete and pull while an operation is in progress, and stage, unstage (whole or by hunk) or discard of a conflicted path ([git.md](git.md#writes-refused-during-an-operation)) — so a client that has not yet seen the operation begin meets a sentence naming it, not git's refusal or, worse, its consent. Both are refusals, read by code in `utils/gitErrors.ts` and shown without `Details`: `This worktree is in the middle of a rebase. Abort it, or let the agent finish it.` (`-32006`) and `Nothing was discarded: a.ts has unresolved conflicts.` (`-32007`; `staged` / `unstaged` for the other two writes). A write refused as busy behind an abort reads `This worktree is busy aborting an operation. Try again once it finishes.`
 
-The chat's review row is unchanged; a conflict-aware version of it is left for later.
-
 ## The sidebar's Git tab
 
 The tab holds the list at every width, and with it the whole banner and its actions ([above](#the-banner)). A conflicted file is one press away: its row in the banner, or the Conflicts group of the Changes list. In the drawer, a press on either closes the drawer onto the file's review, which draws the conflict; `Resolve with agent` closes it once the draft lands ([sidebar-ui.md](sidebar-ui.md#which-presses-close-the-drawer)). The tab badge is unchanged: conflicted files are already in its count.

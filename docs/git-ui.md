@@ -53,7 +53,7 @@ No `←` is a segment press: every one in the workspace goes up through `useGoTo
 
 ### The segment is the sidebar's
 
-**The Git segment is the sidebar's own state, like which sidebar tab is selected — not a place in history.** The route turns the tab to its segment when it arrives somewhere new — a list URL, a detail of another list, a detail opened from a list URL (the chat's review row), a link, another worktree; a press on a segment never navigates (`GitTabLists` in `Git/GitTab.tsx`). Between arrivals the tab stays at the segment it was turned to, beside a detail of another list, a session or a file: the reader who turns from Changes to History beside a review keeps the review, and stepping on to the next file does not turn the list back. This is unlike the Stories screen, where the segment is the only thing that changes what is on screen and so is a place ([project-ui.md §5](project-ui.md#5-where-the-segment-lives)). It is also what keeps the drawer up: a push from the drawer, a layer over the page, would go back over the drawer's entry first and take it down under the press ([project-ui.md §5.2](project-ui.md#52-back-closes-the-topmost-layer)).
+**The Git segment is the sidebar's own state, like which sidebar tab is selected — not a place in history.** The route turns the tab to its segment when it arrives somewhere new — a list URL, a detail of another list, a detail opened from a list URL, a link, another worktree; a press on a segment never navigates (`GitTabLists` in `Git/GitTab.tsx`). Between arrivals the tab stays at the segment it was turned to, beside a detail of another list, a session or a file: the reader who turns from Changes to History beside a review keeps the review, and stepping on to the next file does not turn the list back. This is unlike the Stories screen, where the segment is the only thing that changes what is on screen and so is a place ([project-ui.md §5](project-ui.md#5-where-the-segment-lives)). It is also what keeps the drawer up: a push from the drawer, a layer over the page, would go back over the drawer's entry first and take it down under the press ([project-ui.md §5.2](project-ui.md#52-back-closes-the-topmost-layer)).
 
 The same goes for what the list writes besides its segment: beside or over a page that is not that same list, History's range, search and file filter, and the Changes row's `History of this file` from any page, stay in the tab rather than in the URL ([git-history-ui.md](git-history-ui.md#entering-them)). A commit picked from the list carries the list on screen as its origin (`onSelectCommit(hash, origin)`), not the route's, which names another list or none. In another worktree the tab drops the search and file filter, as a worktree switch from the workspace does.
 
@@ -187,7 +187,7 @@ The composer is under every detail, so the bottom of the screen is shared. Where
 
 ### Arriving at Git
 
-**Arriving at Git turns the sidebar to its Git tab.** A route arrived at from outside the tab — the chat's review row, a link, a deep link on load, Back — would otherwise leave that tab off screen: a list URL would show nothing of Git at all, and a detail would light a row nobody sees, in a drawer that opens on Sessions. So `SessionSidebar` hands `TabbedSidebar` a `reveal` request for `"git"` each time it arrives, and the tab bar turns to it:
+**Arriving at Git turns the sidebar to its Git tab.** A route arrived at from outside the tab — a link, a deep link on load, Back — would otherwise leave that tab off screen: a list URL would show nothing of Git at all, and a detail would light a row nobody sees, in a drawer that opens on Sessions. So `SessionSidebar` hands `TabbedSidebar` a `reveal` request for `"git"` each time it arrives, and the tab bar turns to it:
 
 - **On arriving, not as a lock.** What counts is coming to a Git route from none — from a session, a file — and opening a detail from a list URL, which is the chat. Moving between details (the next file, a commit's file) does not, and neither does a detail's `← Back to chat` onto its list URL, so a user who turns to Sessions with a diff open stays there, through Back as well; opening another detail from the chat then is a new arrival. Turning the tab sends no refresh signal, unlike a press on the tab: a refresh is the user asking for one.
 - **A collapsed column stays collapsed; the drawer opens for a list URL.** At `expanded` the tab turns behind a collapsed column and the column is not brought up: a user who collapsed it wanted the width. Below `expanded` a list URL arrived at from outside Git — not a detail, and not a detail's `←` onto its list URL — opens the drawer on the tab, since the chat under it would otherwise show nothing of Git (`onGitListArrival` from `SessionSidebar`, `handleGitListArrival` in `AppShell`). On the arrival only: the user who closes the drawer stays on the chat, and it opens again only when a list URL arrives again. A detail arriving turns the tab behind the closed drawer and leaves it closed: the detail is on screen.
@@ -632,8 +632,7 @@ out. Stale is the right of the two: the number is behind, but "some files
 changed" is still closer to the truth than "nothing changed".
 
 The badge is `aria-hidden` and the number reaches a screen reader through the
-tab button's own label instead (`Git, 5 changed files`) — and the chat's review
-row reads the same number, in the same words (`describeChangeCount`) — through the same
+tab button's own label instead (`Git, 5 changed files`, `describeChangeCount`) — through the same
 truncation the eye gets — `formatBadgeCount` is exported from `ui/BadgeCount`
 rather than the `99+` rule being written twice. There is deliberately **no
 `aria-live`**: while an agent is editing files the count moves every few
@@ -669,8 +668,7 @@ So it runs while somebody can read the answer, and stops otherwise:
 ```typescript
 enabled: isGitRepo && (
   (!SidebarContent && isOpen) ||
-  gitLayer !== null ||
-  reviewRowCanShow
+  gitLayer !== null
 )
 ```
 
@@ -695,13 +693,6 @@ enabled: isGitRepo && (
   than two. It stands outside the
   `!SidebarContent` term on purpose: a custom sidebar takes away the badge, not
   the workspace.
-- `reviewRowCanShow` — **the chat's review row may show**: the strip's
-  `N changed files · Review` reads the same count, on a phone with the drawer
-  closed. `ChatPanel` owns the gate and reports it up through `AppShell`; it is
-  only true while no turn is open, so a turn ending resubscribes and refetches
-  at the moment the row may appear. Outside `!SidebarContent` like the
-  workspace's term
-  ([agent-handoff-ui.md §2.4](agent-handoff-ui.md#24-keeping-the-count-live)).
 
 Re-enabling resubscribes, and `useGitWatch` refreshes on `onSubscribed`, so
 opening the drawer, expanding the column or entering the workspace shows a

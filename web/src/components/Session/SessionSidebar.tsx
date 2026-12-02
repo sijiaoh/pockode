@@ -48,11 +48,6 @@ interface Props {
 	 * with this sidebar turned to its Git tab — for the drawer to open on it.
 	 */
 	onGitListArrival?: () => void;
-	/**
-	 * Whether the chat's strip may show its review row, which reads the same
-	 * count as the tab's badge. Reported by the chat, which owns the gate.
-	 */
-	reviewRowCanShow?: boolean;
 	/** See `FilesTab`'s. */
 	onSelectFile: (path: string, line?: number) => void;
 	activeFilePath: string | null;
@@ -88,7 +83,6 @@ function SessionSidebar({
 	gitNavigation,
 	onGitListShownChange,
 	onGitListArrival,
-	reviewRowCanShow = false,
 	onSelectFile,
 	activeFilePath,
 	activeFileEdit,
@@ -121,10 +115,7 @@ function SessionSidebar({
 	// stops watching exactly as a closed drawer does — and an extension's
 	// sidebar has no badge to feed. The Git workspace is read whatever sidebar
 	// is beside it, open or not, so it is watched on its own term: without it
-	// its lists would freeze under the reader. The chat's review row reads the
-	// count too, on a phone with the drawer closed, and is on its own term for
-	// the same reason; it is only true while no turn is open, so a turn ending
-	// resubscribes and refetches at the moment the row may appear.
+	// its lists would freeze under the reader.
 	// See docs/git-ui.md, *Who subscribes to `git.changed`*.
 	const queryClient = useQueryClient();
 	const refreshGit = useCallback(
@@ -133,9 +124,7 @@ function SessionSidebar({
 	);
 	useGitWatch({
 		onChanged: refreshGit,
-		enabled:
-			isGitRepo &&
-			((!SidebarContent && isOpen) || gitLayer !== null || reviewRowCanShow),
+		enabled: isGitRepo && ((!SidebarContent && isOpen) || gitLayer !== null),
 	});
 
 	const gitChangeCount = useGitChangeCount();
@@ -198,9 +187,9 @@ function SessionSidebar({
 
 	// A Git route goes with this tab — a detail's row is lit in it, and a
 	// list URL is the chat with the tab beside or over it — so arriving at one
-	// turns to the tab, whatever made the arrival (the chat's review row, a
-	// link, Back): without it the lit row is off screen. Arriving is coming to
-	// Git at all, or opening a detail from a list URL. Moving between details,
+	// turns to the tab, whatever made the arrival (a link, Back): without it
+	// the lit row is off screen. Arriving is coming to Git at all, or opening
+	// a detail from a list URL. Moving between details,
 	// or leaving one for its list's URL, is not: the user may have turned
 	// elsewhere since, and is not pulled back. A list URL arrived at from
 	// outside Git is also told to the shell, which opens the drawer for it:

@@ -1,15 +1,16 @@
 # Agent Handoff UI
 
-Two halves of one loop between the chat and the Git workspace:
+How a surface outside the chat (today: the Git workspace) hands the agent a
+piece of work. It writes a prepared message into a session's composer — the one
+already under the page, or the chat's, which it takes the user to. **It never
+sends.** The user reads what will go out, edits it, and presses Send.
 
-- **Prefill handoff** — how a surface outside the chat (today: the Git
-  workspace) hands the agent a piece of work. It writes a prepared message into
-  a session's composer — the one already under the page, or the chat's, which
-  it takes the user to. **It never sends.** The user
-  reads what will go out, edits it, and presses Send.
-- **The review row** — the way back. When the agent is idle and the worktree
-  has uncommitted changes, the chat's attention strip says so and offers the
-  Git workspace's review.
+The way back — from the chat to what the agent changed — is not an entry of its
+own: each turn's changes card in the transcript records what it changed
+([tool-call-ui.md](tool-call-ui.md#the-turns-changes)), and the Git tab's badge
+says what is uncommitted now ([git-ui.md](git-ui.md#the-change-count-on-the-tab)).
+The chat's attention strip deliberately has no row for it
+([§2](#2-decisions-not-to-lose), decision 5).
 
 The handoff is a mechanism, not an entry point. The entries that use it each
 belong to their own design — today asking the agent about selected lines
@@ -21,7 +22,7 @@ in-progress operation's `Resolve with agent` and the conflict view's `Ask agent`
 commit menu's `Ask AI to revert`
 ([git-history-ui.md](git-history-ui.md#ask-ai-to-revert)). This file says only
 what every one of them gets by calling
-it. The review row is the one entry this file does define.
+it.
 
 Copy below is the UI's English.
 
@@ -40,14 +41,6 @@ Copy below is the UI's English.
   [discarded-messages-ui.md §5](discarded-messages-ui.md#5-what-restoring-does)
   already set for *Restore to input*. Appending is the same operation there and
   here, so they share one function.
-- **The review row is live state, not an event.** It is drawn from the
-  worktree's `git.status` as it is now. It is never written into history, never
-  attached to a turn, and never left behind in the transcript. A card saying
-  "5 files changed" would be wrong as soon as the user commits one
-  ([AGENTS.md](../AGENTS.md), "Events are events, state is state"). What a turn
-  did is already recorded by `TurnChangesCard`
-  ([tool-call-ui.md](tool-call-ui.md#the-turns-changes)). This row says
-  something different: what is uncommitted right now.
 
 ## 1. Prefill handoff
 
@@ -276,173 +269,7 @@ send mid-turn is the user's call, in the composer.
 | Creating the session | `lib/sessionCreate.ts` (`createSession`) | The one create `useSession` and the handoff share, so concurrent callers join one request |
 | The ring | `.composer-arrival` in `index.css` | A keyframe animation, so the ring is there at once and only its going fades |
 
-## 2. The review row
-
-### 2.1 What it says
-
-A row of the attention strip ([answering-ui.md §2](answering-ui.md#2-the-strip)),
-in the strip's own vocabulary: one line, centred, `text-xs`, muted, a `size-3`
-glyph, and a text action.
-
-```
-         ⧉ 5 changed files · Review
-    [+] [ Type a message...        ] [↑]
-```
-
-| Part | Content |
-|---|---|
-| Glyph | `FileDiff`, muted, `aria-hidden`. It is the glyph `TurnChangesCard` uses for files a turn changed, so "changed files" looks the same in the transcript and below it |
-| Statement | `describeChangeCount(n)`: `1 changed file`, `5 changed files`, `99+ changed files`. These are the badge's own words and truncation ([git-ui.md](git-ui.md#the-change-count-on-the-tab)) |
-| Action | **Review**, the strip's underlined text action with `touch-target`. It is not the filled button that **Answer** uses: that one is the strip's single call to action, and this row is a way to *look* at something, like Details and the jumps. No `›`: the strip's text actions carry no chevrons |
-
-The story's draft wording was `N 个改动 · 审阅 ›`. The final copy is the shape
-above: the count in the badge's words, so the tab, its `Changes` entry and this
-row never phrase one number three ways, and the action in the strip's grammar.
-
-**No diffstat.** The sidebar's `+142 −37` would fit at 360px, but the row
-answers "is there something to review", and the count answers that. Line
-totals are one tap away, in the list header.
-
-### 2.2 Its rank
-
-The row is the strip's **lowest** and is shown only when nothing else is shown.
-
-| # | Row | |
-|---|---|---|
-| 1 | permission | unchanged |
-| 2 | questions | unchanged |
-| 3 | receipt | unchanged |
-| 4 | background / watching | unchanged |
-| 5 | **review** | new |
-
-The table in [lifecycle-ui.md §2.2](lifecycle-ui.md#22-chat-the-attention-strip)
-carries this row, with a link here. As with the question row, only
-the rank is decided there.
-
-In practice the gate in [§2.3](#23-when-it-is-shown) already excludes rows 1, 3
-and 4 (they need an open turn, or `watching`). So the rank only ever settles
-review against questions. Questions win, by being excluded outright rather than
-outranked; the next section explains why.
-
-### 2.3 When it is shown
-
-All of these, evaluated in `ChatPanel` on the same render as the rest of the
-strip:
-
-| Condition | Why |
-|---|---|
-| The composer is on screen: the chat route, not a page that hides it, and not a read-only session | The row sits above the composer. It also tells the agent's user what the agent left, and a read-only session is another worktree's chat over this worktree's tree |
-| The project is a git repository (`isGitRepo` confirmed) | Otherwise there is no workspace to open ([git-ui.md](git-ui.md#projects-without-a-repository)) |
-| `turnOpen` is false | "The agent is idle". The composer's own test ([lifecycle-ui.md §2.3](lifecycle-ui.md#23-chat-composer-and-stop)), including the optimistic half: the row goes in the same frame the user presses Send, not a round trip later. While a turn runs the files are still moving, and the tail line has the floor |
-| The session's activity is `idle`, which leaves out `watching` and a work's `waiting_children` | A watching chat, or a story waiting on its tasks, is waiting on agents that may be editing this same tree. The watching row says what the chat is waiting for, and that outranks an invitation to review files that are still moving |
-| The session's detail has landed, and a work's session has its work in the work store | Until the detail lands the turn is a placeholder that reads idle whatever the session is doing, so a running session would flash the row for a round trip. A work the store has not paged in costs the activity its wait, so a story waiting on its tasks would read idle too; not knowing, the row stays away |
-| No unanswered questions, panel up or not | The answer panel hides row 2 while it is up, so a lower row would otherwise rise into row 2's place the moment the panel opens. That would put an invitation to leave the chat right under a card asking the user to answer here. With the row excluded, the strip goes empty while the panel is up, which is the one-line movement [answering-ui.md §2](answering-ui.md#2-the-strip) already accepts |
-| The change count is known and ≥ 1 | `useGitChangeCount()` |
-
-It disappears when any of these stops holding: the user sends (instantly, by
-the optimistic half), the user commits or discards down to a clean tree, a
-question arrives, the chat starts watching or waiting on its subtasks.
-
-**Count changes are not announced.** As with the badge, the row has no
-`aria-live`. The number reaches a screen reader when the user reaches the row.
-
-**Stale over absent.** A refresh that fails keeps the last count, the badge's
-rule. A first read that has not answered yet shows no row, because a badge is
-not an error channel and neither is this.
-
-**The worktree's count, not the session's.** Another session working in the
-same worktree adds to it. That is correct: the review page shows the tree, and
-the tree is what will be committed. The row does not try to attribute files to
-this chat. That attribution is history, and `TurnChangesCard` already records it.
-
-### 2.4 Keeping the count live
-
-Today `useGitWatch` (`SessionSidebar`) runs only while the sidebar's tab bar or
-the workspace is on screen ([git-ui.md](git-ui.md#who-subscribes-to-gitchanged)).
-On a phone with the drawer closed, the count would be whatever it was when the
-drawer was last open. So the review row adds a term to that condition:
-
-```typescript
-enabled: isGitRepo && (
-  (!SidebarContent && isOpen) ||
-  gitLayer !== null ||
-  reviewRowCanShow   // the chat's composer is up and turnOpen is false
-)
-```
-
-- **Only while idle.** During a turn the row is hidden whatever the count is, so
-  watching then would cost the server's 3-second poll for nothing.
-- **The turn ending is what refreshes it.** Re-enabling resubscribes, and
-  `useGitWatch` refetches on `onSubscribed`. So the count is fetched fresh at
-  exactly the moment the row may appear, which is when the agent has just
-  stopped writing. Until that answer lands, the cached count is shown, under the
-  stale-over-absent rule above.
-- The flag is computed from the conditions in [§2.3](#23-when-it-is-shown) apart
-  from the count itself. It cannot depend on the answer it enables.
-- `turnOpen` is derived inside `ChatPanel`, and the watch is in
-  `SessionSidebar`, its sibling under `AppShell`. The flag has to cross from one
-  to the other: `ChatPanel` reports it up, and `AppShell` passes it down beside
-  `gitLayer`. It must not be re-derived in the sidebar, where a second
-  copy of the gate could disagree with the one that draws the row.
-- The watch also needs `!SidebarContent` to stay out of this term, as
-  `gitLayer` does: a custom sidebar takes away the badge, not the chat's
-  row.
-- `ChatPanel` reports it through `onReviewRowCanShowChange` from an effect that
-  says `true` while the gate holds and `false` in its cleanup, so a panel that
-  unmounts never leaves the watch on. The strip is handed the count only while
-  the same flag holds (`changeCount`), so the row and the watch read one gate.
-
-### 2.5 Pressing Review
-
-It opens the review layer at the **first file in review order** — by path, in
-the flat/tree order the user last chose, which need not be the Changes list's
-first row, since the list puts conflicts and unstaged changes first:
-`firstReviewTarget` in `lib/gitChanges.ts`, the first file of `orderChanges`
-under the given view plus its side by `reviewSideOf`. The row's
-press is `AppShell`'s `handleOpenReview`, which calls it on the status and the
-view in `gitChangesViewStore` as they are at the press. (The list once had a
-`Review` button of its own doing the same; it went, a row's press being the way
-into the review — [git-changes-ui.md](git-changes-ui.md#the-list).) The route
-carries the current `session`, so the header's way back names this chat.
-
-- **Push**, like every entry into the workspace. The system Back returns to
-  the chat.
-- **Leaving the review** follows the review's rule: `←` goes up to the Changes
-  list ([project-ui.md §5.1](project-ui.md#51-back-up-and-replace)), whose URL
-  is the chat with the list in the sidebar. Opened from the chat, the review
-  has no list behind it, so the list's URL takes the place of the files read
-  (`useGoToParent`). A commit made in the review ends there too; any unstaged
-  files left are in the sidebar's Changes list, one drawer-open away below
-  `expanded`.
-- The route is the first file across the main area, with the sidebar turned
-  to its Git tab and the file's row lit and brought into view
-  ([git-ui.md](git-ui.md#arriving-at-git)) — the turn is for any detail opened
-  from outside the tab, nothing special for this entry.
-- **The file is not known at render.** It is computed at the press from the
-  status as it is then, so a file committed between render and press is never
-  opened. A cached status nothing has invalidated is used as it is; one that
-  has been invalidated — a `git.changed`, the refetch as a turn ends, a
-  worktree switch landing — is read afresh (a refresh already under way is
-  cancelled first, so the readers' retry backoff does not hold the press up,
-  then `fetchQuery` without retries), so the
-  press never opens a file from before the refresh or from another worktree.
-  If the tree is clean by the time of the press (the row is about to disappear
-  on the next render), the read fails, or a worktree switch is still in flight,
-  the press opens the Changes list instead, which is true in every case and
-  says what failed when something did. A reader who navigated elsewhere while
-  the read was out is left where they went, and one who sent meanwhile stays in
-  the chat: the row's gate closing expires the press.
-
-### 2.6 Width and layout
-
-One shape at every width. The strip's content follows the conversation's
-reading column (`max-w-3xl`), so the row is centred over the composer on a
-desktop as on a phone. At 360px on a coarse pointer the longest form,
-`⧉ 99+ changed files · Review`, is about 170px plus the action's 44px hit area,
-well inside the row. The statement is the part that truncates if anything ever
-must: the action is never cut.
-
-## 3. Decisions not to lose
+## 2. Decisions not to lose
 
 1. **The handoff writes the draft and never sends.** Every AI entry outside the
    chat goes through `usePrefillComposer`. None writes `inputStore` itself, and
@@ -459,11 +286,7 @@ must: the action is never cut.
    on a fine pointer, no keyboard raised on a coarse one, the textarea scrolled
    to the caret, an accent
    ring once, one polite announcement — once nothing covers the page.
-5. **The review row is live state.** It is drawn from `git.status`, never
-   recorded, and gone the moment the condition is.
-6. **Lowest rank, idle only, never beside questions or watching.** It never
-   rises into the questions row's place when the answer panel opens.
-7. **`git.changed` is watched while the row could show.** The turn's end is what
-   refreshes the count.
-8. **Review opens the first file in review order through the list's own function.**
-   Leaving it follows the review's existing rule.
+5. **No review row in the attention strip.** A row saying `N changed files ·
+   Review` above the composer once offered the way back. It went: the chat
+   column's height is worth more than a second copy of what the Git tab's badge
+   and the transcript's changes cards already say.

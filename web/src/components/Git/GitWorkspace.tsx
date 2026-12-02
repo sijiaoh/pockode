@@ -62,7 +62,7 @@ function GitWorkspace({
 	// The page's own, which the store catches up with only after a switch.
 	const urlWorktree = useCurrentWorktree();
 	// Here as well as in the sidebar's Git tab: a detail opened from outside
-	// the list — a link, the chat's review row — arrives in the workspace too.
+	// the list — a link, the chat — arrives in the workspace too.
 	// The two cannot both start one: a fetch running is never started again.
 	useAutoFetch();
 	const mergeHandoff = useSharedMergeHandoff();

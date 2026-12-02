@@ -105,7 +105,6 @@ interface RenderOptions {
 	isOpen?: boolean;
 	isExpanded?: boolean;
 	gitLayer?: GitLayer | null;
-	reviewRowCanShow?: boolean;
 	onGitListArrival?: () => void;
 }
 
@@ -116,7 +115,6 @@ function sidebar(
 		isOpen = true,
 		isExpanded = false,
 		gitLayer = null,
-		reviewRowCanShow = false,
 		onGitListArrival,
 	}: RenderOptions = {},
 ) {
@@ -137,7 +135,6 @@ function sidebar(
 					onSelectBranch: vi.fn(),
 					onRepointBranch: vi.fn(),
 				}}
-				reviewRowCanShow={reviewRowCanShow}
 				onGitListArrival={onGitListArrival}
 				onSelectFile={vi.fn()}
 				activeFilePath={null}
@@ -574,18 +571,6 @@ describe("the git watcher", () => {
 			renderSidebar(vi.fn(), {
 				gitLayer: { type: "git", segment: "history" },
 			});
-			expect(gitWatchEnabled).toBe(true);
-		} finally {
-			resetSidebarUIConfig();
-		}
-	});
-
-	// The chat's review row reads the count on a phone with the drawer
-	// closed, and under an extension's sidebar, which takes the badge only.
-	it("keeps watching while the chat's review row may show", () => {
-		setSidebarUIConfig({ SidebarContent: () => null });
-		try {
-			renderSidebar(vi.fn(), { isOpen: false, reviewRowCanShow: true });
 			expect(gitWatchEnabled).toBe(true);
 		} finally {
 			resetSidebarUIConfig();
