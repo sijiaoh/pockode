@@ -576,3 +576,28 @@ export const useWSStore = create<WSState>()((set, get) => {
 		},
 	};
 });
+
+/**
+ * The browser knows a retry is worth attempting before the timer does: regained
+ * connectivity, or a backgrounded tab coming back, both mean waiting out the
+ * rest of a 30 second backoff is pointless. Going offline is what most often
+ * starts that backoff, since the liveness monitor takes it as death. Mirrors
+ * the web client, down to retrying only while "reconnecting": a refused
+ * credential must not be re-offered on every wake-up.
+ */
+function listenForRecovery(): void {
+	if (typeof window === "undefined") return;
+
+	const retryIfWaiting = () => {
+		const store = useWSStore.getState();
+		if (store.status === "reconnecting") {
+			store.actions.retryNow();
+		}
+	};
+	window.addEventListener("online", retryIfWaiting);
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "visible") retryIfWaiting();
+	});
+}
+
+listenForRecovery();

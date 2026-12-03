@@ -960,6 +960,28 @@ describe("wsStore", () => {
 			expect(useWSStore.getState().status).toBe("connected");
 		});
 
+		// The attempt made while still offline fails into the backoff; coming
+		// back online cuts that short.
+		it("replaces the connection when the browser goes offline", async () => {
+			await connectAndAuth();
+			const dropped = getMockWs();
+
+			window.dispatchEvent(new Event("offline"));
+
+			expect(dropped?.close).toHaveBeenCalled();
+			expect(useWSStore.getState().status).toBe("reconnecting");
+			await vi.advanceTimersByTimeAsync(100);
+			const offlineAttempt = getMockWs();
+			expect(offlineAttempt).not.toBe(dropped);
+			offlineAttempt?.simulateClose();
+
+			window.dispatchEvent(new Event("online"));
+			expect(getMockWs()).not.toBe(offlineAttempt);
+			getMockWs()?.simulateOpen();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(useWSStore.getState().status).toBe("connected");
+		});
+
 		// A server from before `ping` answers it with "method not found".
 		it("takes an error reply to the probe as an answer", async () => {
 			await connectAndAuth();

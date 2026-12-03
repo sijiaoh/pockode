@@ -131,13 +131,21 @@ beforeEach(() => {
 	serverVersion = "test";
 	globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket;
 	return () => {
+		// Each case's store is a module of its own, and its window listeners
+		// outlive the case: left connected or reconnecting, it would answer a
+		// later case's online or offline event with sockets of its own.
+		loadedStore?.getState().actions.disconnect();
+		loadedStore = null;
 		vi.useRealTimers();
 		globalThis.WebSocket = OriginalWebSocket;
 	};
 });
 
+let loadedStore: Awaited<ReturnType<typeof getStore>> | null = null;
+
 async function getStore() {
 	const module = await import("./wsStore");
+	loadedStore = module.useWSStore;
 	return module.useWSStore;
 }
 
@@ -481,6 +489,26 @@ describe("wsStore reconnect attempts", () => {
 		await vi.advanceTimersByTimeAsync(30_000);
 		expect(mockWsInstances.length).toBe(socketsBefore + 1);
 	});
+
+	// A phone wakes with the tab already in front; the user should not watch a
+	// stale screen until the backoff happens to elapse.
+	it("retries at once when a hidden tab becomes visible again", async () => {
+		await connectAndAuth();
+		const setVisibility = (value: DocumentVisibilityState) => {
+			Object.defineProperty(document, "visibilityState", {
+				value,
+				configurable: true,
+			});
+			document.dispatchEvent(new Event("visibilitychange"));
+		};
+		setVisibility("hidden");
+		currentMockWs?.simulateClose();
+		expect(mockWsInstances.length).toBe(1);
+
+		setVisibility("visible");
+
+		expect(mockWsInstances.length).toBe(2);
+	});
 });
 
 // The monitor's own rules are in web's src/test/connectionLiveness.test.ts;
@@ -516,6 +544,28 @@ describe("wsStore liveness", () => {
 		await runTimers();
 		expect(useWSStore.getState().status).toBe("connected");
 		expect(mockWsInstances.length).toBe(2);
+	});
+
+	// The attempt made while still offline fails into the backoff; coming back
+	// online cuts that short.
+	it("replaces the connection when the browser goes offline", async () => {
+		const useWSStore = await connectAndAuth();
+		const dropped = currentMockWs;
+
+		window.dispatchEvent(new Event("offline"));
+
+		expect(dropped?.close).toHaveBeenCalled();
+		expect(useWSStore.getState().status).toBe("reconnecting");
+		const offlineAttempt = currentMockWs;
+		expect(offlineAttempt).not.toBe(dropped);
+		offlineAttempt?.simulateClose();
+		expect(mockWsInstances.length).toBe(2);
+
+		window.dispatchEvent(new Event("online"));
+		expect(mockWsInstances.length).toBe(3);
+		currentMockWs?.simulateOpen();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(useWSStore.getState().status).toBe("connected");
 	});
 
 	it("keeps a connection whose cluster answers the probe with an error", async () => {

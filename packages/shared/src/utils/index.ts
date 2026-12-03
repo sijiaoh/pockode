@@ -26,6 +26,7 @@ export {
 	type ConnectionLiveness,
 	type ConnectionLivenessOptions,
 	LIVENESS_IDLE_MS,
+	LIVENESS_RESUME_SILENCE_MS,
 	LIVENESS_SILENCE_MS,
 	watchConnectionLiveness,
 } from "./connectionLiveness.ts";
