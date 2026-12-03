@@ -218,42 +218,57 @@ function ticketReply(message) {
 	});
 }
 
-// The faces the app asks for first (`--font-sans` / `--font-mono`) and does
-// not ship: without them a shot is in whatever system-ui is on the machine.
-// Served from the pinned `geist` package run.sh installs, at a path of the
-// app's own origin so the page may load them.
+// Geist and Geist Mono from the pinned `geist` package run.sh installs, served
+// at a path of the app's own origin so the page may load them: the templates
+// and tidy's page name them "Geist" / "Geist Mono", which nothing else
+// provides, so without them a shot is in whatever system-ui is on the machine.
 //
 // One static file per weight the app and the templates use, not the variable
 // font: drawn from the variable one, a context now and then — about one in
 // twenty — antialiased its 600 and 700 glyphs a few levels differently from
-// the rest, and every shot it took differed from the last run's.
+// the rest, and every shot it took differed from the last run's. The app ships
+// the variable font itself, under the names its stacks ask for first
+// (packages/shared/src/fonts.css), so the static faces are registered under
+// those names too. Declared after the app's stylesheet, they win every weight
+// they cover, and the outer two cover the rest of the variable font's 100–900
+// (a Markdown h1 is 800) — so the app's own files are never fetched. Outside
+// the app that is what nearest-weight matching did anyway.
 const WEIGHTS = {
 	400: "Regular",
 	500: "Medium",
 	600: "SemiBold",
 	700: "Bold",
 };
-const FAMILIES = {
-	Geist: ["geist", "geist-sans/Geist"],
-	"Geist Mono": ["geist-mono", "geist-mono/GeistMono"],
-};
+const WEIGHT_RANGES = { 400: "100 400", 700: "700 900" };
+const FAMILIES = [
+	{
+		names: ["Geist", "Geist Variable"],
+		slug: "geist",
+		file: "geist-sans/Geist",
+	},
+	{
+		names: ["Geist Mono", "Geist Mono Variable"],
+		slug: "geist-mono",
+		file: "geist-mono/GeistMono",
+	},
+];
 const fontPath = (slug, weight) => `/__walkthrough/fonts/${slug}-${weight}.ttf`;
 export const FONTS = Object.fromEntries(
-	Object.values(FAMILIES).flatMap(([slug, file]) =>
+	FAMILIES.flatMap(({ slug, file }) =>
 		Object.entries(WEIGHTS).map(([weight, name]) => [
 			fontPath(slug, weight),
 			`geist/dist/fonts/${file}-${name}.ttf`,
 		]),
 	),
 );
-export const FONT_FACES = Object.entries(FAMILIES)
-	.flatMap(([family, [slug]]) =>
+export const FONT_FACES = FAMILIES.flatMap(({ names, slug }) =>
+	names.flatMap((family) =>
 		Object.keys(WEIGHTS).map(
 			(weight) =>
-				`@font-face { font-family: "${family}"; src: url(${fontPath(slug, weight)}); font-weight: ${weight}; }`,
+				`@font-face { font-family: "${family}"; src: url(${fontPath(slug, weight)}); font-weight: ${WEIGHT_RANGES[weight] ?? weight}; }`,
 		),
-	)
-	.join("\n");
+	),
+).join("\n");
 
 /**
  * The first match on screen. A phone keeps the sidebar's session list in the

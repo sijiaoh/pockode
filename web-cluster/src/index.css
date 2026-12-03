@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@pockode/shared/fonts.css";
 
 /* Tailwind's automatic source detection stops at the project directory and
  * never enters node_modules, where the `@pockode/shared` workspace link lives —
@@ -117,10 +118,6 @@ body {
  * ============================================================================= */
 
 @theme inline {
-	/* Font families */
-	--font-sans: "Geist", system-ui, sans-serif;
-	--font-mono: "Geist Mono", ui-monospace, monospace;
-
 	/* Backgrounds */
 	--color-th-bg-primary: var(--th-bg-primary);
 	--color-th-bg-secondary: var(--th-bg-secondary);

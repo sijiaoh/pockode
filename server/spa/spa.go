@@ -18,6 +18,15 @@ import (
 // every build, so a missing one is a stale reference rather than an SPA route.
 const assetsPrefix = "assets/"
 
+// Go's built-in table has no font types, so the frontends' self-hosted fonts
+// would be typed by whatever the host's mime.types says — or, on a host with
+// none, served as application/octet-stream.
+func init() {
+	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
+		panic(err)
+	}
+}
+
 // ResolvePath maps a request path to the file to serve. Unknown paths fall back
 // to index.html so client-side routing works, except under assetsPrefix: a
 // missing hashed asset must 404 instead of being answered with HTML the browser

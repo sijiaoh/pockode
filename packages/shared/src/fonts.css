@@ -1,0 +1,24 @@
+/* The app's typefaces, self-hosted: the font files are bundled into the hashed
+ * build output with everything else, so a page load waits on no third party and
+ * tells none about itself. Imported from a stylesheet Tailwind compiles, since
+ * `@theme` means nothing to anything else.
+ *
+ * Upright only: the browser slants the upright face for what little text is
+ * italic, which saves the italic files. Each `@font-face` keeps Fontsource's
+ * `unicode-range`, so a page downloads only the subsets its text needs. Geist
+ * has no CJK subset: Chinese, Japanese and Korean glyphs fall through to the
+ * system fonts after it in the stack, and the only file such text fetches is
+ * the Latin one — a line's metrics come from the stack's first available font,
+ * which for a family split by `unicode-range` is the face covering U+0020 (CSS
+ * Fonts 4, "first available font"). web/src/test/fonts.browser.test.tsx holds
+ * both.
+ *
+ * Fontsource's variable packages register the families as "Geist Variable" and
+ * "Geist Mono Variable", not as "Geist" — the names the stacks have to use. */
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
+
+@theme inline {
+	--font-sans: "Geist Variable", system-ui, sans-serif;
+	--font-mono: "Geist Mono Variable", ui-monospace, monospace;
+}

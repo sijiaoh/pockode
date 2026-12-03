@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "@pockode/shared/fonts.css";
 /* The diff library's stylesheet, in the layer between Tailwind's base and its
  * utilities: above preflight, which its rules were written to beat, and below
  * the utilities and the unlayered theme rules further down. Imported from JS,
@@ -300,10 +301,6 @@ body {
  * ============================================================================= */
 
 @theme inline {
-	/* Font families */
-	--font-sans: "Geist", system-ui, sans-serif;
-	--font-mono: "Geist Mono", ui-monospace, monospace;
-
 	/* Backgrounds */
 	--color-th-bg-primary: var(--th-bg-primary);
 	--color-th-bg-secondary: var(--th-bg-secondary);

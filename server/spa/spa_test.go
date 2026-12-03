@@ -23,11 +23,12 @@ const (
 
 func testFS() fs.FS {
 	return fstest.MapFS{
-		"index.html":              &fstest.MapFile{Data: []byte(indexHTML)},
-		"index.html.br":           &fstest.MapFile{Data: []byte(indexBrotli)},
-		"assets/app-abc123.js":    &fstest.MapFile{Data: []byte("export const a = 1")},
-		"assets/app-abc123.js.br": &fstest.MapFile{Data: []byte("brotli-bytes")},
-		"assets/style-abc123.css": &fstest.MapFile{Data: []byte("body{}")},
+		"index.html":               &fstest.MapFile{Data: []byte(indexHTML)},
+		"index.html.br":            &fstest.MapFile{Data: []byte(indexBrotli)},
+		"assets/app-abc123.js":     &fstest.MapFile{Data: []byte("export const a = 1")},
+		"assets/app-abc123.js.br":  &fstest.MapFile{Data: []byte("brotli-bytes")},
+		"assets/style-abc123.css":  &fstest.MapFile{Data: []byte("body{}")},
+		"assets/font-abc123.woff2": &fstest.MapFile{Data: []byte("wOF2")},
 		// The shape every asset over the compression plugin's threshold has in
 		// the real bundle: deleteOriginFile leaves only the .br variant.
 		"assets/only-abc123.js.br": &fstest.MapFile{Data: []byte(onlyBrotli)},
@@ -282,6 +283,21 @@ func TestAssetsHaveNoETag(t *testing.T) {
 
 	if got := resp.Header.Get("ETag"); got != "" {
 		t.Errorf("ETag = %q, want none", got)
+	}
+}
+
+// The bundled fonts are typed the same on every host, not by whatever its
+// mime.types happens to say. Common desktop and CI hosts already map .woff2
+// there, so this only fails on a host with no mime.types (a slim container).
+func TestFontContentType(t *testing.T) {
+	resp := serve(t, "/assets/font-abc123.woff2", "")
+	defer resp.Body.Close()
+
+	if got := resp.Header.Get("Content-Type"); got != "font/woff2" {
+		t.Errorf("Content-Type = %q, want font/woff2", got)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != immutable {
+		t.Errorf("Cache-Control = %q, want %q", got, immutable)
 	}
 }
 
