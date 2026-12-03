@@ -1,8 +1,10 @@
-# Markdown images
+# Markdown images and links
 
 How an image written in Markdown (`![alt](src "title")`) looks and behaves
 wherever `MarkdownContent` renders it: chat messages, work items and comments,
-agent roles, and a `.md` file rendered in Files or in the transcript.
+agent roles, and a `.md` file rendered in Files or in the transcript. A link
+(`[text](href)`) reads its target by the same rule, and where the host can open
+files it is followed inside the app ([Links](#links)).
 
 The aim is that a Markdown image is not a second kind of image. It is read the
 way every other image here is read, it fails the way they fail, and a tap opens
@@ -15,12 +17,15 @@ not for a strip or a page of their own.
 
 | Path | Role |
 |------|------|
-| `web/src/utils/markdownImage.ts` | `resolveMarkdownImage` (what a `src` names), `markdownFileBaseDir` (a `.md` file's base), `rehypeMarkdownImages` (block or inline, inside a link) |
+| `web/src/utils/markdownTarget.ts` | `resolveMarkdownTarget` (what a `src` or `href` names), `markdownFileBaseDir` (a `.md` file's base), `resolveMarkdownLink` (what a link leads to, [below](#links)) |
+| `web/src/utils/markdownImage.ts` | `rehypeMarkdownImages` (block or inline, inside a link) |
+| `web/src/lib/routes.ts` | `isAppPath`: whether a same-origin path is a page of the app |
 | `web/src/components/ui/MarkdownImage.tsx` | The image: reading, shapes, placeholders, failures, the viewer; the held external image and the page-lifetime record of external URLs already requested |
 | `web/src/components/ui/MermaidDiagram.tsx` | A Mermaid block, drawn in a sealed frame; offers to load the images the frame was refused |
 | `web/src/lib/mermaidFrame.ts` | The frame's document and policy, and the messages it and the page exchange |
 | `web/src/lib/mermaidSource.ts` | Mermaid's self-contained build, loaded once by the page and handed to each frame |
-| `web/src/components/ui/MarkdownContent.tsx` | Takes the host's `baseDir` and `onOpenFile`; owns the hosts the reader has allowed in this text; lets an image's `src` through to the resolver unchanged; its link lets a held image inside it take the first activation |
+| `web/src/components/ui/MarkdownContent.tsx` | Takes the host's `baseDir` and `onOpenFile`; owns the hosts the reader has allowed in this text; lets an image's `src` through to the resolver unchanged |
+| `web/src/components/ui/MarkdownLink.tsx` | The link: lets a held image inside it take the first activation, then follows it in the app, in a new tab or not at all ([Links](#links)) |
 | `web/src/components/ui/FileContentDisplay.tsx` | Passes a rendered `.md` file's own directory as the base, and its host's `onOpenFile` |
 | `web/src/lib/fullScreen.ts` | The `markdown` content keeps a `.md` file's path and `onOpenFile`, for its slice in the transcript and its full-screen view |
 
@@ -277,8 +282,8 @@ they tapped.
 **Inside a link** (`[![badge](https://img.shields.io/…)](https://ci…)`, every
 README badge) a button would nest in the `<a>`, which HTML forbids. The
 placeholder is drawn the same but as plain spans with no button, marked
-`data-held-image-host="<host>"`, and the link is the control: `MarkdownContent`
-renders `a` through a small `MarkdownLink` whose `onClick` looks for that mark
+`data-held-image-host="<host>"`, and the link is the control: `MarkdownLink`
+(every `a` in the text) looks in its `onClick` for that mark
 inside itself and, while one is there, prevents the navigation and allows those
 hosts instead. Keyboard activation of an `<a>` is a click on the `<a>`, so Enter
 does the same. A screen reader hears it from an `sr-only` sentence inside the
@@ -556,11 +561,84 @@ absent for `WebFetch`, whose text lives in no file — and `onOpenFile?`, as the
 `onOpenFile` from their callers, which all have one in scope
 (`resultFullScreenContent`, `PermissionRequestBody`, `EditSection`).
 
+## Links
+
+A link's `href` names what an image's `src` would, by the same rule
+(`resolveMarkdownTarget`, [above](#where-the-bytes-come-from)) against the same
+base — so a link and an image beside it in a README never disagree about which
+file `../b.md` is. What it leads to (`resolveMarkdownLink`):
+
+| `href` | Leads to |
+|--------|----------|
+| A path that resolves into the work directory | That file in Files (a folder, its listing). A fragment `#L10` opens it at line 10, `#L10-L20` at line 10 (the viewer opens at one line, [file.md](file.md#where-the-viewer-opens)); any other fragment opens it at the top. A line on a file that renders (another `.md`, a page) opens its source, the only view with lines |
+| An http(s) URL on the app's own origin whose path is a route (`isAppPath`) | That page of the app |
+| Any other http(s) URL — another origin, or the server's own non-page paths (`/api/…`) | The URL, in a new tab |
+| Another scheme the sanitizer lets through (`mailto:`), or a bare fragment (`#section`, a footnote's `#user-content-fn-1`) | Left to the browser — a fragment moves within the page, no load |
+| A path outside the work directory, the work directory itself, nothing | Nothing — following it would only load the app again |
+
+A bare absolute path is a filesystem path, never an app route, as it is for an
+image: `/works` written alone names a directory at the filesystem root. Only a
+full URL on the app's origin is taken for one of its pages. A protocol-relative
+`//host/…` is read as `https:`, as for an image, so on an app served over plain
+http it is never its own origin and opens in a new tab.
+
+### Which hosts follow links in the app
+
+The same hosts that offer Open in Files: the ones that pass `MarkdownContent`
+an `onOpenFile` — an agent's text in the chat (`ContentPartItem`), and a
+rendered `.md` in Files, as of a commit or in the transcript
+([the table above](#open-in-files-from-a-rendered-md)). A host that can open a
+file is one where leaving the text for another page is something the reader can
+come back from; inside a `Sheet` a navigation would land under the layer, and
+the one host there, `FullScreenViewer`, passes none. Everywhere else — work
+items and comments, agent roles, a question's text, the full-screen `.md`
+inside a `Sheet`, for example — a link is the `<a>` it was written as, with the
+`href` as written; only the held-image first tap below applies.
+
+`onOpenFile` decides *whether* a host takes part, not *how* the file opens: a
+file link builds the same `file` overlay every host's `onOpenFile` pushes
+(`overlayToNavigation`) and navigates to it itself, because its `href` has to
+be that page's real address (below). Every such host's `onOpenFile` does only
+that push, so nothing is skipped; a host whose `onOpenFile` did more would have
+to be read here.
+
+### Following one
+
+- **The `href` is the real address.** A file link carries the Files URL it
+  opens — `/files/<path>?session=<id>&line=<n>`, under `/w/<worktree>` in
+  another worktree — and a page link its path, query and fragment, so a
+  modified click, a middle click, a long-press's Open in new tab and a copied
+  link all land where a plain click would.
+- **Only a plain click is taken over** (`isPlainClick`: the primary button, no
+  modifier). It navigates through the router without reloading the page, and
+  pushes, so Back returns to the text — as Open in Files from an image does.
+  Enter on a focused link is a plain click on it. Anything else is the
+  browser's, with the `href` above.
+- **The session stays.** A file link keeps the chat's `session`, so the chat
+  pane is still the one the reader came from — except in a session viewed from
+  another worktree, whose id means nothing in this one; there the file opens
+  with no session, as the shell's own file opener does.
+- **External** links open in a new tab, `noopener noreferrer`; another scheme
+  (`mailto:`) and a fragment within the text (a GFM footnote) are the
+  browser's, as they were before.
+- **An unreachable link has no `href`**, so neither a click, a middle click nor
+  a copied link can load the app again, and its title says
+  `Not something this app can open: <href>` (a title the author wrote wins).
+  Without an `href` it is not focusable — so a held image inside one loads by
+  tap or click only — and prose still draws it as a link.
+- **A held image goes first.** A link holding a held external image
+  ([above](#the-placeholder)) loads it on the first activation, whatever the
+  link leads to, and is followed on the next one.
+
 ## Not in this design
 
 - Swiping between the images of one message in the viewer (the viewer has no
   carousel; see [media-viewer.md](media-viewer.md#not-in-v1)).
 - Video, HTML or other Markdown links to media.
+- Highlighting a linked line range. `#L10-L20` opens at line 10; the viewer
+  marks no range ([file.md](file.md#where-the-viewer-opens)).
+- Following links in the app from a host without `onOpenFile`, a `Sheet`
+  among them ([why](#which-hosts-follow-links-in-the-app)).
 - A setting to always load external images, or to trust a host everywhere.
   Either undoes the gate for every text at once, including the ones an agent has
   not written yet.

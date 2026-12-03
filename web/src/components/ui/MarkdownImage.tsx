@@ -22,8 +22,8 @@ import { getFileViewState } from "../../utils/fileView";
 import {
 	BLOCK_IMAGE_PROPERTY,
 	LINKED_IMAGE_PROPERTY,
-	resolveMarkdownImage,
 } from "../../utils/markdownImage";
+import { resolveMarkdownTarget } from "../../utils/markdownTarget";
 import { type ImageMediaItem, MediaViewer } from "../Media";
 import AttachmentChip from "./AttachmentChip";
 import Skeleton from "./Skeleton";
@@ -552,7 +552,7 @@ export function MarkdownImage({ node, src, alt, title }: ImageProps) {
 	const [pressedLoad, setPressedLoad] = useState<string | null>(null);
 
 	const raw = typeof src === "string" ? src : "";
-	const target = resolveMarkdownImage(raw, baseDir, workDir);
+	const target = resolveMarkdownTarget(raw, baseDir, workDir);
 	const label = alt || target.name || "Image";
 	const properties = node?.properties ?? {};
 	const linked = Boolean(properties[LINKED_IMAGE_PROPERTY]);

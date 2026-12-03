@@ -5,7 +5,6 @@ import {
 	memo,
 	type ReactNode,
 	useCallback,
-	useContext,
 	useEffect,
 	useMemo,
 	useRef,
@@ -19,11 +18,8 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { rehypeMarkdownImages } from "../../utils/markdownImage";
 import { CodeBlock } from "./CodeBlock";
-import {
-	heldImageHosts,
-	MarkdownImage,
-	MarkdownImageContext,
-} from "./MarkdownImage";
+import { MarkdownImage, MarkdownImageContext } from "./MarkdownImage";
+import { MarkdownLink } from "./MarkdownLink";
 import { MermaidDiagram } from "./MermaidDiagram";
 
 type CodeProps = ComponentPropsWithoutRef<"code"> & {
@@ -172,35 +168,6 @@ function MarkdownHeaderCell({
 	);
 }
 
-type LinkProps = ComponentPropsWithoutRef<"a"> & {
-	node?: Element;
-};
-
-// An external image inside a link waits for the reader, and has no button of
-// its own there: a button may not nest in an <a>. So the link's first
-// activation — a tap, or Enter, which is a click on the <a> — loads what it
-// holds, and the next one follows it.
-function MarkdownLink({ node, href, onClick, children, ...props }: LinkProps) {
-	const { allowHost } = useContext(MarkdownImageContext);
-	return (
-		<a
-			{...props}
-			href={href}
-			onClick={(event) => {
-				const hosts = heldImageHosts(event.currentTarget);
-				if (hosts.length > 0) {
-					event.preventDefault();
-					for (const host of hosts) allowHost(host);
-					return;
-				}
-				onClick?.(event);
-			}}
-		>
-			{children}
-		</a>
-	);
-}
-
 const REMARK_PLUGINS = [remarkGfm, remarkBreaks];
 const REHYPE_PLUGINS = [rehypeMarkdownImages];
 
@@ -261,7 +228,11 @@ interface MarkdownContentProps {
 	 * work directory's root, which is right for chat and work items.
 	 */
 	baseDir?: string | null;
-	/** Opens a work-directory file in Files; absent when the host cannot. */
+	/**
+	 * Opens a work-directory file in Files; absent when the host cannot. A host
+	 * that passes one also has its links followed inside the app
+	 * (`MarkdownLink`); one that passes none keeps them plain.
+	 */
 	onOpenFile?: (path: string) => void;
 }
 

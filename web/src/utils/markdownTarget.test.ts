@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { markdownFileBaseDir, resolveMarkdownImage } from "./markdownImage";
+import {
+	markdownFileBaseDir,
+	resolveMarkdownLink,
+	resolveMarkdownTarget,
+} from "./markdownTarget";
 
 const WORK_DIR = "/home/me/repo";
 
 function resolve(src: string, baseDir: string | null = "") {
-	return resolveMarkdownImage(src, baseDir, WORK_DIR);
+	return resolveMarkdownTarget(src, baseDir, WORK_DIR);
 }
 
-describe("resolveMarkdownImage", () => {
+describe("resolveMarkdownTarget", () => {
 	it.each([
 		["shots/a.png", "", "shots/a.png"],
 		["./img/x.png", "docs", "docs/img/x.png"],
@@ -39,7 +43,7 @@ describe("resolveMarkdownImage", () => {
 		// GitHub's site-root form is indistinguishable from a real absolute path.
 		expect(resolve("/docs/a.png").kind).toBe("outside");
 		expect(
-			resolveMarkdownImage("C:\\repo\\a.png", "", "C:\\repo"),
+			resolveMarkdownTarget("C:\\repo\\a.png", "", "C:\\repo"),
 		).toMatchObject({ kind: "workspace", path: "a.png" });
 	});
 
@@ -97,5 +101,92 @@ describe("markdownFileBaseDir", () => {
 
 	it("has no base for a file outside the work directory", () => {
 		expect(markdownFileBaseDir("/tmp/notes.md", WORK_DIR)).toBeNull();
+	});
+});
+
+describe("resolveMarkdownLink", () => {
+	const ORIGIN = "http://localhost:9870";
+
+	function link(href: string, baseDir: string | null = "") {
+		return resolveMarkdownLink(href, {
+			baseDir,
+			workDir: WORK_DIR,
+			origin: ORIGIN,
+		});
+	}
+
+	it("opens a path the way an image reads it", () => {
+		expect(link("../b%20c.md", "docs/guide")).toEqual({
+			kind: "file",
+			path: "docs/b c.md",
+		});
+		expect(link(`${WORK_DIR}/src/a.ts`)).toEqual({
+			kind: "file",
+			path: "src/a.ts",
+		});
+	});
+
+	it.each([
+		["src/a.ts#L10", 10],
+		["src/a.ts#L10-L20", 10],
+		["src/a.ts?plain=1#L3", 3],
+	])("opens %s at line %i", (href, line) => {
+		expect(link(href)).toEqual({ kind: "file", path: "src/a.ts", line });
+	});
+
+	it.each([
+		"src/a.ts#intro",
+		"src/a.ts#L0",
+		"src/a.ts#l10",
+		"src/a.ts#L10x",
+	])("opens %s at the top", (href) => {
+		expect(link(href)).toEqual({ kind: "file", path: "src/a.ts" });
+	});
+
+	it("navigates to an app page on its own origin", () => {
+		expect(link(`${ORIGIN}/w/feat/files/src/a.ts?line=4#x`)).toEqual({
+			kind: "route",
+			href: "/w/feat/files/src/a.ts?line=4#x",
+		});
+		expect(link(`${ORIGIN}/`)).toEqual({ kind: "route", href: "/" });
+	});
+
+	it("leaves the rest of its own origin, and other origins, to a new tab", () => {
+		expect(link(`${ORIGIN}/api/files/download?path=a`)).toEqual({
+			kind: "external",
+			url: `${ORIGIN}/api/files/download?path=a`,
+		});
+		expect(link("http://localhost:3000/works")).toEqual({
+			kind: "external",
+			url: "http://localhost:3000/works",
+		});
+		expect(link("//example.com/a")).toEqual({
+			kind: "external",
+			url: "https://example.com/a",
+		});
+	});
+
+	it("leaves another scheme, and a fragment within the page, to the browser", () => {
+		expect(link("mailto:a@b.c")).toEqual({
+			kind: "other",
+			href: "mailto:a@b.c",
+		});
+		// A GFM footnote reference scrolls within the text, no page load.
+		expect(link("#user-content-fn-1")).toEqual({
+			kind: "other",
+			href: "#user-content-fn-1",
+		});
+	});
+
+	it.each([
+		["a path out of the work directory", "../../x.md", "docs"],
+		["an absolute path elsewhere", "/etc/hosts", ""],
+		["a bare app path, which is a filesystem path", "/works", ""],
+		["the work directory itself", WORK_DIR, ""],
+		["a relative path in text outside the work directory", "a.md", null],
+		["a lone #", "#", ""],
+		["an empty link", "", ""],
+	])("reaches nothing through %s", (_, href, baseDir) => {
+		expect(link(href, baseDir)).toEqual({ kind: "unreachable" });
 	});
 });

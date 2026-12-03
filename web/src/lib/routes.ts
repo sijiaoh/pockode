@@ -79,3 +79,30 @@ const routeKeyById = new Map<string, RouteKey>(
 export function routeKeyOf(routeId: string): RouteKey | undefined {
 	return routeKeyById.get(routeId);
 }
+
+function routePattern(route: string): RegExp {
+	const body = route
+		.split("/")
+		.map((segment) => {
+			if (segment === "$") return ".*";
+			if (segment.startsWith("$")) return "[^/]+";
+			return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		})
+		.join("/");
+	// The router ignores a trailing slash, so `/works/` is `/works`.
+	return new RegExp(`^${body.replace(/\/$/, "")}/?$`);
+}
+
+const routePatterns = [
+	...Object.values(ROUTES),
+	...Object.values(WT_ROUTES),
+].map(routePattern);
+
+/**
+ * Whether `pathname` (as a URL carries it, still encoded) is a page of the
+ * app rather than something else the server answers — `/api/…`, `/ws`, a raw
+ * capability — that only a page load can reach.
+ */
+export function isAppPath(pathname: string): boolean {
+	return routePatterns.some((pattern) => pattern.test(pathname));
+}
