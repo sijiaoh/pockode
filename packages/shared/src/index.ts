@@ -73,6 +73,7 @@ export {
 	type LayerEntries,
 	type LayerHistory,
 	LIVENESS_IDLE_MS,
+	LIVENESS_RESUME_SILENCE_MS,
 	LIVENESS_SILENCE_MS,
 	MEDIA_QUERIES,
 	newerFlow,

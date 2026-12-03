@@ -1,6 +1,7 @@
 import {
 	type ConnectionLiveness,
 	LIVENESS_IDLE_MS,
+	LIVENESS_RESUME_SILENCE_MS,
 	LIVENESS_SILENCE_MS,
 	watchConnectionLiveness,
 } from "@pockode/shared";
@@ -121,6 +122,114 @@ describe("watchConnectionLiveness", () => {
 		expect(probe).toHaveBeenCalledTimes(1);
 	});
 
+	// Nothing was sent while the page was away, so nothing queues ahead of the
+	// reply, and a socket that died meanwhile is the likely case.
+	it("gives the probe on return only a short window", () => {
+		setVisibility("hidden");
+		setVisibility("visible");
+		vi.advanceTimersByTime(LIVENESS_RESUME_SILENCE_MS - 1);
+		expect(onDead).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(onDead).toHaveBeenCalledTimes(1);
+	});
+
+	// A backlog the server held while the page was away arrives first.
+	it("takes traffic on return as life, and goes back to idle probing", () => {
+		setVisibility("hidden");
+		setVisibility("visible");
+		vi.advanceTimersByTime(LIVENESS_RESUME_SILENCE_MS - 1000);
+		monitor.alive();
+		vi.advanceTimersByTime(LIVENESS_IDLE_MS - 1);
+		expect(onDead).not.toHaveBeenCalled();
+		expect(probe).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(1);
+		expect(probe).toHaveBeenCalledTimes(2);
+		vi.advanceTimersByTime(LIVENESS_SILENCE_MS - 1);
+		expect(onDead).not.toHaveBeenCalled();
+	});
+
+	// Chrome does not reliably follow a resume from a freeze with a
+	// visibilitychange.
+	it("probes on return from a freeze", () => {
+		document.dispatchEvent(new Event("resume"));
+		expect(probe).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(LIVENESS_RESUME_SILENCE_MS);
+		expect(onDead).toHaveBeenCalledTimes(1);
+	});
+
+	it("probes on return from the back/forward cache, and only then", () => {
+		window.dispatchEvent(
+			new PageTransitionEvent("pageshow", { persisted: false }),
+		);
+		expect(probe).not.toHaveBeenCalled();
+		window.dispatchEvent(
+			new PageTransitionEvent("pageshow", { persisted: true }),
+		);
+		expect(probe).toHaveBeenCalledTimes(1);
+	});
+
+	it("probes once when several signals announce the same return", () => {
+		setVisibility("hidden");
+		vi.advanceTimersByTime(60_000);
+		setVisibility("visible");
+		document.dispatchEvent(new Event("resume"));
+		window.dispatchEvent(
+			new PageTransitionEvent("pageshow", { persisted: true }),
+		);
+		window.dispatchEvent(new Event("online"));
+		vi.advanceTimersByTime(1000);
+		document.dispatchEvent(new Event("resume"));
+		expect(probe).toHaveBeenCalledTimes(1);
+		// Nor did any of them restart its clock.
+		vi.advanceTimersByTime(LIVENESS_RESUME_SILENCE_MS - 1000);
+		expect(onDead).toHaveBeenCalledTimes(1);
+	});
+
+	// The signals are separate tasks, and an answer can land between them.
+	it("does not probe again for a return already found alive", () => {
+		setVisibility("hidden");
+		setVisibility("visible");
+		monitor.alive();
+		document.dispatchEvent(new Event("resume"));
+		window.dispatchEvent(
+			new PageTransitionEvent("pageshow", { persisted: true }),
+		);
+		expect(probe).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not restart the clock of a probe already out when back online", () => {
+		vi.advanceTimersByTime(LIVENESS_IDLE_MS + LIVENESS_SILENCE_MS - 1000);
+		window.dispatchEvent(new Event("online"));
+		expect(probe).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(1000);
+		expect(onDead).toHaveBeenCalledTimes(1);
+	});
+
+	it("probes afresh on each return", () => {
+		setVisibility("hidden");
+		setVisibility("visible");
+		vi.advanceTimersByTime(1000);
+		setVisibility("hidden");
+		setVisibility("visible");
+		expect(probe).toHaveBeenCalledTimes(2);
+		vi.advanceTimersByTime(LIVENESS_RESUME_SILENCE_MS - 1);
+		expect(onDead).not.toHaveBeenCalled();
+	});
+
+	it("declares the connection dead the moment the browser goes offline", () => {
+		window.dispatchEvent(new Event("offline"));
+		expect(onDead).toHaveBeenCalledTimes(1);
+		expect(probe).not.toHaveBeenCalled();
+	});
+
+	// No timer reads this, so there is no suspension to mistake for it; the
+	// reconnect is better already under way when the user comes back.
+	it("declares the connection dead going offline while hidden too", () => {
+		setVisibility("hidden");
+		window.dispatchEvent(new Event("offline"));
+		expect(onDead).toHaveBeenCalledTimes(1);
+	});
+
 	it("probes at once when the browser comes back online", () => {
 		window.dispatchEvent(new Event("online"));
 		expect(probe).toHaveBeenCalledTimes(1);
@@ -142,7 +251,7 @@ describe("watchConnectionLiveness", () => {
 		vi.setSystemTime(Date.now() + 10 * 60_000);
 		setVisibility("visible");
 		expect(probe).toHaveBeenCalledTimes(2);
-		vi.advanceTimersByTime(LIVENESS_SILENCE_MS - 1);
+		vi.advanceTimersByTime(LIVENESS_RESUME_SILENCE_MS - 1);
 		expect(onDead).not.toHaveBeenCalled();
 		vi.advanceTimersByTime(1);
 		expect(onDead).toHaveBeenCalledTimes(1);
@@ -156,6 +265,9 @@ describe("watchConnectionLiveness", () => {
 		vi.advanceTimersByTime(1000);
 		expect(onDead).not.toHaveBeenCalled();
 		expect(probe).toHaveBeenCalledTimes(2);
+		// Coming back from it is a return like any other.
+		vi.advanceTimersByTime(LIVENESS_RESUME_SILENCE_MS);
+		expect(onDead).toHaveBeenCalledTimes(1);
 	});
 
 	// Letting go of a socket rejects its pending probe; that is not a death to
@@ -171,6 +283,8 @@ describe("watchConnectionLiveness", () => {
 		monitor.stop();
 		reject(new Error("Connection lost"));
 		window.dispatchEvent(new Event("online"));
+		window.dispatchEvent(new Event("offline"));
+		document.dispatchEvent(new Event("resume"));
 		await vi.advanceTimersByTimeAsync(LIVENESS_IDLE_MS + LIVENESS_SILENCE_MS);
 		expect(probe).toHaveBeenCalledTimes(1);
 		expect(onDead).not.toHaveBeenCalled();

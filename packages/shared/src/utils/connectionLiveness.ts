@@ -6,8 +6,9 @@
  *
  * Any inbound message is proof of life, so a busy connection is never probed;
  * an idle one is probed every LIVENESS_IDLE_MS, and any connection is probed at
- * once when the page comes back into view or the browser back online — the
- * moments a socket has most likely died unseen.
+ * once when the page returns to the foreground or the browser back online — the
+ * moments a socket has most likely died unseen. Going offline is taken as death
+ * outright.
  *
  * Dead means a probe went unanswered by *silence*, not by a missing pong: the
  * pong queues behind every frame the server already has for this connection
@@ -36,6 +37,20 @@ export const LIVENESS_IDLE_MS = 30_000;
  * those and for the probe's own way there.
  */
 export const LIVENESS_SILENCE_MS = 30_000 + 5_000;
+
+/**
+ * The silence allowed a probe sent as the page returns to the foreground.
+ *
+ * The steady-state argument does not hold then: nothing was sent while the
+ * page was away, so no replies queue ahead of the pong, and a socket that died
+ * meanwhile is the likely case. Mistaking a live one for dead costs a single
+ * reconnect; waiting out LIVENESS_SILENCE_MS on a dead one stalls everything
+ * the user does on return. A backlog the server held for us still arrives as
+ * inbound messages, each of which clears the probe. 10 s is Ably's probe
+ * timeout, and leaves room for a mobile radio waking up plus the relay's round
+ * trip.
+ */
+export const LIVENESS_RESUME_SILENCE_MS = 10_000;
 
 /**
  * A timer that fires this much later than it was due slept through a
@@ -71,7 +86,7 @@ export interface ConnectionLiveness {
  * Watch one connection from the moment it is usable until `stop()`; a new
  * connection gets a new monitor.
  *
- * Nothing runs while the page is hidden: a backgrounded tab's timers are
+ * No timer runs while the page is hidden: a backgrounded tab's timers are
  * throttled or frozen, and the check that matters is the one on return.
  */
 export function watchConnectionLiveness({
@@ -83,10 +98,20 @@ export function watchConnectionLiveness({
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let lastInbound = Date.now();
 	/**
-	 * Set while a probe is outstanding: when its silence clock started, and how
-	 * much was queued ahead of it in the send buffer at that moment.
+	 * Set while a probe is outstanding: when its silence clock started, how long
+	 * that clock runs, and how much was queued ahead of it in the send buffer at
+	 * that moment.
 	 */
-	let probing: { since: number; buffered: number } | null = null;
+	let probing: { since: number; silence: number; buffered: number } | null =
+		null;
+	/**
+	 * The page has been probed since it last came back. The resume signals
+	 * (visibilitychange, `resume`, `pageshow`, a late timer) tend to arrive
+	 * together, and a second probe would only restart the clock the first one
+	 * started, or test a connection the first one already found alive. Cleared
+	 * when the page goes away again.
+	 */
+	let probedSinceReturn = false;
 
 	const isHidden = () =>
 		typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -97,9 +122,7 @@ export function watchConnectionLiveness({
 	};
 
 	const deadline = () =>
-		probing
-			? probing.since + LIVENESS_SILENCE_MS
-			: lastInbound + LIVENESS_IDLE_MS;
+		probing ? probing.since + probing.silence : lastInbound + LIVENESS_IDLE_MS;
 
 	// Re-armed from the deadline rather than on every message: alive() runs for
 	// each of thousands of streamed deltas and only records the time.
@@ -110,7 +133,8 @@ export function watchConnectionLiveness({
 		timer = setTimeout(() => {
 			timer = undefined;
 			if (Date.now() - due > SUSPENSION_LATENESS_MS) {
-				sendProbe();
+				// Coming back from a suspension nothing announced is a resume.
+				sendResumeProbe();
 				return;
 			}
 			check();
@@ -122,13 +146,18 @@ export function watchConnectionLiveness({
 		onDead();
 	};
 
-	const sendProbe = () => {
+	const sendProbe = (silence = LIVENESS_SILENCE_MS) => {
 		if (stopped) return;
-		probing = { since: Date.now(), buffered: bufferedAmount() };
+		probing = { since: Date.now(), silence, buffered: bufferedAmount() };
 		probe().catch(() => {
 			if (!stopped) die();
 		});
 		schedule();
+	};
+
+	const sendResumeProbe = () => {
+		probedSinceReturn = true;
+		sendProbe(LIVENESS_RESUME_SILENCE_MS);
 	};
 
 	const check = () => {
@@ -146,19 +175,46 @@ export function watchConnectionLiveness({
 		// upload for ever.
 		const buffered = bufferedAmount();
 		if (buffered < probing.buffered) {
-			probing = { since: Date.now(), buffered };
+			probing = { ...probing, since: Date.now(), buffered };
 			schedule();
 			return;
 		}
 		die();
 	};
 
-	const onVisibilityChange = () => {
-		if (isHidden()) clearTimer();
-		else sendProbe();
+	/**
+	 * Every way the page can tell it is back: visibilitychange, the Page
+	 * Lifecycle `resume` after a freeze (Chrome does not reliably follow one
+	 * with a visibilitychange), and `pageshow` from the back/forward cache.
+	 */
+	const onResume = () => {
+		if (stopped || isHidden() || probedSinceReturn) return;
+		sendResumeProbe();
 	};
+	const onVisibilityChange = () => {
+		if (!isHidden()) {
+			onResume();
+			return;
+		}
+		clearTimer();
+		// Whatever the page comes back to has to be probed afresh: a clock left
+		// running across the absence measured the absence.
+		probedSinceReturn = false;
+	};
+	const onPageShow = (event: PageTransitionEvent) => {
+		if (event.persisted) onResume();
+	};
+	// Not over a probe already out: that one tests the connection as well, and
+	// restarting its clock — a resume probe's onto a longer one — only delays
+	// the verdict.
 	const onOnline = () => {
-		if (!isHidden()) sendProbe();
+		if (!isHidden() && !probing) sendProbe();
+	};
+	// The browser knows the link is gone, so there is nothing to wait for. Hidden
+	// or not: this is no timer reading a suspension, and a reconnect already
+	// under way is what the user should come back to.
+	const onOffline = () => {
+		if (!stopped) die();
 	};
 
 	const stop = () => {
@@ -166,12 +222,18 @@ export function watchConnectionLiveness({
 		clearTimer();
 		if (typeof window === "undefined") return;
 		document.removeEventListener("visibilitychange", onVisibilityChange);
+		document.removeEventListener("resume", onResume);
+		window.removeEventListener("pageshow", onPageShow);
 		window.removeEventListener("online", onOnline);
+		window.removeEventListener("offline", onOffline);
 	};
 
 	if (typeof window !== "undefined") {
 		document.addEventListener("visibilitychange", onVisibilityChange);
+		document.addEventListener("resume", onResume);
+		window.addEventListener("pageshow", onPageShow);
 		window.addEventListener("online", onOnline);
+		window.addEventListener("offline", onOffline);
 	}
 	schedule();
 
