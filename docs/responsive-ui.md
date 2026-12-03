@@ -733,7 +733,7 @@ noticed. One representation with a test on it is the only thing that ends that.
   16px  exact  web/src/components/Project/WorkDetailOverlay.tsx
   20px  exact  web/src/components/Worktree/WorktreeCreateSheet.tsx
   24px  bound  web/src/components/Settings/sections/AppearanceSections.tsx
-  24px  bound  web/src/components/ui/MarkdownContent.tsx
+  24px  bound  web/src/components/ui/MarkdownLink.tsx
   28px  bound  web/src/components/Chat/MessageItem.tsx
   36px  exact  packages/shared/src/components/ConfirmDialog.tsx ×2
   36px  exact  web/src/components/AppShell.tsx ×2

@@ -1326,8 +1326,10 @@ See [git-ui.md](git-ui.md#viewing-a-file-from-a-commit).
 
 How the viewer shows a file is part of the file route's URL, so a reload keeps
 it and the address can be shared or written by something else (a `path:42`
-link, say). Two parameters beside `session`, both read by `readFileMode` in
-`hooks/useRouteState.ts` and written by `overlayToNavigation`:
+link, say, or a Markdown link's `#L42` —
+[markdown-images-ui.md](markdown-images-ui.md#links)). Two parameters beside
+`session`, both read by `readFileMode` in `hooks/useRouteState.ts` and written
+by `overlayToNavigation`:
 
 | Parameter | Means |
 |-----------|-------|

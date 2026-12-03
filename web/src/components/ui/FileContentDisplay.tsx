@@ -7,7 +7,7 @@ import {
 	isMarkdownFile,
 } from "../../lib/shikiUtils";
 import { useWSStore } from "../../lib/wsStore";
-import { markdownFileBaseDir } from "../../utils/markdownImage";
+import { markdownFileBaseDir } from "../../utils/markdownTarget";
 import { splitPath } from "../../utils/path";
 import { ContentErrorBoundary } from "./ContentErrorBoundary";
 import { FrontmatterBlock } from "./FrontmatterBlock";
