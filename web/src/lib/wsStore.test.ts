@@ -1,5 +1,7 @@
 import {
 	type AuthCredential,
+	LIVENESS_IDLE_MS,
+	LIVENESS_SILENCE_MS,
 	UPDATE_BUDGET_MS,
 	UPDATE_RPC_TIMEOUT_MS,
 } from "@pockode/shared";
@@ -124,6 +126,14 @@ class MockWebSocket {
 	mockNoResponse() {
 		this.send = vi.fn();
 	}
+	// The server is alive but working on what it was asked: it answers the
+	// liveness probe, which it handles beside any long request, and nothing else.
+	mockBusy() {
+		const send = this.send;
+		this.send = vi.fn((data: string) => {
+			if (JSON.parse(data).method === "ping") send(data);
+		});
+	}
 	// close() is not instant in a browser: it starts a handshake, and against a
 	// dead relay onclose lands seconds later. The default mock fires it
 	// synchronously, which hides every bug that needs a socket to outlive its
@@ -202,6 +212,14 @@ afterEach(async () => {
 	globalThis.WebSocket = OriginalWebSocket;
 });
 
+// What vi.runAllTimersAsync() would do, had a connected store not always got a
+// timer armed: the liveness check probes an idle connection for as long as it
+// is up, so "every timer" never runs out. This runs everything due within the
+// longest wait the store arms, a reconnect backoff at its ceiling with jitter.
+async function runTimers() {
+	await vi.advanceTimersByTimeAsync(RECONNECT_MAX_DELAY * 1.2);
+}
+
 function getMockWs() {
 	return currentMockWs;
 }
@@ -222,7 +240,7 @@ function fireRecoveryEvents() {
 async function connectAndAuth(credential: AuthCredential = TEST_PASSWORD) {
 	wsActions.connect(credential);
 	getMockWs()?.simulateOpen();
-	await vi.runAllTimersAsync();
+	await runTimers();
 	expect(useWSStore.getState().status).toBe("connected");
 }
 
@@ -240,7 +258,7 @@ describe("wsStore", () => {
 
 			getMockWs()?.simulateOpen();
 			// After open, auth is sent and should auto-respond
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(useWSStore.getState().status).toBe("connected");
 		});
 
@@ -262,7 +280,7 @@ describe("wsStore", () => {
 			ws?.mockAuthFailure();
 			ws?.simulateOpen();
 
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(useWSStore.getState().status).toBe("auth_failed");
 		});
 
@@ -272,7 +290,7 @@ describe("wsStore", () => {
 		it("swaps the password for the session token it is given", async () => {
 			wsActions.connect(TEST_PASSWORD);
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 
 			expect(useAuthStore.getState()).toMatchObject({
 				sessionToken: TEST_SESSION_TOKEN,
@@ -280,7 +298,7 @@ describe("wsStore", () => {
 			});
 
 			getMockWs()?.simulateClose();
-			await vi.runAllTimersAsync();
+			await runTimers();
 			const reconnected = getMockWs();
 			reconnected?.simulateOpen();
 
@@ -316,7 +334,7 @@ describe("wsStore", () => {
 			const ws = getMockWs();
 			ws?.mockAuthFailure("session_expired");
 			ws?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 
 			expect(useAuthStore.getState().sessionToken).toBeNull();
 			expect(useWSStore.getState().status).toBe("disconnected");
@@ -346,13 +364,13 @@ describe("wsStore", () => {
 			it("sends it once, beside the stored session", async () => {
 				const ws = connectWithTicket("stored-session");
 				ws.simulateOpen();
-				await vi.runAllTimersAsync();
+				await runTimers();
 				expect(useWSStore.getState().status).toBe("connected");
 
 				ws.simulateClose();
-				await vi.runAllTimersAsync();
+				await runTimers();
 				getMockWs()?.simulateOpen();
-				await vi.runAllTimersAsync();
+				await runTimers();
 
 				expect(authFrames()).toEqual([
 					{ login_ticket: "the-ticket", session_token: "stored-session" },
@@ -366,7 +384,7 @@ describe("wsStore", () => {
 
 			it("keeps the session a ticket alone was exchanged for", async () => {
 				connectWithTicket().simulateOpen();
-				await vi.runAllTimersAsync();
+				await runTimers();
 
 				expect(authFrames()).toEqual([{ login_ticket: "the-ticket" }]);
 				expect(localStorage.getItem("auth_session_token")).toBe(
@@ -380,7 +398,7 @@ describe("wsStore", () => {
 				const ws = connectWithTicket("dead-session");
 				ws.mockAuthFailure("invalid_ticket");
 				ws.simulateOpen();
-				await vi.runAllTimersAsync();
+				await runTimers();
 
 				expect(useWSStore.getState().status).toBe("disconnected");
 				expect(authActions.getCredential()).toBeNull();
@@ -395,9 +413,9 @@ describe("wsStore", () => {
 					const ws = connectWithTicket("stored-session");
 					ws.mockAuthFailure("worktree_not_found");
 					ws.simulateOpen();
-					await vi.runAllTimersAsync();
+					await runTimers();
 					getMockWs()?.simulateOpen();
-					await vi.runAllTimersAsync();
+					await runTimers();
 
 					expect(authFrames()).toEqual([
 						{
@@ -423,7 +441,7 @@ describe("wsStore", () => {
 			const ws = getMockWs();
 			ws?.mockAuthFailure("rate_limited", { retry_after_ms: 4000 });
 			ws?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 
 			expect(useWSStore.getState().status).toBe("auth_failed");
 			expect(useWSStore.getState().authRetryAt).toBe(1_004_000);
@@ -436,12 +454,12 @@ describe("wsStore", () => {
 			wsActions.connect(TEST_PASSWORD);
 			getMockWs()?.mockAuthFailure("rate_limited", { retry_after_ms: 4000 });
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 
 			wsActions.connect(TEST_PASSWORD);
 			getMockWs()?.mockAuthFailure("invalid_password");
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 
 			expect(useWSStore.getState().status).toBe("auth_failed");
 			expect(useWSStore.getState().authRetryAt).toBeNull();
@@ -464,7 +482,7 @@ describe("wsStore", () => {
 				const ws = getMockWs();
 				ws?.mockAuthFailure(reason);
 				ws?.simulateOpen();
-				await vi.runAllTimersAsync();
+				await runTimers();
 
 				expect(mockWsInstances.length).toBe(retries ? 2 : 1);
 			} finally {
@@ -484,7 +502,7 @@ describe("wsStore", () => {
 				await vi.advanceTimersByTimeAsync(0);
 
 				wsActions.disconnect();
-				await vi.runAllTimersAsync();
+				await runTimers();
 
 				expect(mockWsInstances.length).toBe(1);
 			} finally {
@@ -534,13 +552,13 @@ describe("wsStore", () => {
 			// First connection closes
 			wsActions.connect(TEST_PASSWORD);
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 			getMockWs()?.simulateClose();
 
 			// Auto-reconnect triggers (uses stored token)
 			vi.advanceTimersByTime(3000);
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 
 			// Should have reset attempts - can reconnect again if needed
 			getMockWs()?.simulateClose();
@@ -591,7 +609,7 @@ describe("wsStore", () => {
 				expect(ws.close).toHaveBeenCalled();
 
 				wsActions.disconnect();
-				await vi.runAllTimersAsync();
+				await runTimers();
 
 				expect(mockWsInstances.length).toBe(1);
 			} finally {
@@ -609,7 +627,7 @@ describe("wsStore", () => {
 
 			try {
 				worktreeActions.setCurrent("b");
-				await vi.runAllTimersAsync();
+				await runTimers();
 
 				expect(useWSStore.getState().status).toBe("auth_failed");
 				expect(mockWsInstances.length).toBe(1);
@@ -633,7 +651,7 @@ describe("wsStore", () => {
 				await vi.advanceTimersByTimeAsync(0);
 				wsActions.retryNow();
 				const replacement = getMockWs();
-				await vi.runAllTimersAsync();
+				await runTimers();
 
 				expect(replacement).not.toBe(midAuth);
 				expect(replacement?.close).not.toHaveBeenCalled();
@@ -912,6 +930,57 @@ describe("wsStore", () => {
 		});
 	});
 
+	// The monitor's own rules are in src/test/connectionLiveness.test.ts; these
+	// hold what the store does with its verdict.
+	describe("liveness", () => {
+		const UNTIL_DEAD = LIVENESS_IDLE_MS + LIVENESS_SILENCE_MS;
+
+		it("replaces a connection that stops answering", async () => {
+			await connectAndAuth();
+			const dead = getMockWs();
+			dead?.mockSlowClose();
+			dead?.mockNoResponse();
+			// Its own timeout is longer than the wait for death, so only letting go
+			// of the socket can fail it in time.
+			expect(AGENT_START_RPC_TIMEOUT_MS).toBeGreaterThan(UNTIL_DEAD);
+			const pending = wsActions.startWork("work-1").catch((error) => error);
+
+			await vi.advanceTimersByTimeAsync(UNTIL_DEAD);
+
+			// Let go of rather than waited on: closing a dead socket drags on.
+			expect(dead?.close).toHaveBeenCalled();
+			const failure = await pending;
+			expect(failure).toBeInstanceOf(Error);
+			expect(isRPCTimeout(failure)).toBe(false);
+			expect(useWSStore.getState().status).toBe("reconnecting");
+			await vi.advanceTimersByTimeAsync(100);
+			expect(getMockWs()).not.toBe(dead);
+			getMockWs()?.simulateOpen();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(useWSStore.getState().status).toBe("connected");
+		});
+
+		// A server from before `ping` answers it with "method not found".
+		it("takes an error reply to the probe as an answer", async () => {
+			await connectAndAuth();
+			const socket = getMockWs();
+			socket?.deferMethod("ping");
+
+			await vi.advanceTimersByTimeAsync(LIVENESS_IDLE_MS);
+			const probe = socket?.deferred.find((r) => r.method === "ping");
+			expect(probe).toBeDefined();
+			socket?.simulateMessage({
+				jsonrpc: "2.0",
+				id: probe?.id,
+				error: { code: -32601, message: "method not found" },
+			});
+			await vi.advanceTimersByTimeAsync(LIVENESS_SILENCE_MS);
+
+			expect(getMockWs()).toBe(socket);
+			expect(useWSStore.getState().status).toBe("connected");
+		});
+	});
+
 	describe("unanswered requests", () => {
 		it("fails them as soon as the socket closes", async () => {
 			await connectAndAuth();
@@ -952,7 +1021,7 @@ describe("wsStore", () => {
 
 		it("waits longer on agent-starting requests than on other requests", async () => {
 			await connectAndAuth();
-			getMockWs()?.mockNoResponse();
+			getMockWs()?.mockBusy();
 
 			const otherRequest = wsActions.getFile("big.png").catch((error) => error);
 			const agentStarters = [
@@ -989,7 +1058,7 @@ describe("wsStore", () => {
 		// answer is thrown away while the paid run goes on.
 		it("waits out the server's own draft deadline on a commit draft", async () => {
 			await connectAndAuth();
-			getMockWs()?.mockNoResponse();
+			getMockWs()?.mockBusy();
 
 			const settled = { done: false };
 			const caught = wsActions
@@ -1017,7 +1086,7 @@ describe("wsStore", () => {
 		// failure the server is about to turn into success.
 		it("waits longer on an unlink than on other requests", async () => {
 			await connectAndAuth();
-			getMockWs()?.mockNoResponse();
+			getMockWs()?.mockBusy();
 
 			const settled = { done: false };
 			const caught = wsActions
@@ -1058,7 +1127,7 @@ describe("wsStore", () => {
 			unsubscribe();
 
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(listener).not.toHaveBeenCalled();
 		});
 
@@ -1113,7 +1182,7 @@ describe("wsStore", () => {
 			// Before the reply has been answered, let alone awaited.
 			expect(callback).toHaveBeenCalledTimes(1);
 
-			await vi.runAllTimersAsync();
+			await runTimers();
 			const result = await pending;
 			expect(result.id).toBe(sentId);
 		});
@@ -1182,7 +1251,7 @@ describe("wsStore", () => {
 				() => "resolved",
 				(err: Error) => err.message,
 			);
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(await settled).toBe("session not found");
 
 			ws.simulateNotification("session.detail.changed", {
@@ -1228,7 +1297,7 @@ describe("wsStore", () => {
 				() => "resolved",
 				(err: Error) => err.message,
 			);
-			await vi.runAllTimersAsync();
+			await runTimers();
 
 			expect(await settled).toBe("Request timed out");
 			expect(unsubscribed).toEqual([sentId]);
@@ -1413,7 +1482,7 @@ describe("wsStore", () => {
 			vi.advanceTimersByTime(2000);
 
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(useWSStore.getState().status).toBe("connected");
 
 			const opened = mockWsInstances.length;
@@ -1437,7 +1506,7 @@ describe("wsStore", () => {
 
 			vi.advanceTimersByTime(2000);
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(useWSStore.getState().reconnectAttempts).toBe(0);
 		});
 
@@ -1497,7 +1566,7 @@ describe("wsStore", () => {
 			wsActions.connect(TEST_PASSWORD);
 			getMockWs()?.mockAuthFailure();
 			getMockWs()?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(useWSStore.getState().status).toBe("auth_failed");
 
 			fireRecoveryEvents();
@@ -1550,11 +1619,11 @@ describe("wsStore", () => {
 			expect(replacement).not.toBe(superseded);
 
 			replacement?.simulateOpen();
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(useWSStore.getState().status).toBe("connected");
 
 			superseded?.finishClose();
-			await vi.runAllTimersAsync();
+			await runTimers();
 
 			expect(useWSStore.getState().status).toBe("connected");
 			// No reconnect was scheduled on top of the healthy connection.
@@ -1622,7 +1691,7 @@ describe("wsStore", () => {
 			getMockWs()?.mockAuthFailure();
 			getMockWs()?.simulateOpen();
 
-			await vi.runAllTimersAsync();
+			await runTimers();
 			expect(useWSStore.getState().status).toBe("auth_failed");
 
 			// Simulate server closing connection

@@ -201,7 +201,10 @@ func newDefaultStream(conn *websocket.Conn) *WebSocketStream {
 
 func newTestStream(maxQueued int, timeout time.Duration) func(*websocket.Conn) *WebSocketStream {
 	return func(conn *websocket.Conn) *WebSocketStream {
-		return newWebSocketStream(conn, slog.Default(), maxQueued, timeout)
+		limits := defaultStreamLimits
+		limits.maxQueuedBytes = maxQueued
+		limits.writeTimeout = timeout
+		return newWebSocketStream(conn, slog.Default(), limits)
 	}
 }
 
@@ -480,5 +483,96 @@ func TestWebSocketStream_StalledClientDoesNotDelayOtherSubscribers(t *testing.T)
 	}
 	if err := <-received; err != nil {
 		t.Fatalf("healthy subscriber: %v", err)
+	}
+}
+
+// newPingTestStream pings after interval without a write and gives the client
+// timeout to answer.
+func newPingTestStream(interval, timeout time.Duration) func(*websocket.Conn) *WebSocketStream {
+	return func(conn *websocket.Conn) *WebSocketStream {
+		limits := defaultStreamLimits
+		limits.pingInterval = interval
+		limits.pongTimeout = timeout
+		return newWebSocketStream(conn, slog.Default(), limits)
+	}
+}
+
+// A client that vanished while nothing was being sent to it never fails a
+// write, so only the ping can find out. A coder/websocket client answers pings
+// only while it reads, so one that never reads is a peer that has gone silent.
+func TestWebSocketStream_ClosesWhenClientStopsAnsweringPings(t *testing.T) {
+	stream, _ := dialTestStream(t, newPingTestStream(20*time.Millisecond, 200*time.Millisecond))
+	conn := jsonrpc2.NewConn(context.Background(), stream, noopHandler)
+
+	select {
+	case <-conn.DisconnectNotify():
+	case <-time.After(opTimeout):
+		t.Fatal("connection still open with a client that does not answer pings")
+	}
+	if !waitForWriter(stream, opTimeout) {
+		t.Fatal("writer still running after the client stopped answering pings")
+	}
+}
+
+// The counterpart, so that the test above is about the pong and not about
+// pinging closing connections: a client that keeps reading answers every ping
+// and stays, across many rounds, and still gets its messages.
+func TestWebSocketStream_KeepsAClientThatAnswersPings(t *testing.T) {
+	const interval = 10 * time.Millisecond
+	stream, client := dialTestStream(t, newPingTestStream(interval, opTimeout))
+	conn := jsonrpc2.NewConn(context.Background(), stream, noopHandler)
+
+	received := make(chan string, 1)
+	go func() {
+		for {
+			_, data, err := client.Read(context.Background())
+			if err != nil {
+				return
+			}
+			received <- string(data)
+		}
+	}()
+
+	select {
+	case <-conn.DisconnectNotify():
+		t.Fatal("connection closed on a client that answers pings")
+	case <-time.After(100 * interval):
+	}
+	if err := stream.WriteObject("still here"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	select {
+	case got := <-received:
+		if got != `"still here"` {
+			t.Fatalf("got %s, want %q", got, "still here")
+		}
+	case <-time.After(opTimeout):
+		t.Fatal("message never arrived")
+	}
+}
+
+// A write in progress is not a silent client: a slow link takes long to carry
+// a large reply, and how long it may take is writeTimeout's call. A ping
+// queued behind that write would be failed by the library after 5 s and close
+// the connection, so none is sent while the writer is busy.
+func TestWebSocketStream_DoesNotPingDuringAWrite(t *testing.T) {
+	limits := defaultStreamLimits
+	limits.writeTimeout = time.Hour
+	limits.pingInterval = 10 * time.Millisecond
+	limits.pongTimeout = 50 * time.Millisecond
+	stream, stuck := dialStuckTestStream(t, func(conn *websocket.Conn) *WebSocketStream {
+		return newWebSocketStream(conn, slog.Default(), limits)
+	})
+
+	if err := stream.WriteObject("stuck"); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	select {
+	case <-stuck:
+	case <-time.After(opTimeout):
+		t.Fatal("writer never started writing")
+	}
+	if waitForWriter(stream, 50*(limits.pingInterval+limits.pongTimeout)) {
+		t.Fatal("connection closed while a write was in progress")
 	}
 }

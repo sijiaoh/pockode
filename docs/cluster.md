@@ -547,7 +547,7 @@ After authentication:
 
 | Method | Description |
 |--------|-------------|
-| `ping` | Returns `"pong"` |
+| `ping` | Returns `"pong"`; the frontend's heartbeat ([WebSocket JSON-RPC → Liveness](code/websocket-rpc.md#client-the-ping-heartbeat)) |
 | `node.list` | Returns all registered nodes (includes `status` field) |
 | `node.get` | Returns a node by ID (params: `{id}`), includes `status` field |
 | `node.create` | Creates a new node (params: `{path, name?, create_missing_dir?}`) |
@@ -575,7 +575,7 @@ This provides a consistent user experience across both deployment modes.
 
 When `-relay` is enabled (default), cluster mode registers with the cloud relay server and accepts connections through it. This allows mobile devices to connect without direct network access to the server.
 
-The relay uses the same infrastructure as the main server mode—see [relay.md](relay.md) for the design, and [code/relay-system.md](code/relay-system.md) for how the tunnel detects a dead connection and recovers from one. The cluster frontend's reconnect behaviour mirrors the main web client for the same reasons described there.
+The relay uses the same infrastructure as the main server mode—see [relay.md](relay.md) for the design, and [code/relay-system.md](code/relay-system.md) for how the tunnel detects a dead connection and recovers from one. The cluster frontend's reconnect behaviour mirrors the main web client for the same reasons described there, and so does the check for a connection that is dead while still open: the server Pings an idle connection through the same `WebSocketStream`, and the frontend runs the same shared heartbeat and replaces a dead connection at once ([WebSocket JSON-RPC → Liveness](code/websocket-rpc.md#liveness)).
 
 ## Development
 

@@ -1,4 +1,8 @@
-import type { AuthCredential } from "@pockode/shared";
+import {
+	type AuthCredential,
+	LIVENESS_IDLE_MS,
+	LIVENESS_SILENCE_MS,
+} from "@pockode/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // Every case loads the store fresh, since its connection state lives in the
 // module. Importing it here as well pays the transform, which survives
@@ -24,7 +28,8 @@ let mockWsInstances: MockWebSocket[] = [];
 let currentMockWs: MockWebSocket | null = null;
 
 // Minimal WebSocket stand-in that auto-answers the auth RPC so connect() can
-// reach the "connected" state without a real server.
+// reach the "connected" state without a real server, and the liveness probe
+// as a live cluster does.
 class MockWebSocket {
 	static CONNECTING = 0;
 	static OPEN = 1;
@@ -49,7 +54,13 @@ class MockWebSocket {
 				});
 			});
 		}
+		if (parsed.id !== undefined && parsed.method === "ping") {
+			queueMicrotask(() => {
+				this.simulateMessage({ jsonrpc: "2.0", id: parsed.id, ...this.pong });
+			});
+		}
 	});
+	pong: Record<string, unknown> = { result: "pong" };
 	close = vi.fn(() => {
 		this.readyState = MockWebSocket.CLOSED;
 		this.onclose?.();
@@ -130,11 +141,20 @@ async function getStore() {
 	return module.useWSStore;
 }
 
+// What vi.runAllTimersAsync() would do, had a connected store not always got a
+// timer armed: the liveness check probes an idle connection for as long as it
+// is up, so "every timer" never runs out. This runs everything due within the
+// longest wait the store arms, the auth timeout or a reconnect backoff at its
+// ceiling (both 30 s).
+async function runTimers() {
+	await vi.advanceTimersByTimeAsync(31_000);
+}
+
 async function connectAndAuth(credential: AuthCredential = TEST_PASSWORD) {
 	const useWSStore = await getStore();
 	useWSStore.getState().actions.connect(credential);
 	currentMockWs?.simulateOpen();
-	await vi.runAllTimersAsync();
+	await vi.advanceTimersByTimeAsync(0);
 	expect(useWSStore.getState().status).toBe("connected");
 	return useWSStore;
 }
@@ -173,7 +193,7 @@ describe("wsStore credentials", () => {
 			.actions.connect({ kind: "session_token", value: "stale-session" });
 		currentMockWs?.mockAuthFailure("session_expired");
 		currentMockWs?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 
 		expect(useAuthStore.getState().sessionToken).toBeNull();
 		expect(useWSStore.getState().status).toBe("disconnected");
@@ -191,7 +211,7 @@ describe("wsStore credentials", () => {
 		useWSStore.getState().actions.connect(TEST_PASSWORD);
 		currentMockWs?.mockAuthFailure("rate_limited", { retry_after_ms: 4000 });
 		currentMockWs?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 
 		expect(useAuthStore.getState().password).toBeNull();
 		expect(useWSStore.getState()).toMatchObject({
@@ -231,7 +251,7 @@ describe("wsStore reconnect", () => {
 		expect(useWSStore.getState().status).toBe("reconnecting");
 
 		currentMockWs?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 		expect(useWSStore.getState().status).toBe("connected");
 	});
 
@@ -246,7 +266,7 @@ describe("wsStore reconnect", () => {
 		expect(mockWsInstances.length).toBe(1);
 
 		currentMockWs?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 
 		expect(useWSStore.getState().status).toBe("connected");
 		// A single clean socket, no stray reconnect timer from a superseded one.
@@ -277,7 +297,7 @@ describe("wsStore reconnect", () => {
 		expect(mockWsInstances.length).toBe(11);
 
 		currentMockWs?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 		expect(useWSStore.getState().status).toBe("connected");
 	});
 
@@ -319,12 +339,12 @@ describe("wsStore reconnect", () => {
 		expect(mockWsInstances.length).toBe(3);
 
 		currentMockWs?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 		expect(useWSStore.getState().status).toBe("connected");
 
 		// The superseded socket giving up later must not disturb the live one.
 		superseded?.simulateClose();
-		await vi.runAllTimersAsync();
+		await runTimers();
 		expect(useWSStore.getState().status).toBe("connected");
 		expect(mockWsInstances.length).toBe(3);
 	});
@@ -345,11 +365,11 @@ describe("wsStore reconnect", () => {
 		const replacement = currentMockWs;
 		expect(replacement).not.toBe(superseded);
 		replacement?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 		expect(useWSStore.getState().status).toBe("connected");
 
 		superseded?.finishClose();
-		await vi.runAllTimersAsync();
+		await runTimers();
 
 		expect(useWSStore.getState().status).toBe("connected");
 		// No reconnect was scheduled on top of the healthy connection.
@@ -436,7 +456,7 @@ describe("wsStore reconnect attempts", () => {
 
 		await vi.advanceTimersByTimeAsync(5000);
 		currentMockWs?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 		expect(useWSStore.getState().status).toBe("connected");
 		expect(useWSStore.getState().reconnectAttempts).toBe(0);
 	});
@@ -460,6 +480,56 @@ describe("wsStore reconnect attempts", () => {
 		// socket on top of the one retryNow just made.
 		await vi.advanceTimersByTimeAsync(30_000);
 		expect(mockWsInstances.length).toBe(socketsBefore + 1);
+	});
+});
+
+// The monitor's own rules are in web's src/test/connectionLiveness.test.ts;
+// these hold what the store does with its verdict.
+describe("wsStore liveness", () => {
+	const UNTIL_DEAD = LIVENESS_IDLE_MS + LIVENESS_SILENCE_MS;
+
+	it("replaces a connection that stops answering", async () => {
+		const useWSStore = await connectAndAuth();
+		const dead = currentMockWs;
+		dead?.mockSlowClose();
+		if (dead) dead.send = vi.fn();
+		// Node RPCs carry no timeout: only letting go of the socket can fail it.
+		const pending = useWSStore
+			.getState()
+			.actions.listNodes()
+			.catch((error) => error);
+
+		await vi.advanceTimersByTimeAsync(UNTIL_DEAD);
+
+		// Let go of rather than waited on: closing a dead socket drags on.
+		expect(dead?.close).toHaveBeenCalled();
+		expect(await pending).toMatchObject({ message: "Connection lost" });
+		expect(useWSStore.getState().status).toBe("reconnecting");
+		// At once, not after a backoff.
+		expect(mockWsInstances.length).toBe(2);
+		currentMockWs?.simulateOpen();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(useWSStore.getState().status).toBe("connected");
+
+		// The dead socket's close landing at last must not disturb the new one.
+		dead?.finishClose();
+		await runTimers();
+		expect(useWSStore.getState().status).toBe("connected");
+		expect(mockWsInstances.length).toBe(2);
+	});
+
+	it("keeps a connection whose cluster answers the probe with an error", async () => {
+		const useWSStore = await connectAndAuth();
+		const socket = currentMockWs;
+		if (socket) {
+			socket.pong = { error: { code: -32601, message: "method not found" } };
+		}
+
+		await vi.advanceTimersByTimeAsync(UNTIL_DEAD * 2);
+
+		expect(sentRequest(socket, "ping")).toBeDefined();
+		expect(currentMockWs).toBe(socket);
+		expect(useWSStore.getState().status).toBe("connected");
 	});
 });
 
@@ -656,7 +726,7 @@ describe("wsStore cloud_link subscription", () => {
 		currentMockWs?.simulateClose();
 		await vi.advanceTimersByTimeAsync(3000);
 		currentMockWs?.simulateOpen();
-		await vi.runAllTimersAsync();
+		await runTimers();
 		currentMockWs?.simulateMessage({
 			jsonrpc: "2.0",
 			method: "cloud_link.changed",

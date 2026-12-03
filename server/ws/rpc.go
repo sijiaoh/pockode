@@ -110,7 +110,10 @@ type RPCHandler struct {
 	cliUpdateWatcher *watch.CLIUpdateWatcher
 	cloudLink        *CloudLink
 	conns            *Connections
-	server           ServerControl
+	// streamLimits is defaultStreamLimits everywhere but in tests, which need
+	// a client that stops answering pings to be closed on within the test.
+	streamLimits streamLimits
+	server       ServerControl
 	// instance is rpc.AuthResult.ServerInstance. Drawn per handler, and main
 	// builds exactly one per process, so it is new on every process start.
 	instance string
@@ -166,6 +169,7 @@ func NewRPCHandler(password string, passwordGuard *authguard.Guard, sessions Ses
 
 	return &RPCHandler{
 		conns:                 NewConnections(),
+		streamLimits:          defaultStreamLimits,
 		server:                ServerControl{Restarter: restarter, Updater: updater, Subject: "Pockode"},
 		password:              password,
 		passwordGuard:         passwordGuard,
@@ -298,7 +302,7 @@ const connectionsCloseTimeout = 10 * time.Second
 
 func (h *RPCHandler) handleConnection(ctx context.Context, wsConn *websocket.Conn) {
 	connID := uuid.Must(uuid.NewV7()).String()
-	stream := NewWebSocketStream(wsConn, slog.With("connId", connID))
+	stream := newWebSocketStream(wsConn, slog.With("connId", connID), h.streamLimits)
 	h.handleStream(ctx, stream, connID)
 }
 
@@ -487,6 +491,13 @@ func (h *rpcMethodHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req 
 
 	// Methods that don't require worktree (manager-level operations)
 	switch req.Method {
+	case "ping":
+		// The client's liveness probe; answered exactly as cluster/ws.go
+		// answers it.
+		if err := conn.Reply(ctx, req.ID, "pong"); err != nil {
+			h.log.Error("failed to send pong", "error", err)
+		}
+		return
 	case "worktree.list":
 		h.handleWorktreeList(ctx, conn, req)
 		return

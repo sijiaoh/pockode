@@ -57,6 +57,8 @@ export {
 	type CloudLinkRelay,
 	type CloudLinkStatus,
 	type CloudLinkUnlinked,
+	type ConnectionLiveness,
+	type ConnectionLivenessOptions,
 	createLayerHistory,
 	credentialParams,
 	displayUserCode,
@@ -70,6 +72,8 @@ export {
 	type LayerBack,
 	type LayerEntries,
 	type LayerHistory,
+	LIVENESS_IDLE_MS,
+	LIVENESS_SILENCE_MS,
 	MEDIA_QUERIES,
 	newerFlow,
 	openDeferredTab,
@@ -88,4 +92,5 @@ export {
 	updateCandidateName,
 	updateFailedReason,
 	updateFailureKind,
+	watchConnectionLiveness,
 } from "./utils/index.ts";

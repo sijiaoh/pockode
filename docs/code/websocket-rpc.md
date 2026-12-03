@@ -52,6 +52,11 @@ Method names are organized using the `namespace.method` format, solving two prob
 | `remote_url.*` | app | `ws/rpc_remote_url.go` |
 | `server.*` | app | `ws/rpc_server.go` and `ws/rpc_server_update.go`; a cluster serves the same methods from `cluster/ws.go` |
 
+`auth` and `ping` take no namespace: `auth` opens every connection
+([Authentication Flow](#authentication-flow)), and `ping` is the client's
+heartbeat, answered `"pong"` on an authenticated connection by both servers
+([Liveness](#client-the-ping-heartbeat)).
+
 - **Worktree scope**: Operations that depend on the current working directory (files, Git, etc.)
 - **App scope**: Global operations across worktrees (settings, project management, etc.)
 
@@ -1006,7 +1011,8 @@ as one burst.
   backoff where it left off
 - Every retry timer is armed on the one `reconnectTimeout` handle — the backoff,
   and in web also the 100ms restart (`restartConnection()`) that follows a
-  `worktree_not_found` refusal or a failed `worktree.switch`. So `connect()`
+  `worktree_not_found` refusal, a failed `worktree.switch`, or a connection
+  the heartbeat found dead ([Liveness](#client-the-ping-heartbeat)). So `connect()`
   clears whatever is armed before it opens a socket, and calling it manually
   during `reconnecting` cannot leave a second socket opening a moment later;
   `disconnect()` clears it too, so nothing reconnects behind a user who left.
@@ -1115,7 +1121,7 @@ when either limit is reached:
 | Limit | Value | Why this value |
 |-------|-------|----------------|
 | Queued bytes (`maxQueuedBytes`) | 16 MiB waiting behind the message being written | Equals `maxClientMessage` ([above](#inbound-message-size)): the server holds no more on the way out than a client can make it hold on the way in. Counted in bytes, not messages: a turn's deltas arrive as thousands of small messages a healthy client on a slow link must be allowed to fall behind on, while a single `file.get` reply can be megabytes, so a count says nothing about memory. An empty queue always accepts one message, so no single message is too large to send |
-| One message write (`writeTimeout`) | 30 s | The web client's `RPC_TIMEOUT_MS` ([below](#request-timeout)): a client that has not taken a message in that long has already given up on what it was waiting for. It covers the whole message, so a link too slow to carry one large reply in 30 s is closed as well |
+| One message write (`writeTimeout`) | 30 s | The web client's `RPC_TIMEOUT_MS` ([below](#request-timeout)): a client that has not taken a message in that long has already given up on what it was waiting for. It covers the whole message, so a link too slow to carry one large reply in 30 s is closed as well. The server's pong deadline and the client's silence window are built on it ([Liveness](#liveness)) |
 
 Both are logged at Warn with the `connId` — `closing websocket: client is not
 keeping up` and `closing websocket: write timed out`. After either, or any
@@ -1133,6 +1139,139 @@ A normal `Close` is different: it sends what is already queued, then closes
 with a normal closure, so a reply sent just before closing — an auth refusal —
 still reaches the client. It does not wait for that to finish, because jsonrpc2
 calls it while holding the lock every send takes.
+
+### Liveness
+
+A connection can be dead while both ends still report it open: a phone that
+slept or changed networks, a relay tunnel that dropped mid-stream. Nothing
+notices until something is written, and a relayed connection is a stream inside
+the tunnel with no TCP keepalive of its own. The tunnel's keepalive
+([relay-system.md](relay-system.md#liveness)) covers the tunnel, not one stream
+whose browser has gone. So each end checks the other, for its own reason: the
+server to release what a dead connection holds, the client to get its user a
+working connection back.
+
+Both checks follow the rule the tunnel's keepalive taught: **congestion is not
+death**. A probe queues behind whatever is already in flight, so a check that
+times only the probe closes slow but live links, and it does so exactly when the
+link is carrying the most data.
+
+#### Server: a protocol Ping on an idle connection
+
+The connection's writer (`WebSocketStream`, [above](#outbound-delivery)) sends a
+WebSocket Ping once it has written nothing for `pingInterval` (30 s). The client
+has `pongTimeout` (30 s) to answer. A client that does not answer is given up on
+like one that hit a write limit, logged as `closing websocket: client did not
+answer a ping`. Closing ends jsonrpc2's read loop, and the connection's cleanup
+then releases its worktree reference and watcher subscriptions. So a dead idle
+client is closed within about 60 s of the last write to it.
+
+- **Only an idle connection is pinged.** coder/websocket gives a ping frame 5 s
+  to be written and closes the connection if it is not, so a ping sent while a
+  large reply is still draining would kill a slow link. A connection that keeps
+  being written to needs no ping: if its client is dead, the buffers on the way
+  fill up and `writeTimeout` closes it.
+- **The pong deadline is `writeTimeout`.** The pong comes back behind whatever
+  the client is still sending, such as an upload. Anything the client has been
+  sending for longer than its own request timeout belongs to a request it has
+  already given up on.
+- **A ping that a message overtook does not count.** If the writer writes a
+  message while a ping is outstanding, the ping may have gone out behind it, so
+  a missing pong that round proves nothing and is ignored. The write is the check
+  instead, and the next idle round pings again with nothing ahead of it.
+- **Only a missing pong counts as dead.** Any other ping failure means the frame
+  lock was held by a write, or the connection was already closing. Neither says
+  anything about the client.
+
+Pongs are read by the connection's reader, so whoever uses `WebSocketStream`
+has to keep calling its `ReadObject`, as jsonrpc2 does. Otherwise every client
+looks dead. The cluster's `/ws` builds its connections on the same stream, so
+web-cluster's connections are pinged in the same way.
+
+Browsers answer Pings themselves, so every frontend is covered, including old
+ones. The exception is a page that iOS has suspended: it does not answer, and its
+connection is closed about 60 s after the last write to it. That is intended. The
+client finds the socket dead when the page returns (below) and connects again.
+While a client is alive, its own heartbeat makes the server write (the `ping`
+reply) about every 30 s. So protocol Pings mostly reach clients that have
+already gone silent, which is who they are for.
+
+#### Client: the `ping` heartbeat
+
+A browser can neither send nor see WebSocket control frames, so the client
+checks the connection with a request: `ping`, which both servers answer with
+`"pong"` once the connection is authenticated. The rules live in one place,
+`watchConnectionLiveness` (`packages/shared/src/utils/connectionLiveness.ts`).
+Each frontend's `wsStore` starts one monitor per authenticated socket, reports
+every inbound message to it, and stops it whenever it lets the socket go.
+
+**When it probes.** After `LIVENESS_IDLE_MS` (30 s) with no inbound message, and
+right away when the page becomes visible or the browser comes back online. Those
+are the moments a socket is most likely to have died unnoticed. Any inbound
+message counts as life, so a busy connection is never probed. After an answered
+probe the next one goes out 30–35 s later, because the timer that was armed for
+the silence deadline is the one that finds the idle deadline has passed.
+
+**What counts as dead: silence, not a missing pong.** The connection is declared
+dead when nothing at all arrives for `LIVENESS_SILENCE_MS` (35 s) after a probe.
+The pong queues behind every frame the server already has for this connection,
+such as a large `file.get` reply or a burst of chat deltas. Each of those that
+arrives resets the clock, so a slow link that is still delivering is never
+mistaken for a dead one. The value is the server's `writeTimeout` plus 5 s.
+`writeTimeout` equals web's `RPC_TIMEOUT_MS`, so the 30 s is a limit both ends
+already hold every message to. A reply still on its way after that belongs
+to a request that has already failed on its own timeout, so declaring death then
+loses nothing. The 5 s covers the buffers between the two ends and the probe's
+own trip. **If `writeTimeout` changes, `LIVENESS_SILENCE_MS` must change with
+it.** Only comments connect the two.
+
+Any reply counts as an answer, an error reply included. An older server without
+`ping` answers "method not found", and that still proves the connection works.
+Only a transport failure (a send onto a socket that is not open) counts as death
+straight away.
+
+**Uploads.** A request with a large body (`file.write`) can sit in the browser's
+send buffer ahead of the probe, and while it does, the silence comes from the
+client and not the server. If `bufferedAmount` has shrunk since the probe was
+queued, the silence clock restarts. A buffer that has not moved at all does not
+count as progress, because a dead socket holds its upload forever. The browser's
+buffer is all the client can see, not the kernel's. The same 30 s argument
+covers what it cannot see, and bulk uploads go over HTTP anyway
+([websocket-rpc-design.md](../websocket-rpc-design.md)).
+
+**Hidden pages and suspension.** Nothing runs while the page is hidden: a
+background tab's timers are throttled or frozen, and the check that matters is
+the one on return. Returning sends a fresh probe with a full silence window, so a
+probe left pending across an iOS freeze is not read as a death. A timer that
+fires more than 5 s late (laptop sleep, or a freeze with no `visibilitychange`
+before it) also starts again with a fresh probe. Silence measured across a
+suspension says nothing about the connection.
+
+**Recovery is a restart, not `close()`.** Closing a socket that nothing answers
+on can take seconds to complete, and only then would `onclose` start the backoff.
+So web calls `restartConnection("unresponsive")`, which reconnects after 100 ms
+([Auto-Reconnect](#auto-reconnect)). web-cluster calls its own
+`restartConnection`, which opens the replacement at once through
+`connectInternal`. Either way the stale socket is let go first, its pending
+requests fail with "Connection lost" ([Request Timeout](#request-timeout)), and
+the status goes to `reconnecting`, so the banner shows the drop and the data on
+screen stays. The attempt counter is not raised. If the new attempt fails, the
+normal backoff takes over. One consequence is that a server which keeps
+accepting connections that then go dead is reconnected to about every 65 s
+(idle plus silence), because each successful `auth` resets the counter.
+
+**The trade-off accepted.** When the page returns onto a socket that died while
+it was hidden, a request sent right away in web still waits out its own 30 s
+`RPC_TIMEOUT_MS` ("Request timed out"). Death is declared at 35 s, and the
+restart follows it; in web-cluster, whose node RPCs carry no timeout, such a
+request fails then with "Connection lost". Detecting death sooner would mean
+declaring false deaths on congested links, which is the one mistake this design
+exists to avoid.
+
+Tests: `web/src/test/connectionLiveness.test.ts` (the monitor; shared code is
+tested from web), the `liveness` blocks in both `wsStore.test.ts`, and on the
+server `server/ws/stream_test.go` (`TestWebSocketStream_*Ping*`) and
+`server/ws/rpc_ping_test.go`.
 
 ### Closing on Shutdown
 
@@ -1354,10 +1493,11 @@ means the server never started it.
 |-----------|------|
 | Server RPC handler | `server/ws/rpc.go` |
 | Server method handlers | `server/ws/rpc_*.go` |
-| Server WebSocket adapter | `server/ws/stream.go` |
+| Server WebSocket adapter (outbound queue, protocol Ping) | `server/ws/stream.go` |
 | Connections closed on shutdown | `server/ws/connections.go` |
 | Server watchers | `server/watch/*.go` |
 | Client store | `web/src/lib/wsStore.ts` |
+| Client heartbeat (both frontends) | `packages/shared/src/utils/connectionLiveness.ts` |
 | Client actions | `web/src/lib/rpc/*.ts` |
 | Subscription hook | `web/src/hooks/useSubscription.ts` |
 
