@@ -33,6 +33,7 @@ Method names use the `namespace.method` format with namespaces.
 | Namespace | Scope | Handler |
 |-----------|-------|---------|
 | `auth` | — | `ws/rpc.go` |
+| `ping` | — | `ws/rpc.go`; the client's heartbeat ([WebSocket JSON-RPC → Liveness](code/websocket-rpc.md#liveness)) |
 | `chat.*` | worktree | `ws/rpc_chat.go` |
 | `session.*` | worktree | `ws/rpc_session.go` |
 | `session_view.*` | app | `ws/rpc_session_view.go` |
