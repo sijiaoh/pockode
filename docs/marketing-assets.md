@@ -134,19 +134,24 @@ equivalent, and each stays a literal in its renderer:
 ### 1.3 Type
 
 **Geist** and **Geist Mono** throughout — the faces the app already asks for
-(`--font-sans` / `--font-mono` in `web/src/index.css`). The app does not ship
-the font files, so a capture would otherwise fall back to whatever
-`system-ui` is on the machine, and the output would differ between a laptop
-and CI. The suite therefore installs the `geist` npm package (pinned, into
-`.walkthrough/node` beside `playwright-core`) and injects its `@font-face`
-rules into every page — the app's included, which only supplies the font the
-app already names first. Templates load the same files. They are the
-package's static file per weight, not its variable font: a browser context
+(`--font-sans` / `--font-mono` in `packages/shared/src/fonts.css`). The
+templates name them too, and nothing on the machine provides them, so a capture
+would otherwise fall back to whatever `system-ui` is there, and the output would
+differ between a laptop and CI. The suite therefore installs the `geist` npm
+package (pinned, into `.walkthrough/node` beside `playwright-core`) and injects
+its `@font-face` rules into every page. Templates load the same files. They are
+the package's static file per weight, not its variable font: a browser context
 now and then antialiased the variable font's bold instances a few levels
-differently, which changed every shot it took.
+differently, which changed every shot it took. The app ships that variable font
+itself, as "Geist Variable" / "Geist Mono Variable", so the injected rules
+register the static files under those names as well. Declared after the app's
+stylesheet, they win every weight they cover, and Regular and Bold cover
+100–400 and 700–900, so a weight the app uses beyond the four (a Markdown
+heading's 800) is drawn from a static file too and the app's own font files
+are never fetched.
 
-Weights used: 400, 500, 600, 700. No other family, no web fonts fetched at
-render time.
+Weight files: 400, 500, 600, 700; any other weight is drawn from the nearest
+of them. No other family, no web fonts fetched at render time.
 
 ### 1.4 Determinism
 

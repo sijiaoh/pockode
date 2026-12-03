@@ -298,7 +298,9 @@ pnpm run test:notices                          # the generator's own tests
 - **Files the bundler cannot see inside.** When a file from a package arrives
   as `?raw`, `?url` or `?inline`, or as a copied asset, the package's whole
   production dependency tree is listed, because such a file may be a prebuilt
-  bundle of those dependencies. Today that file is
+  bundle of those dependencies. The Geist font files arrive this way too, as
+  copied assets, and bring nothing else along (Fontsource packages have no
+  dependencies). The one such file that matters is
   `mermaid/dist/mermaid.min.js?raw`: Mermaid's self-contained build, with D3,
   DOMPurify, KaTeX, cytoscape, lodash-es and others inside. When this was
   written, it accounted for about 95 of the roughly 240 packages listed. The approach
@@ -328,7 +330,10 @@ pnpm run test:notices                          # the generator's own tests
 - **Code outside `node_modules` counts as Pockode's own**, including
   `@pockode/shared`. Third-party code copied into the repository is therefore
   invisible to this generator, and the frontend has no equivalent of
-  `manual.go` for it. Vendoring such code means adding one.
+  `manual.go` for it. Vendoring such code means adding one. A stylesheet that
+  `@import`s a workspace package (both frontends' `@pockode/shared/fonts.css`) credits
+  nothing for it; the packages that stylesheet imports in turn are read from it.
+  Directives inside CSS comments are ignored.
 
 ### When it fails
 

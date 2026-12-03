@@ -194,8 +194,9 @@ first, since their names are on every row.
 
 Abyss dark only, the phone at `390x804` (the frame draws the status bar and
 the home strip, §2) and the desktop at `desktop@2x` (1440×900), both at DPR 2, in Geist
-— the faces the app names and does not ship, served from the pinned `geist`
-package `run.sh` installs beside Playwright.
+— static files from the pinned `geist` package `run.sh` installs beside
+Playwright, standing in for the variable font the app ships
+([marketing-assets.md §1.3](../../docs/marketing-assets.md#13-type)).
 
 | Scene | Viewport | States |
 |---|---|---|

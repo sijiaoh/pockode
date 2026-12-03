@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	realpathSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -236,16 +237,31 @@ test("Tailwind's stylesheets and the packages they @plugin ship", () => {
 	write(join(nm, "tailwindcss/package.json"), "{}");
 	const tw = write(join(nm, "tailwindcss/index.css"), "");
 	write(join(nm, "@tw/typography/package.json"), "{}");
+	write(join(nm, "font/package.json"), "{}");
+	// A workspace package: linked into node_modules, living outside it.
+	const shared = join(TMP, "css-shared");
+	write(join(shared, "package.json"), "{}");
+	const sharedCss = write(
+		join(shared, "fonts.css"),
+		'/* after @import "commented-out" */\n@import "font/x.css";\n',
+	);
+	write(join(shared, "node_modules/font/package.json"), "{}");
+	mkdirSync(join(nm, "@ws"), { recursive: true });
+	symlinkSync(shared, join(nm, "@ws/shared"));
+	// The glob's `/*` would open a comment that the `/**/` closes, swallowing
+	// the @plugin between them, were strings not read as strings.
 	const css = write(
 		join(app, "src/index.css"),
-		'@import "tailwindcss";\n@plugin "@tw/typography";\n@import "./local.css";\n@import "https://fonts.example/x.css";\n@source "../lib";\n',
+		'@source "../lib/*.tsx";\n@plugin "@tw/typography";\n/**/@import "tailwindcss";\n@import "@ws/shared/fonts.css";\n@import "./local.css";\n@import "https://fonts.example/x.css";\n@source "../lib";\n',
 	);
 	const { roots, problems } = collect(app, {}, [
 		css,
+		sharedCss,
 		`${tw}?direct`,
 		join(nm, "tailwindcss/x.js"),
 	]);
 	assert.deepEqual(roots, [
+		join(shared, "node_modules/font"),
 		join(nm, "@tw/typography"),
 		join(nm, "tailwindcss"),
 	]);

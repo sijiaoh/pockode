@@ -46,6 +46,11 @@ const CODE_FILE = /\.([cm]?[jt]sx?|json|map)$/i;
 const CSS_PACKAGE =
 	/@(?:import|plugin)\s+["'](?![a-z][a-z\d+.-]*:)([^"'./][^"']*)["']/gi;
 
+// A comment may name a package in a directive's words without importing it.
+// Strings are matched too, and kept, so that a `/*` inside one (a glob in
+// `@source "../lib/*.tsx"`) does not open a comment.
+const CSS_COMMENT = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\/\*[\s\S]*?\*\//g;
+
 const MANUAL_FILE = "scripts/notices/npm-manual.mjs";
 
 // Ids of modules Vite hands over as text or as a URL rather than as code.
@@ -142,13 +147,16 @@ export function shippedPackages(viteRoot) {
 				const css = realpathSync(file.replace(/\?.*$/, ""));
 				const root = packageRootOf(css);
 				if (root) roots.add(root);
-				for (const [, specifier] of readFileSync(css, "utf8").matchAll(
-					CSS_PACKAGE,
-				)) {
-					add(
-						findPackage(dirname(css), specifier),
-						`${JSON.stringify(specifier)} named in ${css}`,
-					);
+				const source = readFileSync(css, "utf8").replace(
+					CSS_COMMENT,
+					(_, string) => string ?? "",
+				);
+				for (const [, specifier] of source.matchAll(CSS_PACKAGE)) {
+					const root = findPackage(dirname(css), specifier);
+					// A workspace package is our own code; the stylesheet it
+					// exports is a watch file too, and is read in its own turn.
+					if (root && !packageRootOf(root)) continue;
+					add(root, `${JSON.stringify(specifier)} named in ${css}`);
 				}
 			}
 			const seen = new Set();
