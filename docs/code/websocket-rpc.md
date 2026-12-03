@@ -1005,7 +1005,11 @@ as one burst.
   binds `worktreeActions.getCurrent()`, so the next connection lands on the
   wanted worktree either way
 - `online` and `visibilitychange` skip the rest of the current backoff: regained
-  connectivity or a foregrounded tab both mean the timer is now pessimistic. The
+  connectivity or a foregrounded tab both mean the timer is now pessimistic.
+  Both frontends do this (`listenForRecovery` in each `wsStore`), and it is what
+  finishes the job after going offline: the heartbeat takes `offline` as death
+  ([Liveness](#client-the-ping-heartbeat)), the attempts made meanwhile fail
+  into the backoff, and `online` ends the wait at once. The
   attempt counter is deliberately *not* reset, so a burst of recovery events
   cannot turn into unlimited retries — a failed immediate retry resumes the
   backoff where it left off
@@ -1206,11 +1210,14 @@ Each frontend's `wsStore` starts one monitor per authenticated socket, reports
 every inbound message to it, and stops it whenever it lets the socket go.
 
 **When it probes.** After `LIVENESS_IDLE_MS` (30 s) with no inbound message, and
-right away when the page becomes visible or the browser comes back online. Those
-are the moments a socket is most likely to have died unnoticed. Any inbound
-message counts as life, so a busy connection is never probed. After an answered
-probe the next one goes out 30–35 s later, because the timer that was armed for
-the silence deadline is the one that finds the idle deadline has passed.
+right away when the page comes back to the foreground (a *resume probe*, below)
+or the browser comes back online. Those are the moments a socket is most likely
+to have died unnoticed. `online` probes only when no probe is already out: that
+one tests the connection as well, and restarting its clock would only delay the
+verdict. Any inbound message counts as life, so a busy connection is never
+probed. After an answered probe the next one goes out 30–35 s later, because the
+timer that was armed for the silence deadline is the one that finds the idle
+deadline has passed.
 
 **What counts as dead: silence, not a missing pong.** The connection is declared
 dead when nothing at all arrives for `LIVENESS_SILENCE_MS` (35 s) after a probe.
@@ -1241,11 +1248,39 @@ covers what it cannot see, and bulk uploads go over HTTP anyway
 
 **Hidden pages and suspension.** Nothing runs while the page is hidden: a
 background tab's timers are throttled or frozen, and the check that matters is
-the one on return. Returning sends a fresh probe with a full silence window, so a
+the one on return. Returning sends a fresh probe with a clock of its own, so a
 probe left pending across an iOS freeze is not read as a death. A timer that
 fires more than 5 s late (laptop sleep, or a freeze with no `visibilitychange`
-before it) also starts again with a fresh probe. Silence measured across a
-suspension says nothing about the connection.
+before it) is a return too, and sends the same fresh probe. Silence measured
+across a suspension says nothing about the connection.
+
+**Resume probes: a short deadline.** A probe sent on return is declared dead
+after `LIVENESS_RESUME_SILENCE_MS` (10 s) of silence, not 35 s. The steady-state
+argument for 35 s does not hold at that moment: nothing was sent while the page
+was away, so no replies queue ahead of the pong, and a socket that died
+meanwhile (a network switch, a carrier or NAT idle timeout) is the likely case.
+A false death costs one reconnect; waiting 35 s on a real one stalls everything
+the user does on return: opening a file, sending a message, the chat's updates.
+A backlog the server held for the client still arrives as inbound messages, and
+each clears the probe, so a relay draining it is not mistaken for death. 10 s is
+Ably's probe timeout and leaves room for a mobile radio waking up plus the
+relay's round trip; graphql-ws's recipe uses 5 s.
+
+A return is any of: `visibilitychange` to visible, the Page Lifecycle `resume`
+event (Chrome does not reliably follow a freeze with a `visibilitychange`, which
+is why Phoenix listens for it), `pageshow` with `persisted` (back/forward
+cache), or the late timer above. They tend to arrive together, so the page is
+probed once per return: further signals are ignored until it goes hidden again.
+A second probe would only restart the first one's clock, or test a connection
+the first one already found alive. The late timer is the exception, since
+firing late is itself evidence of a new suspension.
+
+**Going offline is death.** The browser's `offline` event ends the connection at
+once, hidden or not, as Engine.IO, Ably and Firebase do: the browser knows the
+link is gone, so there is nothing to wait for, and it is no timer reading a
+suspension. The reconnect is then already under way when the user returns, and
+the `online` retry ([Auto-Reconnect](#auto-reconnect)) connects again the moment
+the network is back.
 
 **Recovery is a restart, not `close()`.** Closing a socket that nothing answers
 on can take seconds to complete, and only then would `onclose` start the backoff.
@@ -1261,12 +1296,24 @@ accepting connections that then go dead is reconnected to about every 65 s
 (idle plus silence), because each successful `auth` resets the counter.
 
 **The trade-off accepted.** When the page returns onto a socket that died while
-it was hidden, a request sent right away in web still waits out its own 30 s
-`RPC_TIMEOUT_MS` ("Request timed out"). Death is declared at 35 s, and the
-restart follows it; in web-cluster, whose node RPCs carry no timeout, such a
-request fails then with "Connection lost". Detecting death sooner would mean
-declaring false deaths on congested links, which is the one mistake this design
-exists to avoid.
+it was hidden, a request sent right away still waits for the resume probe's
+verdict: death is declared about 10 s in, the restart follows, and the request
+fails with "Connection lost" (in web, well before its own 30 s
+`RPC_TIMEOUT_MS`). Detecting death sooner would mean declaring false deaths on a
+radio still waking up. A socket that dies *while the page is visible*, with no
+`offline` to announce it, is still found only by the steady-state probe, up to
+30 + 35 s after the last inbound message, because sooner would mean false deaths
+on congested links, the one mistake this design exists to avoid.
+
+**Deliberately not done.** Reconnecting unconditionally on every return, or
+after the page was hidden longer than some limit: no mainstream client does the
+former, and the latter guesses wrong here, because a hidden page that was not
+frozen still answers the server's protocol Pings, so its connection may be
+perfectly alive. Nor does the client check, as Engine.IO does, the wall-clock
+silence since the last inbound message across the hidden period: that relies on
+server pings the client can see, and ours are protocol frames invisible to
+JavaScript, so on an idle connection it would amount to reconnecting on every
+return.
 
 Tests: `web/src/test/connectionLiveness.test.ts` (the monitor; shared code is
 tested from web), the `liveness` blocks in both `wsStore.test.ts`, and on the
