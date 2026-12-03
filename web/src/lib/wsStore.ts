@@ -3,11 +3,13 @@ import {
 	authRetryAfterMs,
 	type CloudLinkChangedNotification,
 	type CloudLinkStatus,
+	type ConnectionLiveness,
 	restartRefusedReason,
 	UPDATE_RPC_TIMEOUT_MS,
 	type UpdateCandidate,
 	type UpdateFailedReason,
 	updateFailedReason,
+	watchConnectionLiveness,
 } from "@pockode/shared";
 import {
 	createJSONRPCErrorResponse,
@@ -428,6 +430,8 @@ let ws: WebSocket | null = null;
 let rpcClients: RPCClients | null = null;
 let currentCredential: AppAuthCredential | null = null;
 let reconnectTimeout: number | undefined;
+/** Watches the authenticated socket in `ws`; null whenever there is none. */
+let liveness: ConnectionLiveness | null = null;
 // Worktree-scoped watch callbacks.
 // Their server-side watchers live on the worktree and are torn down when the
 // connection switches worktree, so these must be cleared on switch.
@@ -559,10 +563,42 @@ function releaseSocket(reason: string): void {
 	if (!ws) return;
 	const socket = ws;
 	ws = null;
+	stopLiveness();
 	socket.close(1000, reason);
 	rpcClients?.base.rejectAllPendingRequests(CONNECTION_LOST_MESSAGE);
 	rpcClients = null;
 	clearAllWatchSubscriptions();
+}
+
+function stopLiveness(): void {
+	liveness?.stop();
+	liveness = null;
+}
+
+/**
+ * Start checking that `socket`, just authenticated, is still alive. A dead one
+ * goes through restartConnection rather than close(): closing a socket nothing
+ * answers on drags on for seconds, and every request sent meanwhile would wait
+ * out its own timeout on it.
+ */
+function watchLiveness(socket: WebSocket, clients: RPCClients): void {
+	stopLiveness();
+	liveness = watchConnectionLiveness({
+		// No timeout of its own: the monitor times the silence, and its pending
+		// request is rejected with the rest when the socket is let go.
+		probe: () =>
+			Promise.resolve(clients.base.request("ping", undefined, undefined)).catch(
+				(error: unknown) => {
+					if (!isServerRejection(error)) throw error;
+				},
+			),
+		bufferedAmount: () => socket.bufferedAmount,
+		onDead: () => {
+			if (ws !== socket) return;
+			console.warn("WebSocket stopped answering, reconnecting");
+			restartConnection("unresponsive");
+		},
+	});
 }
 
 // Callback to clear worktree-dependent caches (set by queryClient)
@@ -1242,6 +1278,7 @@ export const useWSStore = create<WSState>((set, get) => ({
 						serverInstance: result.server_instance ?? "",
 						restartRequestedAt: null,
 					});
+					if (ws === socket) watchLiveness(socket, clients);
 				} catch (error) {
 					// Not a rejection: the request timed out or the socket died
 					// mid-auth. Close (a no-op if it is already gone) and let onclose
@@ -1303,6 +1340,7 @@ export const useWSStore = create<WSState>((set, get) => ({
 			};
 
 			socket.onmessage = (event) => {
+				if (ws === socket) liveness?.alive();
 				try {
 					const data = JSON.parse(event.data);
 
@@ -1339,6 +1377,7 @@ export const useWSStore = create<WSState>((set, get) => ({
 				}
 
 				ws = null;
+				stopLiveness();
 				// Their answers can only have come down this socket, so waiting out
 				// the RPC timeout would just be a slower way of failing.
 				rpcClients?.base.rejectAllPendingRequests(CONNECTION_LOST_MESSAGE);
@@ -2038,6 +2077,7 @@ worktreeActions.onGitRepoChange(() => {
 
 // Reset function for testing
 export function resetWSStore() {
+	stopLiveness();
 	if (ws) {
 		ws.close(1000, "disconnect");
 		ws = null;

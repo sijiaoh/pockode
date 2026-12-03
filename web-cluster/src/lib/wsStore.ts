@@ -4,9 +4,11 @@ import {
 	authRetryAfterMs,
 	type CloudLinkChangedNotification,
 	type CloudLinkStatus,
+	type ConnectionLiveness,
 	credentialParams,
 	getWebSocketUrl,
 	restartRefusedReason,
+	watchConnectionLiveness,
 } from "@pockode/shared";
 import {
 	JSONRPCClient,
@@ -64,15 +66,17 @@ function reconnectDelay(attempt: number): number {
 }
 
 /**
- * Whether a rejected auth request means the server actually turned us away.
+ * Whether the server itself answered the request with this failure, as
+ * opposed to the transport giving up on it.
  *
  * json-rpc-2.0 surfaces its own client-side timeout as a JSON-RPC error too,
  * but with DefaultErrorCode (0); a real rejection always carries a genuine
  * (negative) JSON-RPC code, and a dead transport rejects with a plain Error.
- * "auth_failed" is a dead end for reconnects, so reading a timeout as bad
- * credentials would strand the user whenever the tunnel is slow or down.
+ * For auth that is the difference between "auth_failed", a dead end for
+ * reconnects, and a slow or down tunnel that is worth retrying. Mirrors the
+ * web client.
  */
-function isAuthRejection(error: unknown): boolean {
+function isServerRejection(error: unknown): boolean {
 	return error instanceof JSONRPCErrorException && error.code !== 0;
 }
 
@@ -153,6 +157,8 @@ interface InternalState {
 	client: JSONRPCClient | null;
 	credential: AuthCredential | null;
 	reconnectTimeout: ReturnType<typeof setTimeout> | null;
+	/** Watches `socket` once authenticated; null whenever there is none. */
+	liveness: ConnectionLiveness | null;
 }
 
 const internal: InternalState = {
@@ -160,6 +166,7 @@ const internal: InternalState = {
 	client: null,
 	credential: null,
 	reconnectTimeout: null,
+	liveness: null,
 };
 
 /** By subscription id; a subscription lives as long as its connection. */
@@ -197,10 +204,16 @@ function handleNotification(method: string, params: unknown): void {
 function releaseSocket(): void {
 	const socket = internal.socket;
 	internal.socket = null;
+	stopLiveness();
 	socket?.close();
 	internal.client?.rejectAllPendingRequests(CONNECTION_LOST_MESSAGE);
 	internal.client = null;
 	cloudLinkCallbacks.clear();
+}
+
+function stopLiveness(): void {
+	internal.liveness?.stop();
+	internal.liveness = null;
 }
 
 function createRPCClient(socket: WebSocket): JSONRPCClient {
@@ -246,6 +259,42 @@ export const useWSStore = create<WSState>()((set, get) => {
 				connectInternal(internal.credential);
 			}
 		}, delay);
+	};
+
+	/**
+	 * Start checking that `socket`, just authenticated, is still alive. Mirrors
+	 * the web client, down to the probe: the cluster's `ping`.
+	 */
+	const watchLiveness = (socket: WebSocket, client: JSONRPCClient) => {
+		stopLiveness();
+		internal.liveness = watchConnectionLiveness({
+			// No timeout of its own: the monitor times the silence, and its pending
+			// request is rejected with the rest when the socket is let go.
+			probe: () =>
+				Promise.resolve(client.request("ping", undefined, undefined)).catch(
+					(error: unknown) => {
+						if (!isServerRejection(error)) throw error;
+					},
+				),
+			bufferedAmount: () => socket.bufferedAmount,
+			onDead: () => {
+				if (internal.socket !== socket || !internal.credential) return;
+				console.warn("WebSocket stopped answering, reconnecting");
+				restartConnection(internal.credential);
+			},
+		});
+	};
+
+	/**
+	 * Replace a connection that looks open but is not, at once. Not close():
+	 * closing a socket nothing answers on drags on for seconds, and its onclose
+	 * would only then start the backoff. connectInternal lets the old socket go
+	 * itself, failing its pending requests, and "reconnecting" keeps the last
+	 * known node list on screen meanwhile.
+	 */
+	const restartConnection = (credential: AuthCredential) => {
+		set({ status: "reconnecting" });
+		connectInternal(credential);
 	};
 
 	const connectInternal = (credential: AuthCredential) => {
@@ -316,11 +365,12 @@ export const useWSStore = create<WSState>()((set, get) => {
 					errorMessage: null,
 					restartRequestedAt: null,
 				});
+				if (internal.socket === socket) watchLiveness(socket, client);
 			} catch (err) {
 				// Not a rejection: the request timed out or the socket died mid-auth.
 				// Close (a no-op if it is already gone) and let onclose run the normal
 				// reconnect path instead of showing a dead-end password screen.
-				if (!isAuthRejection(err)) {
+				if (!isServerRejection(err)) {
 					console.warn("Auth did not complete, retrying:", err);
 					socket.close();
 					return;
@@ -365,6 +415,7 @@ export const useWSStore = create<WSState>()((set, get) => {
 		};
 
 		socket.onmessage = (event) => {
+			if (internal.socket === socket) internal.liveness?.alive();
 			try {
 				const data = JSON.parse(event.data);
 				// Route responses to pending requests
@@ -390,6 +441,7 @@ export const useWSStore = create<WSState>()((set, get) => {
 			}
 
 			internal.socket = null;
+			stopLiveness();
 			// Their answers can only have come down this socket, and the node RPCs
 			// carry no timeout, so without this they would hang for good.
 			internal.client?.rejectAllPendingRequests(CONNECTION_LOST_MESSAGE);

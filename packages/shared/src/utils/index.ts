@@ -22,6 +22,13 @@ export {
 	newerFlow,
 	spokenUserCode,
 } from "./cloudLink.ts";
+export {
+	type ConnectionLiveness,
+	type ConnectionLivenessOptions,
+	LIVENESS_IDLE_MS,
+	LIVENESS_SILENCE_MS,
+	watchConnectionLiveness,
+} from "./connectionLiveness.ts";
 export { getWebSocketUrl } from "./getWebSocketUrl.ts";
 export {
 	createLayerHistory,
