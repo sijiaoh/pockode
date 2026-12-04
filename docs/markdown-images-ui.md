@@ -35,7 +35,7 @@ What the `src` says decides the source, before anything is drawn:
 
 | `src` | Source | Read |
 |-------|--------|------|
-| A relative path (`shots/a.png`, `./img/x.png`, `../logo.svg`) | The workspace file at that path, resolved against the base directory the host passes | Through the image pipeline: `file.get` for the description, then `useImageSrc` — lazy, authenticated, cached |
+| A relative path (`shots/a.png`, `./img/x.png`, `../logo.svg`) | The workspace file at that path, resolved against the base directory the host passes | Through the image pipeline: `file.get` for the description, then an `<img>` on its `raw_path` (`useImage`; an SVG from its text) — lazy, by capability URL, cached by the browser |
 | An absolute path under the work directory (`/home/…/repo/shots/a.png`) | That workspace file (`relativeToWorkDir`) | As above |
 | Any other absolute path (`/tmp/a.png`) | None — outside the work directory | Nothing is read |
 | `http:` / `https:`, and `//host/…` as `https:` | The external URL | Nothing until the reader allows its host ([below](#external-requests-wait-for-the-reader)); then by the browser's `<img>`, `loading="lazy"`, `referrerPolicy="no-referrer"` |

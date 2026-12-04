@@ -232,6 +232,10 @@ is the budget a client's request timeout has to exceed.
 without the session token, when it stops working, and the worktree it reads
 from (`""` = main). Why it exists and what bounds it are in
 [Raw capabilities](authentication.md#raw-capabilities-urls-a-browser-element-loads-by-itself).
+An `<img>` never asks for one here: the RPC that describes a raster image —
+`file.get`, `git.show.file`, `attachment.get`, `session_view.attachment` —
+already carries its URL as `raw_path`, with no second round trip
+([file.md](../file.md#loading-image-bytes)).
 The params name the content the way the client already reads it, by `origin`
 (the frontend's `ContentOrigin`), plus a `scope` of `file`, `root` or
 `folder`. A `root` scope is the whole work directory or commit, for a page, and
@@ -243,7 +247,7 @@ zip archive:
 |---|---|---|
 | `file` | `path` (none for `root`) | The connection's worktree |
 | `commit` | `hash`, `path` (none for `root`) | The connection's repository; an abbreviated `hash` is resolved to the full one now, since the capability outlives the request and an abbreviation unique today need not stay so |
-| `attachment` | `session_id`, `id`, `worktree` (`""` = main) | The worktree it names, which need not be the connection's — as for `session_view.attachment`. Always `scope: "file"` |
+| `attachment` | `session_id`, `id`, `worktree` (`""` = main) | The worktree it names, which need not be the connection's — as for `session_view.attachment`. Always `scope: "file"`: a capability on a whole attachment store is handed out only inside an image's description |
 
 A param that belongs to another origin is refused with `CodeInvalidParams`, not
 ignored: a `worktree` sent with a `file` origin would otherwise read the

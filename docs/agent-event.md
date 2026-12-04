@@ -35,7 +35,7 @@ UI (attachment strip scrolled into view)
     → contents.GetContents(<dataDir>/sessions/<id>/attachments)
       → FileContent → the same file viewer the Files tab renders with
         → a raster image (encoding "http"):
-          GET /api/chat/attachments?session_id=&id= → the bytes
+          <img src={raw_path}> → /api/raw/<store capability>/<id> → the bytes
 ```
 
 The description is small and comes over the WebSocket; an image's bytes come

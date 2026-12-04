@@ -87,11 +87,21 @@ What the viewer gets from where:
   (`onMetadata`), and the item's `dimensions` and `duration` until then. New
   bytes withdraw the report, so bytes that fail to decode are never captioned
   with the old size.
-- **Save** is per kind. An image's bytes are read from its source
-  (`imageSourceBlob`) — for a remote image a cache hit on the bytes the `<img>`
-  already read — and `saveBlob` retypes the Blob to octet-stream, so saving an
-  SVG never yields a renderable same-origin URL. A video is never read into a
-  Blob: a screen recording can be hundreds of megabytes. It is saved as the
+- <a id="saving"></a>**Save** is per kind. A raster image is saved the way the
+  Files tab's Download saves a file ([file.md](file.md#downloading)): one byte
+  of its description's `raw_path` is probed, then a link to it with
+  `?download=1` is clicked and the browser streams it to disk (`saveImage`,
+  `saveProbedUrl`). Nothing is held in a Blob. The item is a snapshot of the
+  description, and an image already on screen makes no request to stay there,
+  so its capability may have died meanwhile — a server restart, its 4 hours —
+  and a `capability_not_found` probe renews it once by describing the image
+  again (`renewRawPath`, [file.md](file.md#loading-image-bytes)) and saves from
+  the fresh URL. The `?download=1` URL is a cache entry of its own, so Save
+  reads the image from the server once more (at most
+  `contents.MaxImageSize`). An SVG, whose source the item already holds, is
+  saved from it with `saveBlob`, which retypes the Blob to octet-stream, so
+  saving one never yields a renderable same-origin URL. A video is never read
+  into a Blob: a screen recording can be hundreds of megabytes. It is saved as the
   Files tab's Download saves a file (`saveRawFile`,
   [file.md](file.md#downloading)), from the capability its players share; a
   renewal the save does need the players take as any renewal, at the same
@@ -273,11 +283,17 @@ still works. Escape is not handled here; it belongs to the `Sheet`.
   save.
 - **Reduced motion.** The toggle and the keys jump instead of animating, and pan
   momentum is off.
-- **Bytes.** The stage reads its own bytes with `useImageSrc`. This is a cache
-  hit on what a thumbnail or preview already read, but with its own object URL,
-  so the opener unmounting cannot revoke what the viewer shows. When the bytes
-  change (a Files entry rewritten on disk), the image reloads from fit. A read or
-  decode failure shows `ImageFailureCard`, the card the in-place preview shows.
+- **Bytes.** The stage loads its `<img>` with `useImage` from the same
+  `raw_path` the thumbnail or preview loaded, so opening the viewer is
+  answered from the browser's cache (a `304` revalidation at most), and the
+  opener unmounting takes nothing from it. The item is a snapshot, so
+  `useImage` reads the `raw_path` from the description as it is cached now
+  rather than from the item: when a work-directory file is rewritten on disk
+  (a new `?v=`) — whether the viewer was opened from Files, a Markdown image
+  or the chat strip — the image reloads from fit, and a capability that died
+  while the viewer was open is renewed as anywhere else
+  ([file.md](file.md#loading-image-bytes)). A read or decode failure shows
+  `ImageFailureCard`, the card the in-place preview shows.
 
 ## The video stage
 
@@ -504,7 +520,7 @@ preview itself stays as it is — it is the page; the viewer is the zoom.
   name.
 - `ImagePreview` owns the open state, and renders the viewer outside its own
   loading and failure branches, so a rewritten file reloading under the viewer
-  leaves it open; the stage reads the bytes for itself.
+  leaves it open; the stage loads the image for itself.
 
 ### Markdown: an image in the text
 
@@ -574,15 +590,16 @@ phone.
   closing with ✕ after navigating in the frame lands on the opener's entry and
   one Back leaves it, and Tab and Shift+Tab across the page stay in the sheet.
 - `MediaViewer.test.tsx` (jsdom) covers the chrome: Escape, Back, Open in Files
-  made from the page's own entry, Save (a video's straight from its
-  capability, never a Blob; a page's only once it is served), the video
+  made from the page's own entry, Save (an image's and a video's straight
+  from a capability, never a Blob, an image's after renewing a dead one; a
+  page's only once it is served), the video
   caption, and the failed-load retry.
 - `VideoStage.test.tsx` covers the stage's keys (and leaving the `<video>`'s own
   to it) and both halves of the handover on the stage's side.
 - `imageScale.test.ts` and `doubleTap.test.ts` cover the pure parts.
 - `Chat/AttachmentStrip.test.tsx` covers the chat way in: a thumbnail opens the
-  viewer, Open in Files only for a work-directory file, and Save with the bytes
-  the thumbnail already read; a video thumbnail offers a way in before any frame
+  viewer, Open in Files only for a work-directory file, and Save streaming from
+  the thumbnail's `raw_path`; a video thumbnail offers a way in before any frame
   has painted, keeps its box when the frame arrives, and hands over
   playing from 0:00 with the attachment as its origin.
 - `Files/ImagePreview.test.tsx` covers the Files and Git way in: the corner

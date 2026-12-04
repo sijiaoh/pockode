@@ -37,6 +37,7 @@ served through it; it is addressed by id in the session's own attachment store
 | HTTP transfer client | `web/src/lib/fileDownload.ts`, `web/src/lib/rawProbe.ts`, `web/src/lib/fileUpload.ts` | Handing a download to the browser and wording its failures, upload (see [Downloading](#downloading), [Uploading](#uploading)) |
 | Line numbers | `LineGutter` in `web/src/lib/shikiUtils.tsx`, `fileLineCount` in `web/src/lib/textLines.ts`, `web/src/lib/codeRows.ts` | The gutter beside a file read as text, the rows it counts, and where line N sits (see [Line numbers](#line-numbers)) |
 | Markdown frontmatter | `web/src/lib/frontmatter.ts`, `web/src/components/ui/FrontmatterBlock.tsx` | Splitting a `.md` file's YAML frontmatter from its body, and drawing it as properties (see [Frontmatter](#frontmatter)) |
+| Image loading | `web/src/hooks/useImage.ts`, `server/filetransfer/raw.go` (`WorkDirImagePath`, `CommitImagePath`, `AttachmentImagePath`), `server/ws/rpc_raw.go` (`withImagePath`) | An `<img>` on a description's `raw_path`, cached by the browser; its status-aware failures and renewal (see [Loading image bytes](#loading-image-bytes)) |
 | Media playback | `web/src/components/Files/MediaPreview.tsx`, `web/src/components/Media/useMediaPlayback.ts`, `web/src/hooks/useRawMediaSource.ts`, `web/src/components/Media/exclusivePlayback.ts` | Inline audio and video streamed from a raw capability, its recovery, and one sound at a time (see [Playing audio and video](#playing-audio-and-video)) |
 | Download action | `web/src/hooks/useFileDownload.ts`, `web/src/components/Files/FileDownloadControls.tsx`, `saveRawFile` / `saveRawFolder` in `web/src/hooks/useRawMediaSource.ts` | The viewer's Download — check, hand-over, cancel, error — shared by `FileView` and `CommitFileView`, and the menu's Download as zip (`useFolderDownload`, the same core); `saveRawFile` is every streamed Save that gets its own capability, `saveRawFolder` a folder's; `prepareDragDownload` / `heldDragDownloadUrl` the capability a row's drag saves from outside the browser (see [Dragging out to download](#dragging-out-to-download)) |
 | Upload queue state | `web/src/lib/uploadStore.ts` | Queue, concurrency, retry, worktree scope |
@@ -90,9 +91,9 @@ first 512 bytes, to name the type.
 **Media never travels on that connection, whatever its size.** It is the binary
 the client can render and the one most likely to be megabytes — a screenshot, a
 photo, a screen recording, a voice memo — so `file.get` describes it and leaves
-the bytes to `GET /api/files/download` ([Transfer](#transfer)), which streams
-them on a request of their own, or to the raw capability URL (`/api/raw`) a
-player loads. Only the first 512 bytes are read, as for an oversized file, and
+the bytes to a raw capability URL (`/api/raw`, [Transfer](#transfer)), which
+streams them on a request of their own to the `<img>` or the player that loads
+it. Only the first 512 bytes are read, as for an oversized file, and
 the 2 MiB ceiling does not apply. A raster image's ceiling is
 `contents.MaxImageSize` (**20 MiB**) instead, whether the image is in the
 workspace, in a commit or in a chat. That one is a preview limit only — the
@@ -101,8 +102,21 @@ serve a larger file to anyone downloading it. It is sent to clients as
 `max_image_preview_size` in the `auth` reply
 ([why](code/websocket-rpc.md#authentication-flow)). Audio and video
 have **no ceiling**: a player streams them with `Range` requests, starts before
-the file has arrived and never holds it whole. The response carries no URL; the
-client knows which endpoint to ask from which method described the file.
+the file has arrived and never holds it whole.
+
+A raster image's description carries the URL its bytes load from: `raw_path`,
+a path under `/api/raw` with its query, issued by the RPC that describes the
+image — `file.get`, `git.show.file`, `attachment.get`,
+`session_view.attachment` — so there is no second round trip per image. A
+work-directory file also carries `version` (`contents.Version`: its
+modification time in nanoseconds and its size, in hex), which `raw_path`
+repeats as `?v=`. Both are absent where they mean nothing: `raw_path` on
+anything but a raster image `http` result, `version` on an attachment or a
+commit's file, whose content never changes. Audio and video carry no URL; a
+player asks `raw.capability` for one. Why images load this way is in
+[Loading image bytes](#loading-image-bytes). An image's description whose
+session has already ended is refused with the auth refusal's `session_expired` rather than
+sent with a URL that could not load.
 
 "Media" means two things together: a `mime` that is a raster image (under
 `image/`, other than `image/svg+xml`) or playable (under `audio/` or `video/`),
@@ -153,9 +167,9 @@ wherever its index sits, often at the end, so only its name could tell, and
 SVG is the one image served as `text`, and so the one still held to the 2 MiB
 ceiling: it is source the user can edit, and the UI can render it from the text
 just as well. It is also a security boundary rather than a preference — SVG
-can carry script, and its bytes fetched into a same-origin Blob would run as
-the app if opened on their own, where they can read the login token. Text
-rendered through an `<img>` never needs that Blob.
+can carry script, and its bytes as a same-origin document — a Blob or a URL
+opened on its own — would run as the app, where they can read the login
+token. Text rendered through an `<img>` as a data URL never needs one.
 
 **`file.write`** — Write file content to disk with upsert semantics.
 - Creates the file if it doesn't exist
@@ -379,9 +393,9 @@ the error doesn't depend on whether the repository is a git one.
 ## Transfer
 
 Uploading and downloading whole files goes over **HTTP**, not the WebSocket, and
-is the one file operation that does, besides reading an image's bytes for
-display ([above](#operations)) and serving content a browser element loads by
-itself (`/api/raw`, the last route below). `file.get`/`file.write` carry the content
+is the one file operation that does, besides serving content a browser element
+loads by itself — an image, a player, a page (`/api/raw`, the last route
+below). `file.get`/`file.write` carry the content
 inside a single JSON-RPC message: the file is held in memory whole, and that
 one write occupies the connection until it drains — which is the reason for the
 2 MiB ceiling above. Transferred files are routinely
@@ -396,7 +410,7 @@ Every route here but `/api/raw` sits behind the same bearer middleware as the
 rest of `/api` (`Authorization: Bearer <credential>` — a session token from the
 app, the password from a script) — they carry no auth of their own, so a
 plain `<a href>` or a `<video src>` cannot reach them. `/api/raw` exists for
-what cannot send a header — a player, a page's frame, and the link the app's
+what cannot send a header — an `<img>`, a player, a page's frame, and the link the app's
 own Download and Download as zip click ([Downloading](#downloading),
 [Downloading a folder](#downloading-a-folder)): its credential is a
 capability in the path.
@@ -444,12 +458,15 @@ the response has no freshness of its own, and a browser may derive one from
 yesterday — and answer the next download from its own cache with the content
 from before the last edit, which nothing on either side would notice. Refusing
 storage also keeps workspace files out of the disk cache, which outlives the
-session that could read them.
+session that could read them. That second reason is this route's alone: the
+app's own images, loaded through `/api/raw`, are let into the disk cache on
+purpose, and get their freshness from a versioned URL instead
+([Loading image bytes](#loading-image-bytes)).
 
 A `Range` request is answered with `206` and `Content-Range`, so a script can
-resume an interrupted transfer. The app reads an image's bytes here
-([Loading image bytes](#loading-image-bytes)) and saves nothing through it: its
-Download goes through `/api/raw`, which a link can reach
+resume an interrupted transfer. The app reads nothing through this route: its
+images load from `/api/raw` ([Loading image bytes](#loading-image-bytes)), and
+its Download goes through `/api/raw` too, which a link can reach
 ([Downloading](#downloading)).
 
 | Status | Code | When |
@@ -459,33 +476,6 @@ Download goes through `/api/raw`, which a link can reach
 | `404` | `not_found` | No such file |
 | `404` | `worktree_not_found` | Unknown `worktree` |
 | `500` | `internal` | Stat or open failed |
-
-**`GET /api/git/show/file`** — send one file as it stood in a commit.
-
-| Param | Required | Meaning |
-|-------|:--------:|---------|
-| `hash` | ✓ | Commit |
-| `path` | ✓ | Path relative to the repository root |
-| `worktree` | | Worktree name |
-
-That version is not in the work directory, so the download endpoint cannot
-reach it; this one serves it instead: the bytes `git.show.file` describes but
-does not carry for a raster image ([git.md](git.md#historical-file-contents)).
-Downloading a commit's file does not come here but goes through `/api/raw`
-([Downloading](#downloading)). The headers are the download endpoint's, with a
-`Content-Length` and **no `Range`** — the content comes off a `git cat-file`
-pipe rather than a seekable file, so answering a range would mean running git
-again for every request and discarding everything before it, and an image is
-read whole anyway. git is stopped when the request
-is cancelled.
-
-| Status | Code | When |
-|--------|------|------|
-| `400` | `invalid_request` | Missing `hash` or `path`, or one malformed (refused before git runs) |
-| `400` | `not_a_file` | The path is a directory or a submodule in that commit |
-| `404` | `not_found` | The commit does not contain the path |
-| `404` | `worktree_not_found` | Unknown `worktree` |
-| `500` | `internal` | git failed |
 
 **`POST /api/files/upload`** — store files into one directory.
 
@@ -890,42 +880,25 @@ described as `too_large` when read back ([above](#operations)), as an image
 from the workspace or one an agent's tool returned would be
 ([code/agent-integration.md](code/agent-integration.md#content-blocks-and-attachments)).
 
-**`GET /api/chat/attachments`** — send one stored attachment.
-
-| Param | Required | Meaning |
-|-------|:--------:|---------|
-| `session_id` | ✓ | The session holding it |
-| `id` | ✓ | Attachment id, as a chat event or `attachment.get` names it |
-| `worktree` | | Worktree name; the session must belong to it |
-
-The bytes `attachment.get` and `session_view.attachment` describe but do not
-carry for a raster image. Served exactly as the download endpoint serves a file,
-headers and `Range` included. The worktree may be one that has been deleted, as
-for `session_view.attachment`: its sessions stay readable, images included. The
-`id` passes `attachments.Resolve`, the check `attachment.get` applies too
-([why one check](code/agent-integration.md#reading-it-back)).
-
-| Status | Code | When |
-|--------|------|------|
-| `400` | `invalid_request` | Missing `session_id` or `id` |
-| `404` | `worktree_not_found` | A `worktree` that cannot be a worktree's name |
-| `404` | `session_not_found` | No such session stored under that worktree, including a worktree that never existed |
-| `404` | `not_found` | No such attachment, or an id that is not one |
-| `500` | `internal` | Reading the session or the attachment failed |
-
 **`GET /api/raw/<capability>/<path>`** — serve content for a browser element to
-load by itself: a `<video>`, an `<audio>`, an `<iframe>`.
+load by itself: an `<img>`, a `<video>`, an `<audio>`, an `<iframe>`.
 
 There are no params and no `Authorization` header. The capability comes from
 `raw.capability` ([code/websocket-rpc.md](code/websocket-rpc.md#raw-capabilities)),
-which also gives the path to open. It names the origin, which is a work-directory
-file, a file in a commit or a chat attachment. It also names the scope, which is
-one file, the whole work directory or commit, or a work-directory folder.
-`<path>` is the file's own name for a file scope, and the project path for a
-root scope. A folder scope has none: the capability's own path, with its
+which also gives the path to open — or, for a raster image, already inside the
+`raw_path` its description carries ([Operations](#operations)). It names the
+origin, which is a work-directory file, a file in a commit or a chat attachment.
+It also names the scope, which is one file, the whole work directory or commit,
+a work-directory folder, or — for an image's description alone — a session's
+whole attachment store. `<path>` is the file's own name for a file scope, the
+project path for a root scope, and the attachment's id for a store. A folder
+scope has none: the capability's own path, with its
 trailing `/`, is the folder's [archive](#folder-archive), served as that route
 serves it, `Range` ignored — so a client checks it with `HEAD`, since a `GET`
-with `Range: bytes=0-0` would start the whole archive. What a capability
+with `Range: bytes=0-0` would start the whole archive. A `v` query parameter
+(`filetransfer.RawVersionParam`), which a work-directory image's `raw_path`
+carries, is ignored: it is there only so that the URL changes when the file
+does. What a capability
 is bound to, how long it lives, why it is in the path, why a page gets the root
 and what the root scope withholds, what keeps a symlink from widening its scope
 and why any origin may read it are in
@@ -967,22 +940,30 @@ they get the file as it is
 
 **`Range` works for every origin**, a commit's file included — for every scope
 but a folder's. A video player
-will not play without it. The commit endpoint above declines that cost. Here a
-commit's file is a `ReadSeeker` over git's stream: seeking forward discards up
+will not play without it. A commit's file is a `ReadSeeker` over git's stream: seeking forward discards up
 to the offset, and seeking backward runs git again. A player asks for a handful
 of ranges, a download for its first byte and then the whole, and the sniffed
-head is kept, so reading from the start again costs nothing. Revalidation uses
-`Last-Modified` for a file on disk and an `ETag` for a commit's file, whose
-content at a path never changes.
+head is kept, so reading from the start again costs nothing.
+
+Every response is `Cache-Control: private, no-cache`: stored, and revalidated
+before each reuse. A work-directory file carries a strong `ETag`, its
+`contents.Version` in quotes — the value its description's `version` holds —
+and a commit's file one of its own, since its content at a path never changes;
+an attachment revalidates by `Last-Modified`. An unchanged file's revalidation
+is answered `304`. The work-directory `ETag` is a validator to the
+nanosecond, where `Last-Modified` would be to the second; it is not what keeps
+an image fresh — the version in its URL is
+([Loading image bytes](#loading-image-bytes)).
 
 | Status | Code | When |
 |--------|------|------|
 | `400` | `invalid_path` | An empty or absolute path, or one that `..` leads out of, encoded or not — the root scope's own trailing-`/` path included (a folder scope's is its archive) |
 | `400` | `not_a_file` | A directory, a fifo, a device node, or a directory or submodule in the commit |
 | `403` | `outside_scope` | A name other than the file's for a file scope, and any path at all beneath a folder scope. For a root scope, a path with a component named `.git`, `.env`, `.env.*`, `.envrc` or `.envrc.*`, at any depth and in any case — and, for a work-directory file, one whose resolved name has one (through a symlink, or on Windows a short name) or lies inside Pockode's data directory or another registered worktree, or whose name cannot be resolved. Any other dot path is served as any file is. For a work-directory file, a path that leaves the work directory through a symlink, or any other failure to open it — a permission, a link loop. `os.Root` reports a link out of it with an error that cannot be told apart from those, so all of them are answered as out of reach, with the reason in the message |
-| `404` | `capability_not_found` | The capability was never issued, has expired, or its session has ended; ask `raw.capability` again |
+| `404` | `capability_not_found` | The capability was never issued, has expired, was evicted, or its session has ended; ask `raw.capability` again, or describe an image again for a fresh `raw_path` |
 | `404` | `not_found` | No such file, commit path or attachment, or a commit that no longer exists. A hash git would refuse never gets this far: `raw.capability` resolved it when it issued the capability |
-| `404` | `worktree_not_found` / `session_not_found` | As for the endpoints above |
+| `404` | `worktree_not_found` | The capability's worktree no longer exists — for an attachment, only a name that cannot be a worktree's, since a deleted worktree's sessions stay readable, images included |
+| `404` | `session_not_found` | An attachment's session is not stored under that worktree |
 | `405` | `invalid_request` | Any method but `GET`, `HEAD` and `OPTIONS` (a CORS preflight, answered `204`; see [code/authentication.md](code/authentication.md#raw-capabilities-urls-a-browser-element-loads-by-itself)) |
 | `416` | | A `Range` the content cannot satisfy |
 | `500` | `internal` | Opening the work directory or an attachment, reading the content, or running git failed |
@@ -1231,8 +1212,8 @@ renders nothing else (`utils/fileView.ts`, priority order):
 Whether something is media is decided by what the server sent — audio, video
 and raster images as `http`, told apart by `mime`; an SVG by its `mime` — and
 the client keeps no extension list of its own. Audio and video carry their
-`ContentOrigin` rather than a source, since a player loads them through a raw
-capability rather than as one fetched Blob. Text typed as media (the git-LFS
+`ContentOrigin` rather than a source: a player asks `raw.capability` for its
+URL, where an image's comes with its description. Text typed as media (the git-LFS
 pointer above) is shown as text. Formats Go's sniffer cannot name — SVG, AVIF, HEIC,
 TIFF — still display, because the server settled what they are before the
 response left, and a format added there needs no client change. SVG is the one
@@ -1649,48 +1630,145 @@ doubles a cost the view already pays.
 
 ### Loading image bytes
 
-An `http` image's bytes are read from the endpoint matching the method that
-described it — `file.get` → `/api/files/download`, `git.show.file` →
-`/api/git/show/file`, `attachment.get` / `session_view.attachment` →
-`/api/chat/attachments` (`lib/imageFetch.ts`). The client keeps that origin
-beside the description (`ContentOrigin`) because the server sends no URL. Like a
-The read carries the bearer header ([Transfer](#transfer)), so it is a `fetch`
-turned into an object URL rather than an `<img src>` pointing at the endpoint; a
-`401` logs out.
+Every image the app draws from the server — the Files preview, a commit's or
+a diff's image, a chat attachment's thumbnail, a project image in Markdown,
+the [media viewer](media-viewer.md) — is a plain `<img src>` on the `raw_path`
+its description carries ([Operations](#operations)), loaded by `useImage`
+(`hooks/useImage.ts`). The browser's HTTP cache keeps the bytes; the app holds
+none.
 
-- **Typed from the description, never from the response.** The endpoint answers
-  `application/octet-stream`, so the Blob is retyped to the sniffed `mime` — and
-  only to a raster one. Anything else, SVG included, stays octet-stream, so even
-  a wrong description cannot produce a same-origin SVG object URL
-  ([why SVG matters](#operations)).
-- **Read when on screen.** `ImagePreview`, the chat's attachment thumbnails and
-  a Markdown image hold the read (and a thumbnail or Markdown image its metadata
-  RPC too) until the frame is in view (`useInView`). A transcript can carry
-  dozens of screenshots; reading the ones nobody scrolled to would spend the
-  connection for nothing.
-- **Four at a time, newest first.** Reads go through one limiter,
-  `IMAGE_FETCH_CONCURRENCY` = 4 (`utils/limiter.ts`). Through the relay every
-  request is a stream on one tunnel capped at 64, the WebSocket included
-  ([websocket-rpc-design.md](websocket-rpc-design.md#compression)), and a burst of
-  thumbnails must not leave nothing for the rest of the app. A few at a time
-  also brings pictures in one by one rather than all slowly together. The queue
-  is LIFO: what was asked for last is what the user is looking at now. A read
-  whose component unmounted while queued is dropped and never takes a slot; one
-  in flight is aborted.
-- **Cached beside the description.** A workspace file's Blob lives in
-  react-query under its description's key plus `"image"`
-  (`hooks/useImageSrc.ts`), so whatever invalidates or drops the description —
-  an FS-watch change, a worktree switch, a rename or delete — reaches the bytes
-  by prefix with nothing extra to keep in step. A commit's file and an
-  attachment never change, so their keys only have to tell one from another. A
-  thumbnail, the in-place preview, a Markdown image and the
-  [media viewer](media-viewer.md) share one entry, so the bytes are read once;
-  the object URL is made per component and revoked on unmount.
-- **Retry by status.** A `4xx` — an attachment cleaned up, a path the commit
-  lacks — would be refused the same way again, so the failure and a Retry
-  action show at once (a card on the preview, the chip on a thumbnail). A `5xx`
-  or a network failure (a relay tunnel reconnecting) is retried automatically
-  first. A decode failure is a separate card, as before.
+**Why a capability URL.** An `<img>` cannot send the `Authorization` header the
+rest of the API takes. The usual answer for that is a signed, expiring URL, and
+this server already has one: the [raw
+capability](code/authentication.md#raw-capabilities-urls-a-browser-element-loads-by-itself)
+players and pages load from. Images used to be read with `fetch` and the
+header into Blobs, cached under the description's query key; whatever
+invalidated the description — every FS-watch resubscribe, so every reconnect,
+for an open file — read the image again. That was a hand-made cache doing what
+the browser does, worse.
+
+**The URL changes exactly when the file does.**
+
+- A browser reuses an image it already holds in the document by URL alone,
+  without asking the server (the HTML "list of available images"; Firefox
+  revalidates once per document). A work-directory file changes under the
+  same path whenever the agent edits it, so a reused URL could go on showing
+  the old picture in this single-page app. Its `raw_path` therefore carries
+  the file's `version` as `?v=` (`filetransfer.RawVersionParam`), and an edit
+  is a URL the browser has never seen. The server ignores the parameter.
+- `version` is modification time and size (`contents.Version`), the basis
+  nginx builds its ETags on. An unchanged file gives the same value however
+  often it is described. A same-size rewrite within the file system's
+  timestamp granularity keeps it: a kernel tick on Linux, a second or two on
+  HFS+, ext3 or FAT.
+- A commit's file and an attachment never change, so their URLs carry no
+  version.
+- The endpoint's strong `ETag` — the same version — answers a revalidation of
+  an unchanged file with `304` ([the endpoint](#transfer)). It is a validator,
+  not the freshness guarantee: an image the document reuses is never
+  revalidated at all.
+
+**Which capability.** A transcript can carry dozens of images and a project
+folder hundreds, so capabilities are spent deliberately:
+
+- A work-directory or commit image gets a **file scope** on that one file —
+  for a commit, on the full hash the server resolved. An attachment gets one
+  capability for its session's whole **attachment store**, the image's id as
+  the path, so a transcript costs one. A store reaches only that
+  conversation's own files: an id passes `attachments.Resolve`, which accepts
+  only the store's flat names. That scope is issued only through a
+  description (`AttachmentImagePath`); `raw.capability` refuses it.
+- **No `<img src>` ever holds a root scope.** "Copy image address" would hand
+  out read access to the whole tree. And since the URL is a credential, every
+  such `<img>` is `draggable={false}`.
+- The capability is **shared**: the same session describing the same file,
+  commit path or store gets the same one back (`IssueShared`) while it has at
+  least half its 4 hours left. So `raw_path` stays byte-for-byte the same
+  across reconnects, resubscribes and page reloads, and the browser's cache
+  hits. Past that half-life the next description gets a new capability — a
+  new URL, and one more read of an unchanged image — and the old one keeps
+  working until it expires. That is the price of keeping a leaked URL's life
+  bounded by the TTL.
+- Images have a pool of their own, 1024, apart from the 256 players, pages
+  and downloads hold, so pictures never evict a playing video's capability.
+  How the pool evicts is in
+  [authentication.md](code/authentication.md#raw-capabilities-urls-a-browser-element-loads-by-itself).
+
+**Read when on screen.** `ImagePreview`, the chat's attachment thumbnails and
+a Markdown image hold the load (and a thumbnail or Markdown image its
+describing RPC too) until the frame is in view (`useInView`). A transcript can
+carry dozens of screenshots; loading the ones nobody scrolled to would spend
+the connection for nothing.
+
+**Within the relay's stream cap.** Through the relay every request is a yamux
+stream on one tunnel, and the relay caps a tunnel at 64 streams, the
+WebSocket included ([websocket-rpc-design.md](websocket-rpc-design.md#compression)).
+yamux's flow control is per stream, so a slow image does not starve the
+others; the count is the only shared resource. Images used to go through a
+LIFO limiter of 4 for that reason. It is gone, and what keeps loads down now
+is:
+
+- the in-view gate, which bounds loads to what is on screen — one image in
+  the Files preview, a screenful in a Markdown file or a transcript — not to
+  a number;
+- each `<img>` holding a stream only while its transfer runs. An image the
+  browser holds costs a short conditional request answered `304`, or nothing
+  at all if the document reuses it;
+- the browser's own per-origin limits on concurrent requests.
+
+So only a dense screen of images nobody has loaded yet — thumbnails right
+after a new login — comes near the cap. What the relay does with a request
+past it is the cloud side's behaviour and is not documented in this
+repository; if it is refused, the `<img>` fails with a `5xx` or no answer,
+which is retried automatically (below), so the worst case is a slower load,
+not a broken one.
+
+**Status-aware failures.** An `<img>`'s `error` event says nothing about why,
+so `useImage` probes a failed URL for one byte (`probeRaw`, as a player's
+`useRawMediaSource` does) and acts on the answer:
+
+- **Served:** the bytes are there and do not decode — the decode-failure
+  card.
+- **`404 capability_not_found`** — expired, evicted, a server restart, or its
+  session ended: the describing query is invalidated (`renewRawPath`), whose
+  answer carries a fresh `raw_path`, and the image loads that. Once only,
+  until an image loads again, so a server that keeps handing out capabilities
+  it does not know ends on the failure card rather than in a loop.
+  `useImage` reads `raw_path` from the description as it is cached now, not
+  from what its caller passed in, so a caller holding a snapshot of the
+  description — the media viewer's item — gets the renewed path, and an
+  edited file's new `?v=`, as well.
+- **Any other `4xx`** — an attachment cleaned up, a path the commit lacks —
+  would be refused the same way again: the failure and a Retry show at once
+  (a card on the preview, the chip on a thumbnail).
+- **A `5xx` or no answer** (a relay tunnel reconnecting) is retried
+  automatically with React Query's backoff, up to its retry count, then
+  shown as failed.
+
+**SVG stays inert.** A `raw_path` is issued for raster images only. An SVG is
+text: it arrives as content and is drawn from a data URL, and an `<img>`
+never runs an image's scripts anyway. The raw endpoint's sandbox CSP,
+`nosniff` and `no-referrer` hold for every response besides.
+
+**The disk cache is accepted.** `/api/raw` answers `Cache-Control: private,
+no-cache`, not the `no-store` of the bearer routes
+([download endpoint](#transfer)), so images, like audio, video and pages
+before them, are written to the browser's disk cache, which outlives the
+capability that read them. That is a decision, not an oversight: the cache is
+what keeps a picture from being read again every time it is described, and an
+entry is reached only by its URL, whose capability dies with its session or
+its TTL. The user's own device holds the user's own files.
+
+**What the cache buys, and what it does not.** Capabilities live only in the
+server's memory, so the cache survives a reconnect and a page reload within
+one session — the device logs in again with its stored session token and is
+handed the same capability — but not a new login or a server restart: both
+mean new capabilities, new URLs, and every image read once more. And an
+unchanged file's URL still changes every 2 hours at most, when its capability
+is reissued. The gain is that an image is no longer read again on every
+reconnect and every description invalidation, that the browser rather than
+the app manages image memory, and less code: no Blob cache, no limiter, no
+object URLs to revoke.
 
 An image past the preview ceiling never gets here: it arrives as `too_large`
 and takes the `too-large` card like any other oversized file, Download
@@ -1723,7 +1801,7 @@ agent was sent is no different, once streaming, from one opened in Files.
   shares one; with a page's hosts too), and stays fresh until five
   minutes before it expires — so the preview and the viewer share one and the
   server's cap of 256 is not spent per mount. It is deliberately *not* under the
-  description's key, where an image's bytes live: the description is
+  description's key, as an image's `raw_path` is: the description is
   invalidated every time its FS watch is re-established, which is every
   reconnect, and a new capability is a new `src` that would drop a playing
   video's buffer for a file that did not change. For the same reason it is not
@@ -1895,8 +1973,7 @@ commit downloads the same way — the same card action, action icon, cancel and
 banner, shared through `hooks/useFileDownload.ts`.
 
 Every state downloads the real bytes from the server, never the content already
-in hand. Reusing the `text` (or the Blob cached for an image) would save a
-request, but it would mean two ways of producing a file and would trust
+in hand. Reusing the `text` would save a request, but it would mean two ways of producing a file and would trust
 `IsBinary`'s UTF-8 check to keep being the thing that decides which one runs:
 the day a non-UTF-8 file reached the `text` branch, the download would quietly
 save a corrupted copy.
@@ -1908,13 +1985,12 @@ for the file — a `file` or `commit` origin, `file` scope — and clicks a link
 to it (`saveUrl`, `lib/fileDownload.ts`). A file can be hundreds of
 megabytes, more than a phone's tab survives holding, and a link needs no
 `Authorization` header, which is why it is `/api/raw` and not
-`/api/files/download` or `/api/git/show/file` ([Transfer](#transfer)). The
+`/api/files/download` ([Transfer](#transfer)). The
 media viewer's Save for a video and the chat's Save for audio and video use it
 too; a page's Save does the same check and hand-over on the URL its stage
 already holds (`saveCheckedUrl`,
-[media-viewer.md](media-viewer.md#the-html-stage)). Only an image is saved
-from a Blob (`saveBlob`), because its bytes are already in memory to be shown.
-It works through the relay as the players do, on the same route.
+[media-viewer.md](media-viewer.md#the-html-stage)), and an image's on its
+description's `raw_path` ([media-viewer.md](media-viewer.md#saving)). It works through the relay as the players do, on the same route.
 
 - **Which capability.** The one the players hold for the file, while it has
   more than 30 seconds to live, so a download does not put a new `src` under a
@@ -1962,7 +2038,7 @@ hold, and holding it is what this avoids. A failure after the hand-over — the
 connection dropping mid-transfer — is the browser's to show. For the same
 reason there is no size confirmation: nothing is held in memory, and an
 interrupted download is the browser's to resume or retry: the route serves
-`Range` and a validator (`Last-Modified`, or an `ETag` for a commit's file), so
+`Range` and a validator (an `ETag`, or `Last-Modified` for an attachment), so
 a browser that resumes can, while the capability lives.
 
 Navigating to another file cancels a download still being checked, rather than
