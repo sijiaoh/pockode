@@ -12,7 +12,7 @@ import {
 	useState,
 } from "react";
 import { useContents } from "../../hooks/useContents";
-import { useImageSrc } from "../../hooks/useImageSrc";
+import { type ImageLoad, useImage } from "../../hooks/useImage";
 import { useInView } from "../../hooks/useInView";
 import { useWSStore } from "../../lib/wsStore";
 import { isFileContent } from "../../types/contents";
@@ -146,8 +146,6 @@ function ImageFailure({
 	);
 }
 
-type Status = "loading" | "loaded" | "error";
-
 /**
  * The image itself, once something can say where its bytes are: a skeleton
  * until it decodes, then the image at its shape's size — a button that opens
@@ -156,7 +154,7 @@ type Status = "loading" | "loaded" | "error";
 function ImageFrame({
 	frameRef,
 	focusable = false,
-	src,
+	image,
 	external = false,
 	item,
 	failureDetail,
@@ -169,39 +167,29 @@ function ImageFrame({
 	frameRef?: Ref<HTMLSpanElement>;
 	/** Whether the frame can hold the focus handed to it from a Load. */
 	focusable?: boolean;
-	src: string | null;
+	image: ImageLoad;
 	external?: boolean;
 	/** What the viewer shows; null until the description says. */
 	item: ImageMediaItem | null;
-	/** What a failed `<img>` means for this source. */
+	/** What an image that was read and did not decode means for this source. */
 	failureDetail: string;
 }) {
-	const [status, setStatus] = useState<Status>("loading");
-	// Bumped to remount the <img>: re-assigning the same src after a failure
-	// does not make the browser try again.
-	const [attempt, setAttempt] = useState(0);
+	const { src, status } = image;
 	const [failureTakesFocus, setFailureTakesFocus] = useState(false);
 
-	// New bytes — the file rewritten on disk — are judged afresh. Adjusted during
-	// render for the reason `ImagePreview` gives.
-	const [renderedSrc, setRenderedSrc] = useState(src);
-	if (renderedSrc !== src) {
-		setRenderedSrc(src);
-		setStatus("loading");
-	}
-
-	if (status === "error") {
+	if (status === "failed") {
 		return (
 			<ImageFailure
 				shape={shape}
 				label={label}
 				tooltip={tooltip}
-				detail={failureDetail}
+				detail={
+					image.error
+						? errorMessage(image.error) || "Couldn't load image"
+						: failureDetail
+				}
 				error
-				onRetry={() => {
-					setStatus("loading");
-					setAttempt((n) => n + 1);
-				}}
+				onRetry={image.retry}
 				takeFocus={failureTakesFocus}
 			/>
 		);
@@ -211,20 +199,23 @@ function ImageFrame({
 	const block = shape === "block";
 	const img = src && (
 		<img
-			key={attempt}
+			key={image.attempt}
 			src={src}
 			alt={label}
 			title={title}
+			// A work-directory image's URL is a credential: dragged out, it would
+			// hand the file to wherever it is dropped.
+			draggable={false}
 			loading={external ? "lazy" : undefined}
 			referrerPolicy={external ? "no-referrer" : undefined}
-			onLoad={() => setStatus("loaded")}
+			onLoad={image.onLoad}
 			onError={(event) => {
 				// The frame holding the focus is the one around this <img>.
 				setFailureTakesFocus(
 					focusable &&
 						(document.activeElement?.contains(event.currentTarget) ?? false),
 				);
-				setStatus("error");
+				image.onError();
 			}}
 			// Natural size, shrunk to the column and the shape's height cap and
 			// never enlarged: a small icon on its own line stays small.
@@ -324,8 +315,8 @@ function ImageFrame({
 }
 
 /**
- * A work-directory file, read through the image pipeline once on screen —
- * the description, then the bytes — as an attachment thumbnail is.
+ * A work-directory file, read once on screen: the description, then the
+ * `<img>` on the URL it names (`useImage`).
  */
 function WorkspaceImage({
 	path,
@@ -338,10 +329,7 @@ function WorkspaceImage({
 	const file =
 		contents.data && isFileContent(contents.data) ? contents.data : null;
 	const view = file ? getFileViewState(file, { kind: "file", path }) : null;
-	const image = useImageSrc(
-		view?.kind === "image" ? view.source : null,
-		inView,
-	);
+	const image = useImage(view?.kind === "image" ? view.source : null, inView);
 
 	if (contents.error && !contents.isFetching) {
 		return (
@@ -350,16 +338,6 @@ function WorkspaceImage({
 				detail={errorMessage(contents.error) || "Couldn't load image"}
 				error
 				onRetry={() => void contents.refetch()}
-			/>
-		);
-	}
-	if (image.error) {
-		return (
-			<ImageFailure
-				{...common}
-				detail={errorMessage(image.error) || "Couldn't load image"}
-				error
-				onRetry={image.retry}
 			/>
 		);
 	}
@@ -377,7 +355,7 @@ function WorkspaceImage({
 		<ImageFrame
 			{...common}
 			frameRef={ref}
-			src={image.src}
+			image={image}
 			failureDetail="Image can't be displayed"
 			item={
 				view?.kind === "image"
@@ -425,12 +403,13 @@ function ExternalImage({
 	useEffect(() => {
 		if (inView) requestedExternalUrls.add(url);
 	}, [inView, url]);
+	const image = useImage({ kind: "external", url }, inView);
 	return (
 		<ImageFrame
 			{...common}
 			frameRef={ref}
 			focusable={takeFocus}
-			src={inView ? url : null}
+			image={image}
 			external
 			failureDetail={`Couldn't load image · ${new URL(url).host}`}
 			item={{

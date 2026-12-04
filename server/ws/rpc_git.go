@@ -426,6 +426,18 @@ func (h *rpcMethodHandler) handleGitShowFile(ctx context.Context, conn *jsonrpc2
 		return
 	}
 
+	if !h.withImagePath(ctx, conn, req, file, func(sessionToken string) (string, error) {
+		// Resolved for the capability alone, which outlives this request; the
+		// client names a commit by its hash, so this is the commit just read.
+		hash, err := git.ResolveCommit(wt.WorkDir, params.Hash)
+		if err != nil {
+			return "", err
+		}
+		return h.rawCapabilities.CommitImagePath(sessionToken, wt.Name, hash, params.Path)
+	}) {
+		return
+	}
+
 	if err := conn.Reply(ctx, req.ID, file); err != nil {
 		h.log.Error("failed to send git show file response", "error", err)
 	}

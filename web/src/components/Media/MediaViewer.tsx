@@ -1,14 +1,21 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Download, ExternalLink, Globe } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { imageSourceBlob } from "../../hooks/useImageSrc";
+import { renewRawPath } from "../../hooks/useImage";
 import { saveRawFile } from "../../hooks/useRawMediaSource";
+import { apiUrl } from "../../lib/api";
 import { saveBlob } from "../../lib/fileDownload";
-import { saveCheckedUrl } from "../../lib/rawProbe";
+import {
+	isDeadCapability,
+	probeRaw,
+	saveCheckedUrl,
+	saveProbedUrl,
+} from "../../lib/rawProbe";
 import { errorMessage } from "../../utils/errorMessage";
 import {
 	formatExternalImageCaption,
 	formatMediaCaption,
+	type ImageSource,
 } from "../../utils/fileView";
 import { FileStateCard, headerButtonClass, Sheet, Spinner } from "../ui";
 import { loadedStage, loadStage } from "./stages";
@@ -97,21 +104,22 @@ function caption(item: MediaItem, loaded: MediaMetadata | null): string {
 }
 
 /**
- * Saves the item under `saveAs`. An image's bytes are read whole — usually a
- * cache hit on what the `<img>` already read. A video goes to disk straight
+ * Saves the item under `saveAs`. An image goes to disk from the capability URL
+ * its `<img>` loaded, once one byte of it is served (`saveImage`); an SVG,
+ * whose source is already here, from that. A video goes to disk straight
  * from its capability as it arrives (`saveRawFile`): a long recording does
  * not belong in a Blob. A page is saved from the URL its stage loaded it
  * from, under the root capability it already holds, rather than a second
  * capability for the file alone; only the `.html`, not its assets.
  */
 async function saveItem(
-	queryClient: ReturnType<typeof useQueryClient>,
+	queryClient: QueryClient,
 	item: MediaItem,
 	stageUrl: string | null,
 ): Promise<void> {
 	switch (item.kind) {
 		case "image":
-			saveBlob(await imageSourceBlob(queryClient, item.source), item.saveAs);
+			await saveImage(queryClient, item.source, item.saveAs);
 			return;
 		case "video":
 			await saveRawFile(queryClient, item.origin, item.saveAs);
@@ -120,6 +128,47 @@ async function saveItem(
 			if (!stageUrl) throw new Error("the page has not loaded");
 			await saveCheckedUrl(stageUrl, item.saveAs);
 			return;
+	}
+}
+
+async function saveImage(
+	queryClient: QueryClient,
+	source: ImageSource,
+	name: string,
+): Promise<void> {
+	switch (source.kind) {
+		case "remote": {
+			// The viewer's item is a snapshot of the description, and the image on
+			// screen needs no request to stay there: its capability may have died
+			// since — a server restart, four hours — so a dead one is renewed
+			// once, as a video's is (`saveRawFile`).
+			const signal = new AbortController().signal;
+			let url = apiUrl(source.rawPath);
+			let probe = await probeRaw(url, signal);
+			if (isDeadCapability(probe)) {
+				const fresh = await renewRawPath(queryClient, source.origin);
+				if (fresh) {
+					url = apiUrl(fresh);
+					probe = await probeRaw(url, signal);
+				}
+			}
+			saveProbedUrl(url, name, probe);
+			return;
+		}
+		case "inline": {
+			// The percent-encoded data URL `getImageSource` builds. Untyped:
+			// `saveBlob` retypes every Blob it saves.
+			const comma = source.src.indexOf(",");
+			saveBlob(
+				new Blob([decodeURIComponent(source.src.slice(comma + 1))]),
+				name,
+			);
+			return;
+		}
+		case "external":
+			// Its bytes would take a cross-origin `fetch`, which fails on every
+			// host that sends no CORS headers; the viewer offers no Save for one.
+			throw new Error("an external image cannot be saved from here");
 	}
 }
 

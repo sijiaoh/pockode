@@ -108,7 +108,7 @@ network is not trusted, and to treat a LAN as trusted only when it is.
 | Relay | The relay tunnels the same HTTP/WS traffic; no separate app credential | `server/relay/` |
 | Port preview | A session cookie, issued by posting the password to `/__pockode/preview/login` on the preview host, or by opening it with a one-time ticket the logged-in app got from `port_preview.ticket`; see [Port Previews](relay-system.md#logging-in) | `server/relay/preview_auth.go`, `server/authsession/ticket.go` |
 | Local API | The `server.json` token, never the password: `Authorization: Bearer` on `/api/mcp/tools/call`, `X-Pockode-Local-Token` on `/api/pockode-local/*`; see [The local API](#the-local-api-uses-a-separate-token) | `server/mcp/handler.go`, `server/localapi/` |
-| Raw content | A capability in the URL's path, `/api/raw/<capability>/<path>`, that the logged-in app got from `raw.capability`; see [Raw capabilities](#raw-capabilities-urls-a-browser-element-loads-by-itself) | `server/filetransfer/raw.go`, `server/authsession/capability.go` |
+| Raw content | A capability in the URL's path, `/api/raw/<capability>/<path>`, that the logged-in app got from `raw.capability`, or inside an image description's `raw_path`; see [Raw capabilities](#raw-capabilities-urls-a-browser-element-loads-by-itself) | `server/filetransfer/raw.go`, `server/authsession/capability.go` |
 
 Both credentials are accepted on HTTP so that `curl` and scripts have something
 to send: a browser exchanges the password for a session token and sends that
@@ -437,21 +437,23 @@ password as an empty password.
 
 ### Raw capabilities: URLs a browser element loads by itself
 
-A `<video src>`, an `<audio src>`, an `<iframe src>` or an `<a download>` makes
-its requests on its own, and none of them can carry an `Authorization` header.
-Fetching the bytes into a Blob with the header instead works for an image, and
-is what images do
-([file.md](../file.md#loading-image-bytes)); for anything else it is the wrong
-shape. A video has to download whole before it plays, and sits whole in the
-phone's memory while it does; so does a file being saved, which is why the
-app's downloads go through a capability too
-([file.md](../file.md#downloading)). A page's relative stylesheets, scripts and
-images have nowhere to load from at all. So the logged-in app can ask over its
-WebSocket for a **capability** (`raw.capability`, see
+An `<img src>`, a `<video src>`, an `<audio src>`, an `<iframe src>` or an
+`<a download>` makes its requests on its own, and none of them can carry an
+`Authorization` header. Fetching the bytes into a Blob with the header instead
+is the wrong shape for every one of them. A video has to download whole before
+it plays, and sits whole in the phone's memory while it does; so does a file
+being saved, which is why the app's downloads go through a capability too
+([file.md](../file.md#downloading)). An image read that way bypasses the
+browser's HTTP cache and needs a cache of the app's own
+([file.md](../file.md#loading-image-bytes)). A page's relative stylesheets,
+scripts and images have nowhere to load from at all. So the logged-in app can
+ask over its WebSocket for a **capability** (`raw.capability`, see
 [WebSocket JSON-RPC](websocket-rpc.md#raw-capabilities)): a URL on this
 server that reads one file, or one directory and everything beneath it. The
 element loads that URL, `/api/raw/<capability>/<path>`
-([the endpoint](../file.md#transfer)), with no header.
+([the endpoint](../file.md#transfer)), with no header. An image's never needs
+asking for: the RPC that describes a raster image issues one and sends it as
+the description's `raw_path`.
 
 Like a preview ticket, a capability is not a credential of a new kind. Only a
 connection that has already authenticated can get one. It is bound to the
@@ -461,10 +463,11 @@ names and nothing else.
 | Property | Value | Why |
 |---|---|---|
 | Token | 32 bytes from `crypto/rand`, base64url | Nothing to guess, and safe as a path segment |
-| Stored as | its SHA-256, in memory only | Hashed as a session token is; held in memory as a ticket is, so a restart revokes every capability |
+| Stored as | its SHA-256, in memory only — and, while it is still being handed out again (shared, below), the token itself as well | Hashed as a session token is; held in memory as a ticket is, so a restart revokes every capability. A shared capability has to be returned as itself to the next caller, which a hash cannot do; it is dropped from that index the moment it stops being handed out |
 | Lifetime | 4 hours (`authsession.CapabilityTTL`), any number of uses | A video watched to the end or a page left open must not lose its next request partway. A client is expected to ask again when a load fails with `capability_not_found`, so a shorter life would cost only a re-issue, and a longer one is more time for a leaked URL to stay good |
 | Bound to | the issuing session, asked on **every** request | A session ends by idling out as much as by anything done to it, and nothing fires when it does, so the session store is asked each time rather than told. Whatever ends the session — idle expiry, eviction, a changed password — ends its capabilities. Using a capability does not count as using the session, so it does not keep the session alive |
-| Cap | 256 outstanding, across all sessions; those of ended sessions are dropped first, then the oldest is evicted | Bounds what authenticated clients can make the server hold. A client needs one per file or page it shows, and in Chromium one per tree row pressed, at most every 5 minutes ([file.md](../file.md#dragging-out-to-download)), so this is far above normal use, and an evicted capability costs its holder a re-issue |
+| Reuse | none, except an image's: the same session describing the same image (for an attachment, any image of the same store) gets the same capability back while it has at least 2 hours (half its TTL) left; past that, a new one, and the old one stays good until its own expiry (`IssueShared`) | The browser's cache is keyed by URL, so an image's URL has to stay the same across descriptions for the cache to hit ([file.md](../file.md#loading-image-bytes)). Half the TTL, so a URL handed out is never close to dying on its first load, and a leaked one still dies within 4 hours of its issue |
+| Cap | 256 outstanding for players, pages and downloads, across all sessions, and a separate 1024 for images (`maxImageCapabilities`); in each, those expired or of ended sessions are dropped first, then the one handed out longest ago is evicted | Bounds what authenticated clients can make the server hold. A client needs one per file or page it shows, and in Chromium one per tree row pressed, at most every 5 minutes ([file.md](../file.md#dragging-out-to-download)), so 256 is far above normal use. Images get their own set so that a transcript or a folder of pictures never evicts a playing video's capability, and a larger one because browsing a project can describe a few hundred within one TTL. Evicting by last hand-out keeps an image that is still being described — still on screen — over one described once. An evicted capability costs its holder a re-issue |
 
 A connection whose session has already ended is refused with the auth refusal's
 `session_expired`. Issuing a capability that is dead on arrival would only hide
@@ -507,6 +510,19 @@ inside it. So a capability a player or a page holds reaches one of two things:
   ([tool-call-ui.md](../tool-call-ui.md#project-files)).
 - An attachment is always one file. An attachment store is flat, not a tree of
   files that refer to each other.
+
+**An image's capability** comes with its description, not from
+`raw.capability`, and is narrower than a page's. A work-directory or commit
+image gets a file scope on that one file. An attachment's description is the
+one exception to "one file": it carries a capability on the session's whole
+attachment store (`AttachmentImagePath`, a root scope on an attachment
+origin), so a transcript of dozens of images costs one. The store holds that
+conversation's own content, and an id is held to its flat names
+(`attachments.Resolve`). `raw.capability` refuses that scope —
+`RawHandler.Issue` itself does — so only a description hands one out. **No
+`<img src>` ever holds a tree's root scope**: "copy image address" must not
+hand out the whole project, and the app's `<img>`s are `draggable={false}`
+for the same reason.
 
 A third scope, `folder` (`filetransfer.RawScopeFolder`, work-directory origin
 only), is no page at all: it serves one folder — `path`, or the work directory
@@ -642,7 +658,7 @@ commit's root scope needs.
 | `X-DNS-Prefetch-Control: off` | A host named in a page is not resolved ahead of a request the policy would refuse — a hostname can carry a secret as well as a path can |
 | `X-Content-Type-Options: nosniff` | The browser takes the server's type and does not guess another. Without it, a file the server named harmlessly could be rendered as something else |
 | `Referrer-Policy: no-referrer` | The capability is in the URL; see above |
-| `Cache-Control: private, no-cache` | The content is the user's, and a work-directory file changes under the same URL whenever the agent edits it. Revalidation is what tells |
+| `Cache-Control: private, no-cache` | The content is the user's, and a work-directory file changes under the same URL whenever the agent edits it. Revalidation is what tells. Not `no-store`: players, pages and images alike are let into the browser's disk cache, which outlives the capability that read them — accepted, because the cache is what keeps an image from being read again each time it is described, and an entry is reached only by its URL, whose capability dies with its session or TTL ([file.md](../file.md#loading-image-bytes)) |
 | `Access-Control-Allow-Origin: *` | A sandboxed page loads its module scripts, fonts and `fetch()`es in CORS mode from an opaque origin; see below. On errors too, or a page's `fetch()` sees a network failure rather than the status |
 | `Access-Control-Expose-Headers: Accept-Ranges, Content-Range, ETag` | What a page's ranged reader (pdf.js, a video or wasm loader) needs to learn a size and revalidate, beyond the safelisted headers |
 

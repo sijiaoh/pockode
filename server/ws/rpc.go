@@ -65,8 +65,15 @@ type LoginTickets interface {
 // RawCapabilities issues the capabilities /api/raw is read with;
 // filetransfer.RawHandler implements it. That handler resolves them, so the
 // two must be one instance.
+//
+// The *ImagePath methods are what the describing RPCs put on an image
+// (contents.FileContent.RawPath): each reaches the one file, or the one
+// attachment store, and never a whole tree.
 type RawCapabilities interface {
 	Issue(sessionToken string, grant filetransfer.RawGrant) (string, time.Time, error)
+	WorkDirImagePath(sessionToken, worktree, filePath, version string) (string, error)
+	CommitImagePath(sessionToken, worktree, hash, filePath string) (string, error)
+	AttachmentImagePath(sessionToken, worktree, sessionID, id string) (string, error)
 }
 
 // RPCHandler handles JSON-RPC 2.0 over WebSocket.

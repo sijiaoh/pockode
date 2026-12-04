@@ -1,10 +1,9 @@
 import { ImageOff } from "lucide-react";
-import { useState } from "react";
 import {
 	useAttachmentContent,
 	useAttachmentOrigin,
 } from "../../hooks/useAttachmentContent";
-import { useImageSrc } from "../../hooks/useImageSrc";
+import { useImage } from "../../hooks/useImage";
 import { useInView } from "../../hooks/useInView";
 import type { AttachmentSource, FileBlock } from "../../types/content";
 import {
@@ -42,7 +41,10 @@ interface Props {
  *
  * It renders through `<img>`, which is also what keeps an SVG safe: a browser
  * refuses scripts and external references in an image loaded that way, so
- * content from a tool never becomes content of this document.
+ * content from a tool never becomes content of this document. A raster image
+ * is loaded from its raw capability URL (`useImage`); every attachment of the
+ * session shares one capability, so a transcript of dozens of images spends
+ * one, not one each.
  */
 function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
 	const { ref, inView } = useInView<HTMLDivElement>();
@@ -52,14 +54,7 @@ function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
 		inView,
 	);
 	const view = data ? getFileViewState(data, origin) : null;
-	const image = useImageSrc(
-		view?.kind === "image" ? view.source : null,
-		inView,
-	);
-	// Bumped to remount the <img>: re-assigning the same src after a failure
-	// does not make the browser try again.
-	const [attempt, setAttempt] = useState(0);
-	const [decodeFailed, setDecodeFailed] = useState(false);
+	const image = useImage(view?.kind === "image" ? view.source : null, inView);
 
 	const name = attachmentName(file);
 	const aspect =
@@ -75,28 +70,20 @@ function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
 		);
 	}
 
-	if (error || image.error || decodeFailed) {
+	if (error || image.status === "failed") {
+		// A description that failed is read again; an image that failed is
+		// loaded again, which a decode failure answers from the browser's cache.
+		const readError = error ?? image.error;
 		return (
 			<AttachmentChip
 				icon={ImageOff}
 				iconClassName="text-th-error"
 				title={name}
-				detail={
-					decodeFailed ? "Image can't be displayed" : "Couldn't load image"
-				}
+				detail={readError ? "Couldn't load image" : "Image can't be displayed"}
+				tooltip={readError?.message}
 				action={{
 					label: "Retry",
-					onClick: () => {
-						// Only a read that failed is worth reading again. A decode
-						// failure happened to bytes that are already here, so
-						// remounting the <img> is the whole retry — refetching would
-						// spend the connection re-sending content nothing is wrong
-						// with.
-						if (error) refetch();
-						if (image.error) image.retry();
-						setDecodeFailed(false);
-						setAttempt((n) => n + 1);
-					},
+					onClick: error ? () => void refetch() : image.retry,
 				}}
 			/>
 		);
@@ -160,6 +147,7 @@ function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
 		);
 	}
 
+	const loading = image.status === "loading";
 	return (
 		<button
 			type="button"
@@ -177,21 +165,34 @@ function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
 							: undefined,
 				})
 			}
+			// Nothing to open until the picture is here: the viewer would only
+			// load the same URL a second time over.
+			disabled={loading}
 			aria-haspopup="dialog"
 			aria-label={`View ${name}`}
 			// The secondary background is what keeps a transparent PNG legible in
 			// both themes; `object-contain` keeps a wide screenshot from being
 			// cropped to a square.
-			className="h-24 min-w-11 max-w-full shrink-0 overflow-hidden rounded-lg border border-th-border bg-th-bg-secondary pointer-fine:cursor-zoom-in sm:h-32"
+			className="relative h-24 min-w-11 max-w-full shrink-0 overflow-hidden rounded-lg border border-th-border bg-th-bg-secondary pointer-fine:cursor-zoom-in sm:h-32"
 			style={{ aspectRatio: aspect }}
 		>
 			<img
-				key={attempt}
+				key={image.attempt}
 				src={image.src}
 				alt={name}
-				onError={() => setDecodeFailed(true)}
-				className="h-full w-full object-contain"
+				// The URL is a credential: dragged out, it would hand every
+				// attachment of the session to wherever it is dropped.
+				draggable={false}
+				onLoad={image.onLoad}
+				onError={image.onError}
+				// Hidden rather than unmounted while it loads: when a browser
+				// decodes a `display: none` image is up to the browser.
+				className={`h-full w-full object-contain ${loading ? "invisible" : ""}`}
 			/>
+			{loading && (
+				// The button keeps the name; this is decoration.
+				<Skeleton className="absolute inset-0 rounded-lg" />
+			)}
 		</button>
 	);
 }

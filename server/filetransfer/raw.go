@@ -50,8 +50,8 @@ const (
 	// RawOriginCommit is commit Hash of Worktree's repository.
 	RawOriginCommit RawOrigin = "commit"
 	// RawOriginAttachment is the attachment store of session SessionID in
-	// Worktree, which may be a worktree that no longer exists, as for
-	// AttachmentHandler.Download.
+	// Worktree, which may be a worktree that no longer exists: its sessions
+	// stay readable, images included.
 	RawOriginAttachment RawOrigin = "attachment"
 )
 
@@ -62,7 +62,10 @@ const (
 	// RawScopeFile reaches the one file Path names.
 	RawScopeFile RawScope = "file"
 	// RawScopeRoot reaches the whole work directory or commit, Path empty,
-	// except what holds secrets. It is for a page, which is opened at its own
+	// except what holds secrets — or, for an attachment origin, the session's
+	// whole attachment store, each attachment at its id. A tree's is never put
+	// into an image's URL (WorkDirImagePath): "copy image address" would hand
+	// out the whole tree. It is for a page, which is opened at its own
 	// path beneath the root so that its relative URLs — `../` and script-built
 	// ones included — load whatever project file they name.
 	//
@@ -219,11 +222,8 @@ func (g RawGrant) validate() error {
 			return fmt.Errorf("%w: a commit grant needs a hash", ErrInvalidGrant)
 		}
 	case RawOriginAttachment:
-		// An attachment store is flat and holds one conversation's content, not
-		// a tree whose files refer to each other.
-		if g.Scope != RawScopeFile {
-			return fmt.Errorf("%w: an attachment grant reaches one file", ErrInvalidGrant)
-		}
+		// A file, or the whole store (AttachmentImagePath); a folder scope is
+		// refused above, the store being flat.
 		if g.SessionID == "" {
 			return fmt.Errorf("%w: an attachment grant needs a session", ErrInvalidGrant)
 		}
@@ -300,7 +300,7 @@ func RawPath(capability, rel string) string {
 }
 
 // RawHandler serves workspace content to a browser element that loads it by
-// itself — a <video>, an <audio>, an <iframe> — and so cannot send an
+// itself — a <video>, an <audio>, an <iframe>, an <img> — and so cannot send an
 // Authorization header. The credential is a capability in the URL's path,
 // where a page's relative URLs inherit it.
 //
@@ -325,14 +325,87 @@ type RawHandler struct {
 	files        *Handler
 	attachments  *AttachmentHandler
 	capabilities *authsession.Capabilities[RawGrant]
+	// images are the capabilities image URLs carry, a set of their own so that
+	// a transcript or a folder of pictures never evicts what a player or a
+	// page holds.
+	images *authsession.Capabilities[RawGrant]
 }
+
+// maxImageCapabilities bounds the image capabilities. Higher than the bound on
+// the rest: one is held per image a session has described — a picture in
+// Files, a project image in a Markdown file, an image in a commit — and one per
+// attachment store a transcript is read from, and browsing a project can pass
+// a few hundred of those within one TTL. Evicting one costs its holder a
+// failed load and a fresh description.
+const maxImageCapabilities = 1024
 
 func NewRawHandler(sessions *authsession.Store, files *Handler, attachments *AttachmentHandler) *RawHandler {
 	return &RawHandler{
 		files:        files,
 		attachments:  attachments,
 		capabilities: authsession.NewCapabilities[RawGrant](sessions),
+		images:       authsession.NewCapabilitiesWithLimit[RawGrant](sessions, maxImageCapabilities),
 	}
+}
+
+// RawVersionParam carries a work-directory image's contents.Version in its
+// URL. The endpoint ignores it: it is there so that the URL changes exactly
+// when the file does, which is what a browser goes by before it reuses an
+// image it already holds — the HTML "list of available images" is keyed by URL
+// and asks the server nothing.
+const RawVersionParam = "v"
+
+// WorkDirImagePath returns the URL path an <img> loads the work-directory file
+// filePath of worktree from, as it stands at version. The capability reaches
+// that file alone, and is the same one each time the same session asks
+// (authsession.Capabilities.IssueShared), so the path stays the same for as
+// long as the file is unchanged.
+func (h *RawHandler) WorkDirImagePath(sessionToken, worktree, filePath, version string) (string, error) {
+	p, err := h.issueFileImage(sessionToken, RawGrant{Origin: RawOriginFile, Scope: RawScopeFile, Worktree: worktree, Path: filePath})
+	if err != nil {
+		return "", err
+	}
+	return p + "?" + RawVersionParam + "=" + url.QueryEscape(version), nil
+}
+
+// CommitImagePath is WorkDirImagePath for filePath as commit hash left it. The
+// hash has to be a full one, already resolved: the capability outlives the
+// request, and what an abbreviation or a ref names need not stay put. No
+// version: the content never changes.
+func (h *RawHandler) CommitImagePath(sessionToken, worktree, hash, filePath string) (string, error) {
+	return h.issueFileImage(sessionToken, RawGrant{Origin: RawOriginCommit, Scope: RawScopeFile, Worktree: worktree, Hash: hash, Path: filePath})
+}
+
+// AttachmentImagePath is WorkDirImagePath for attachment id of session
+// sessionID in worktree. The capability reaches the session's whole store, so
+// a transcript of dozens of images costs one; what it reaches is the
+// conversation's own content, which never changes, so there is no version.
+func (h *RawHandler) AttachmentImagePath(sessionToken, worktree, sessionID, id string) (string, error) {
+	capability, err := h.issueImage(sessionToken, RawGrant{Origin: RawOriginAttachment, Scope: RawScopeRoot, Worktree: worktree, SessionID: sessionID})
+	if err != nil {
+		return "", err
+	}
+	return RawPath(capability, id), nil
+}
+
+// issueFileImage returns the entry path of an image capability for a file
+// scope's grant.
+func (h *RawHandler) issueFileImage(sessionToken string, grant RawGrant) (string, error) {
+	grant.Path = cleanGrantPath(grant.Path)
+	capability, err := h.issueImage(sessionToken, grant)
+	if err != nil {
+		return "", err
+	}
+	return RawEntryPath(capability, grant), nil
+}
+
+func (h *RawHandler) issueImage(sessionToken string, grant RawGrant) (string, error) {
+	if err := grant.validate(); err != nil {
+		return "", err
+	}
+	key := fmt.Sprintf("%q %q %q %q %q %q", grant.Origin, grant.Scope, grant.Worktree, grant.Hash, grant.SessionID, grant.Path)
+	capability, _, err := h.images.IssueShared(sessionToken, key, grant)
+	return capability, err
 }
 
 // Issue returns a capability for grant, bound to the session sessionToken,
@@ -344,6 +417,11 @@ func NewRawHandler(sessions *authsession.Store, files *Handler, attachments *Att
 func (h *RawHandler) Issue(sessionToken string, grant RawGrant) (string, time.Time, error) {
 	if err := grant.validate(); err != nil {
 		return "", time.Time{}, err
+	}
+	// A whole store goes out with an image's description only
+	// (AttachmentImagePath), into the set of image capabilities.
+	if grant.Origin == RawOriginAttachment && grant.Scope != RawScopeFile {
+		return "", time.Time{}, fmt.Errorf("%w: an attachment grant reaches one file", ErrInvalidGrant)
 	}
 	// Kept clean, so that a file is matched by the base name RawEntryPath
 	// gives it: "dir/a.mp4/." is "a.mp4", not ".".
@@ -389,6 +467,9 @@ func (h *RawHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	capability, rel, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, RawPathPrefix), "/")
 	grant, ok := h.capabilities.Resolve(capability)
 	if !ok {
+		grant, ok = h.images.Resolve(capability)
+	}
+	if !ok {
 		h.files.writeError(w, errf(http.StatusNotFound, CodeCapabilityUnknown, "capability is unknown, expired, or its session has ended"), nil)
 		return
 	}
@@ -424,7 +505,7 @@ func (h *RawHandler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	case RawOriginCommit:
 		h.serveCommitFile(w, r, grant, rel)
 	case RawOriginAttachment:
-		h.serveAttachment(w, r, grant)
+		h.serveAttachment(w, r, grant, rel)
 	}
 }
 
@@ -468,6 +549,14 @@ func (w *rawResponseWriter) WriteHeader(status int) {
 		// Private: the content is the user's. no-cache rather than a
 		// lifetime: a work-directory file changes under the same URL whenever
 		// the agent edits it, and revalidation is what tells.
+		//
+		// Not no-store, as the Bearer endpoints are (setContentHeaders):
+		// players, pages and images alike are let into the browser's disk
+		// cache, which outlives the capability that read them. That is a
+		// decision, not an oversight — the cache is what keeps a picture from
+		// being downloaded again each time the app describes it anew, and an
+		// entry is reached only by its URL, whose capability dies with its
+		// session or its TTL.
 		header.Set("Cache-Control", "private, no-cache")
 	}
 	w.ResponseWriter.WriteHeader(status)
@@ -691,7 +780,11 @@ func (h *RawHandler) serveWorkDirFile(w *rawResponseWriter, r *http.Request, gra
 			return
 		}
 	}
-	h.serveContent(w, r, rel, fi.ModTime(), "", f)
+	// The file's contents.Version, the one its description carries: an
+	// unchanged file's revalidation is answered 304, to the nanosecond rather
+	// than to Last-Modified's second. It validates; what keeps an image from
+	// being shown stale is the version in its URL (RawVersionParam).
+	h.serveContent(w, r, rel, fi.ModTime(), `"`+contents.Version(fi)+`"`, f)
 }
 
 // withinRootScope refuses f, opened in root (workDir) as name, if what the file
@@ -744,28 +837,35 @@ func outsideScope(op, display string, err error) *apiError {
 	return errf(http.StatusForbidden, CodeOutsideScope, "cannot %s %s within this capability: %v", op, display, err)
 }
 
-func (h *RawHandler) serveAttachment(w *rawResponseWriter, r *http.Request, grant RawGrant) {
+// serveAttachment serves the attachment a file scope names or, under a root
+// scope, the one rel names — an id, which attachments.Resolve holds to the
+// store's own flat names.
+func (h *RawHandler) serveAttachment(w *rawResponseWriter, r *http.Request, grant RawGrant, rel string) {
 	dataDir, ok := h.attachments.dataDir(w, h.attachments.sessions.StoredAttachmentDataDir, grant.Worktree, grant.SessionID)
 	if !ok {
 		return
 	}
-	fullPath, err := attachments.Resolve(dataDir, grant.SessionID, grant.Path)
+	id := grant.Path
+	if grant.Scope == RawScopeRoot {
+		id = rel
+	}
+	fullPath, err := attachments.Resolve(dataDir, grant.SessionID, id)
 	if errors.Is(err, attachments.ErrNotFound) {
-		h.files.writeError(w, errf(http.StatusNotFound, CodeNotFound, "attachment %q not found", grant.Path), nil)
+		h.files.writeError(w, errf(http.StatusNotFound, CodeNotFound, "attachment %q not found", id), nil)
 		return
 	}
 	if err != nil {
-		h.files.writeError(w, h.files.internalFailure("resolve", grant.Path, err), nil)
+		h.files.writeError(w, h.files.internalFailure("resolve", id, err), nil)
 		return
 	}
 
-	f, fi, apiErr := h.files.openRegular(osFS{}, fullPath, grant.Path, h.files.internalFailure)
+	f, fi, apiErr := h.files.openRegular(osFS{}, fullPath, id, h.files.internalFailure)
 	if apiErr != nil {
 		h.files.writeError(w, apiErr, nil)
 		return
 	}
 	defer f.Close()
-	h.serveContent(w, r, grant.Path, fi.ModTime(), "", f)
+	h.serveContent(w, r, id, fi.ModTime(), "", f)
 }
 
 func (h *RawHandler) serveCommitFile(w *rawResponseWriter, r *http.Request, grant RawGrant, rel string) {
@@ -884,7 +984,7 @@ func (h *RawHandler) injectReporter(w *rawResponseWriter, name string, content i
 // ServeContent answer a Range request for it — a video player will not play
 // without one. git streams a blob from its start only, so reading past where
 // the stream is discards up to the offset, and reading behind it runs git
-// again. That is the cost GitFile declines; a player asks for a handful of
+// again. That is a cost worth paying here: a player asks for a handful of
 // ranges, a download for its first byte and then the whole, and the head
 // sniffed for the type is kept so that reading from the start again costs
 // nothing.

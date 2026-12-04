@@ -3,11 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-	reportEverythingInView,
-	stubImageFetch,
-	stubObjectUrls,
-} from "../../test/imageFixtures";
+import { reportEverythingInView } from "../../test/imageFixtures";
 import type { ImageSource } from "../../utils/fileView";
 import type { MediaViewerProps } from "../Media";
 import ImagePreview from "./ImagePreview";
@@ -33,7 +29,7 @@ vi.mock("../Media", () => ({
 const source: ImageSource = {
 	kind: "remote",
 	origin: { kind: "file", path: "docs/shot.png" },
-	mime: "image/png",
+	rawPath: "/api/raw/c1/shot.png?v=1",
 };
 
 function renderPreview() {
@@ -64,8 +60,11 @@ describe("ImagePreview", () => {
 		viewerProps.mockReset();
 		viewerMounted.mockReset();
 		reportEverythingInView();
-		stubObjectUrls();
-		stubImageFetch();
+		// A failed load is probed for its status: these bytes are served.
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response("x", { status: 206 })),
+		);
 	});
 
 	afterEach(() => {
@@ -139,7 +138,9 @@ describe("ImagePreview", () => {
 
 		fireEvent.error(img);
 
-		expect(screen.getByText("Image can't be displayed")).toBeInTheDocument();
+		expect(
+			await screen.findByText("Image can't be displayed"),
+		).toBeInTheDocument();
 		expect(
 			screen.getByRole("dialog", { name: "shot.png" }),
 		).toBeInTheDocument();

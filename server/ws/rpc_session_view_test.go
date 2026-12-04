@@ -165,6 +165,10 @@ func TestSessionView_SessionDataSurvivesItsWorktree(t *testing.T) {
 	if attachment.File.Encoding != contents.EncodingHTTP || attachment.File.Size != int64(len(pngPixel)) {
 		t.Errorf("attachment = %+v, want the %d stored bytes described for fetching over http", attachment.File, len(pngPixel))
 	}
+	// Loaded from the store of the worktree it was described from.
+	if issues := env.raw.imageIssues(); len(issues) != 1 || issues[0].method != "attachment" || issues[0].args[0] != "feature" || attachment.File.RawPath == "" {
+		t.Errorf("issued %+v with raw_path %q, want the feature worktree's store", issues, attachment.File.RawPath)
+	}
 	pageResp := env.call("session_view.html_page", rpc.SessionViewHTMLPageParams{
 		Worktree: "feature", SessionID: "sess-kept", ID: "p1",
 	})

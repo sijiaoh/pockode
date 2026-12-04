@@ -27,6 +27,14 @@ type rawCapabilitiesStub struct {
 	issuedMu sync.Mutex
 	err      error
 	issued   []rawIssue
+	images   []rawImageIssue
+}
+
+// rawImageIssue is one *ImagePath call: which method, with what.
+type rawImageIssue struct {
+	method       string
+	sessionToken string
+	args         []string
 }
 
 type rawIssue struct {
@@ -44,6 +52,34 @@ func (s *rawCapabilitiesStub) Issue(sessionToken string, grant filetransfer.RawG
 	}
 	s.issued = append(s.issued, rawIssue{sessionToken, grant})
 	return "cap", rawStubExpiry, nil
+}
+
+func (s *rawCapabilitiesStub) image(method, sessionToken string, args ...string) (string, error) {
+	s.issuedMu.Lock()
+	defer s.issuedMu.Unlock()
+	if s.err != nil {
+		return "", s.err
+	}
+	s.images = append(s.images, rawImageIssue{method, sessionToken, args})
+	return "/api/raw/" + method + "/" + strings.Join(args, "|"), nil
+}
+
+func (s *rawCapabilitiesStub) WorkDirImagePath(sessionToken, worktree, filePath, version string) (string, error) {
+	return s.image("workdir", sessionToken, worktree, filePath, version)
+}
+
+func (s *rawCapabilitiesStub) CommitImagePath(sessionToken, worktree, hash, filePath string) (string, error) {
+	return s.image("commit", sessionToken, worktree, hash, filePath)
+}
+
+func (s *rawCapabilitiesStub) AttachmentImagePath(sessionToken, worktree, sessionID, id string) (string, error) {
+	return s.image("attachment", sessionToken, worktree, sessionID, id)
+}
+
+func (s *rawCapabilitiesStub) imageIssues() []rawImageIssue {
+	s.issuedMu.Lock()
+	defer s.issuedMu.Unlock()
+	return append([]rawImageIssue(nil), s.images...)
 }
 
 func (s *rawCapabilitiesStub) fail(err error) {

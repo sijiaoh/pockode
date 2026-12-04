@@ -10,6 +10,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { contentsQueryKey } from "../../hooks/useContents";
 import { apiUrl } from "../../lib/api";
 import { saveBlob, saveUrl } from "../../lib/fileDownload";
 import { layerHistoryFor } from "../../lib/layerHistory";
@@ -85,6 +86,7 @@ const PageStage: StageComponent = ({ saveUrlRef }) => {
 function setup(
 	openInFiles?: (history: ReturnType<typeof createMemoryHistory>) => void,
 	shown: MediaItem = item,
+	queryClient = new QueryClient(),
 ) {
 	const history = createMemoryHistory({ initialEntries: ["/chat"] });
 	function Root() {
@@ -104,7 +106,7 @@ function setup(
 		history,
 	});
 	render(
-		<QueryClientProvider client={new QueryClient()}>
+		<QueryClientProvider client={queryClient}>
 			<LayerHistoryContext value={layerHistoryFor(history)}>
 				<RouterProvider router={router} />
 			</LayerHistoryContext>
@@ -177,6 +179,122 @@ describe("MediaViewer", () => {
 		const [blob, name] = vi.mocked(saveBlob).mock.calls[0];
 		expect(name).toBe("diagram-1.svg");
 		expect(await blob.text()).toBe("<svg>#fff</svg>");
+	});
+
+	it("saves an image straight from the URL it was drawn from, never through a Blob", async () => {
+		const user = userEvent.setup();
+		stubServedProbe();
+		setup(undefined, {
+			...item,
+			name: "shot.png",
+			saveAs: "shot.png",
+			mime: "image/png",
+			source: {
+				kind: "remote",
+				origin: { kind: "file", path: "shot.png" },
+				rawPath: "/api/raw/c1/shot.png?v=1",
+			},
+		});
+
+		await user.click(await screen.findByRole("button", { name: "Save" }));
+
+		await waitFor(() =>
+			expect(saveUrl).toHaveBeenCalledWith(
+				apiUrl("/api/raw/c1/shot.png?v=1"),
+				"shot.png",
+			),
+		);
+		expect(saveBlob).not.toHaveBeenCalled();
+	});
+
+	// The image on screen needs no request to stay there, so its capability can
+	// die under it — a server restart — while the viewer's item still names it.
+	it("renews a dead capability once before saving the image", async () => {
+		const user = userEvent.setup();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (url: string) =>
+				url.includes("/dead/")
+					? Response.json(
+							{ error: "unknown capability", code: "capability_not_found" },
+							{ status: 404 },
+						)
+					: new Response("x", { status: 206 }),
+			),
+		);
+		// The description, read once when the image was shown and once more for
+		// the renewal.
+		let described = 0;
+		const queryClient = new QueryClient();
+		await queryClient.prefetchQuery({
+			queryKey: contentsQueryKey("shot.png"),
+			queryFn: async () => ({
+				name: "shot.png",
+				type: "file",
+				path: "shot.png",
+				size: 4,
+				mime: "image/png",
+				content: "",
+				encoding: "http",
+				raw_path: `/api/raw/${++described === 1 ? "dead" : "live"}/shot.png?v=1`,
+			}),
+		});
+		setup(
+			undefined,
+			{
+				...item,
+				name: "shot.png",
+				saveAs: "shot.png",
+				mime: "image/png",
+				source: {
+					kind: "remote",
+					origin: { kind: "file", path: "shot.png" },
+					rawPath: "/api/raw/dead/shot.png?v=1",
+				},
+			},
+			queryClient,
+		);
+
+		await user.click(await screen.findByRole("button", { name: "Save" }));
+
+		await waitFor(() =>
+			expect(saveUrl).toHaveBeenCalledWith(
+				apiUrl("/api/raw/live/shot.png?v=1"),
+				"shot.png",
+			),
+		);
+		expect(saveUrl).toHaveBeenCalledOnce();
+	});
+
+	it("says why an image could not be saved", async () => {
+		const user = userEvent.setup();
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json(
+					{ error: "attachment not found", code: "not_found" },
+					{ status: 404 },
+				),
+			),
+		);
+		setup(undefined, {
+			...item,
+			name: "shot.png",
+			saveAs: "shot.png",
+			mime: "image/png",
+			source: {
+				kind: "remote",
+				origin: { kind: "file", path: "shot.png" },
+				rawPath: "/api/raw/c1/shot.png?v=1",
+			},
+		});
+
+		await user.click(await screen.findByRole("button", { name: "Save" }));
+
+		expect(
+			await screen.findByText(/Couldn't save shot.png: File not found/),
+		).toBeInTheDocument();
+		expect(saveUrl).not.toHaveBeenCalled();
 	});
 
 	it("loads the stage for a video, captioned with its length", async () => {

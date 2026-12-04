@@ -13,8 +13,8 @@ interface AttachmentGetResult {
 export interface AttachmentActions {
 	/**
 	 * Describes content a chat event references by id, carrying it inline only
-	 * when it is text; a raster image's bytes are read over HTTP afterwards
-	 * (`fetchImageBlob`). The reply has the same shape as `file.get`'s, so one
+	 * when it is text; a raster image is loaded from the `raw_path` the reply
+	 * carries (`useImage`). The reply has the same shape as `file.get`'s, so one
 	 * code path renders both.
 	 */
 	getAttachment: (sessionId: string, id: string) => Promise<FileContent>;

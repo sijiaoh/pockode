@@ -36,14 +36,23 @@ export function exceedsHighlightLimit(text: string): boolean {
 export const EDITOR_HIGHLIGHT_LIMIT = 32 * 1024;
 
 /**
- * How to get an image on screen: a URL that is already here, bytes still to be
- * read from where the description came from (`useImageSrc` turns those into
- * one), or a picture on someone else's server that a Markdown text points at —
- * which only an `<img>` reads, so nothing here ever holds its bytes.
+ * How to get an image on screen: a URL that is already here, a raw capability
+ * URL the description came with (`useImage` loads it), or a
+ * picture on someone else's server that a Markdown text points at — which only
+ * an `<img>` reads, so nothing here ever holds its bytes.
  */
 export type ImageSource =
 	| { kind: "inline"; src: string }
-	| { kind: "remote"; origin: ContentOrigin; mime: string }
+	| {
+			kind: "remote";
+			/** The description the image came from, asked again to renew `rawPath`. */
+			origin: ContentOrigin;
+			/**
+			 * The description's `raw_path`: what an `<img>` loads the bytes from
+			 * (`useImage`), cached by the browser.
+			 */
+			rawPath: string;
+	  }
 	| { kind: "external"; url: string };
 
 export type PlayableKind = "audio" | "video";
@@ -258,7 +267,10 @@ export function getImageSource(
 	origin: ContentOrigin,
 ): ImageSource {
 	if (file.encoding === "http") {
-		return { kind: "remote", origin, mime: file.mime };
+		// Every RPC that describes a raster image sends its `raw_path`
+		// (`withImagePath` on the server), which answers with an error rather
+		// than describe one it could not issue a capability for.
+		return { kind: "remote", origin, rawPath: file.raw_path ?? "" };
 	}
 	// Percent-encoding rather than base64 keeps the `#` in colour literals from
 	// truncating the URL at a fragment.

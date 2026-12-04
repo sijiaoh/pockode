@@ -1,6 +1,6 @@
 import { Maximize2 } from "lucide-react";
 import { useState } from "react";
-import { useImageSrc } from "../../hooks/useImageSrc";
+import { useImage } from "../../hooks/useImage";
 import { useInView } from "../../hooks/useInView";
 import {
 	formatMediaCaption,
@@ -28,8 +28,6 @@ interface Props {
 	dimensions?: ImageDimensions;
 }
 
-type Status = "loading" | "loaded" | "error";
-
 /**
  * An image at full size. Its bytes are read once the frame is on screen, the
  * same rule the strip's thumbnails follow, so nothing that shows an image
@@ -42,26 +40,19 @@ type Status = "loading" | "loaded" | "error";
  */
 function ImagePreview({ source, fileName, mime, size, dimensions }: Props) {
 	const { ref, inView } = useInView<HTMLDivElement>();
-	const image = useImageSrc(source, inView);
-	const src = image.src;
-	const [status, setStatus] = useState<Status>("loading");
+	const image = useImage(source, inView);
+	const { src, status } = image;
 	const [measured, setMeasured] = useState<ImageDimensions | null>(
 		dimensions ?? null,
 	);
-	// Bumped to remount the <img>, since re-assigning the same src after a
-	// failure does not make the browser try again.
-	const [attempt, setAttempt] = useState(0);
 	const [viewing, setViewing] = useState(false);
 
-	// The file can be rewritten under us while the viewer is open, and a verdict
-	// on the old bytes must not outlive them. Adjusted during render rather than
-	// in an effect: an effect runs after the browser already has the new src, so
-	// a fast decode could fire onLoad first and have this reset overwrite it —
-	// leaving a loaded image behind a spinner that never clears.
-	const [renderedSrc, setRenderedSrc] = useState(src);
-	if (renderedSrc !== src) {
-		setRenderedSrc(src);
-		setStatus("loading");
+	// The file can be rewritten under us while the viewer is open, and a
+	// measurement of the old bytes must not outlive them. Adjusted during render
+	// for the reason `useImage` gives.
+	const [measuredSrc, setMeasuredSrc] = useState(src);
+	if (measuredSrc !== src) {
+		setMeasuredSrc(src);
 		setMeasured(dimensions ?? null);
 	}
 
@@ -83,21 +74,14 @@ function ImagePreview({ source, fileName, mime, size, dimensions }: Props) {
 		/>
 	);
 
-	if (image.error || status === "error") {
+	if (status === "failed") {
 		return (
 			<>
 				<ImageFailureCard
 					readError={image.error}
 					mime={mime}
 					size={size}
-					onRetry={
-						image.error
-							? image.retry
-							: () => {
-									setStatus("loading");
-									setAttempt((n) => n + 1);
-								}
-					}
+					onRetry={image.retry}
 				/>
 				{viewer}
 			</>
@@ -116,9 +100,12 @@ function ImagePreview({ source, fileName, mime, size, dimensions }: Props) {
 					{src && (
 						// biome-ignore lint/a11y/useKeyWithClickEvents: a pointer shortcut; the corner button is the accessible way in
 						<img
-							key={attempt}
+							key={image.attempt}
 							src={src}
 							alt={fileName}
+							// The URL is a credential: dragged out, it would hand the file to
+							// wherever it is dropped.
+							draggable={false}
 							width={dimensions?.width}
 							height={dimensions?.height}
 							onLoad={(event) => {
@@ -126,9 +113,9 @@ function ImagePreview({ source, fileName, mime, size, dimensions }: Props) {
 									width: event.currentTarget.naturalWidth,
 									height: event.currentTarget.naturalHeight,
 								});
-								setStatus("loaded");
+								image.onLoad();
 							}}
-							onError={() => setStatus("error")}
+							onError={image.onError}
 							onClick={status === "loaded" ? () => setViewing(true) : undefined}
 							// Hidden rather than unmounted: when a browser decodes a
 							// `display: none` image is up to the browser.

@@ -15,7 +15,6 @@ import { saveBlob, saveUrl } from "../../lib/fileDownload";
 import {
 	reportEverythingInView,
 	stubImageFetch,
-	stubObjectUrls,
 } from "../../test/imageFixtures";
 import { stubMediaControls } from "../../test/mediaFixtures";
 import type { FileBlock } from "../../types/content";
@@ -63,12 +62,10 @@ vi.mock("../../lib/fileDownload", async (importOriginal) => ({
 }));
 
 let fetchMock: ReturnType<typeof stubImageFetch>;
-let revoked: string[];
 
 // A transcript scrolled to a tool call: everything given is on screen.
 beforeEach(() => {
 	reportEverythingInView();
-	({ revoked } = stubObjectUrls());
 	fetchMock = stubImageFetch();
 	getAttachment.mockReset();
 	getFile.mockReset();
@@ -87,11 +84,8 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-function fetchedUrls(): URL[] {
-	return fetchMock.mock.calls.map(
-		(call) => new URL(String((call as unknown[])[0]), "http://host"),
-	);
-}
+/** Where the attachment store's capability serves `abc` from. */
+const RAW_PATH = "/api/raw/store1/abc";
 
 function imageContent(overrides: Partial<FileContent> = {}): FileContent {
 	return {
@@ -102,6 +96,7 @@ function imageContent(overrides: Partial<FileContent> = {}): FileContent {
 		mime: "image/png",
 		content: "",
 		encoding: "http",
+		raw_path: RAW_PATH,
 		...overrides,
 	};
 }
@@ -149,12 +144,13 @@ describe("AttachmentStrip", () => {
 		]);
 
 		const image = await screen.findByRole("img", {}, { timeout: 10_000 });
-		expect(image).toHaveAttribute("src", "blob:test/1");
+		// Loaded by the browser from the URL the description came with, so its
+		// HTTP cache keeps the bytes; nothing here reads them.
+		expect(image).toHaveAttribute("src", apiUrl(RAW_PATH));
+		// The URL is a credential, not something to drag out of the page.
+		expect(image).toHaveAttribute("draggable", "false");
 		expect(getAttachment).toHaveBeenCalledWith("session-1", "abc");
-		const [url] = fetchedUrls();
-		expect(url.pathname).toBe("/api/chat/attachments");
-		expect(url.searchParams.get("session_id")).toBe("session-1");
-		expect(url.searchParams.get("id")).toBe("abc");
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it("reads nothing for a thumbnail that has not come into view", async () => {
@@ -172,16 +168,18 @@ describe("AttachmentStrip", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("lets go of the image's object URL once the thumbnail unmounts", async () => {
+	it("opens nothing until the picture has loaded", async () => {
 		getAttachment.mockResolvedValue(imageContent());
 
-		const { unmount } = renderStrip([
-			{ mime: "image/png", attachment_id: "abc" },
-		]);
-		await screen.findByRole("img", {}, { timeout: 10_000 });
-		unmount();
+		renderStrip([{ mime: "image/png", attachment_id: "abc" }]);
 
-		expect(revoked).toEqual(["blob:test/1"]);
+		const image = await screen.findByRole("img", {}, { timeout: 10_000 });
+		const button = screen.getByRole("button", { name: "View PNG image" });
+		expect(button).toBeDisabled();
+		expect(screen.queryByText("Couldn't load image")).toBeNull();
+
+		fireEvent.load(image);
+		expect(button).toBeEnabled();
 	});
 
 	it("opens the picked image in the media viewer and saves it from there", async () => {
@@ -190,13 +188,8 @@ describe("AttachmentStrip", () => {
 
 		renderStrip([{ mime: "image/png", attachment_id: "abc" }]);
 
-		await user.click(
-			await screen.findByRole(
-				"button",
-				{ name: "View PNG image" },
-				{ timeout: 10_000 },
-			),
-		);
+		fireEvent.load(await screen.findByRole("img", {}, { timeout: 10_000 }));
+		await user.click(screen.getByRole("button", { name: "View PNG image" }));
 
 		const viewer = await screen.findByRole("dialog");
 		expect(
@@ -208,10 +201,12 @@ describe("AttachmentStrip", () => {
 		).toBeNull();
 
 		await user.click(within(viewer).getByRole("button", { name: "Save" }));
-		await waitFor(() => expect(saveBlob).toHaveBeenCalledOnce());
-		expect(vi.mocked(saveBlob).mock.calls[0][1]).toBe("image.png");
-		// The bytes the thumbnail already read.
-		expect(fetchMock).toHaveBeenCalledTimes(1);
+		// Streamed to disk from the URL the thumbnail loaded, once one byte of
+		// it is served.
+		await waitFor(() =>
+			expect(saveUrl).toHaveBeenCalledWith(apiUrl(RAW_PATH), "image.png"),
+		);
+		expect(saveBlob).not.toHaveBeenCalled();
 	});
 
 	// The CLI's block type is what says a result is an image, so the server keeps
@@ -224,7 +219,7 @@ describe("AttachmentStrip", () => {
 
 		expect(
 			await screen.findByRole("img", {}, { timeout: 10_000 }),
-		).toHaveAttribute("src", "blob:test/1");
+		).toHaveAttribute("src", apiUrl(RAW_PATH));
 	});
 
 	it("says why a file has nothing behind it instead of asking for it", async () => {
@@ -257,13 +252,8 @@ describe("AttachmentStrip", () => {
 			onOpenFile,
 		);
 
-		await user.click(
-			await screen.findByRole(
-				"button",
-				{ name: "View a.png" },
-				{ timeout: 10_000 },
-			),
-		);
+		fireEvent.load(await screen.findByRole("img", {}, { timeout: 10_000 }));
+		await user.click(screen.getByRole("button", { name: "View a.png" }));
 		await user.click(
 			await screen.findByRole("button", { name: "Open in Files" }),
 		);
@@ -272,13 +262,19 @@ describe("AttachmentStrip", () => {
 	});
 
 	it("reads a file the agent only named, through the work directory", async () => {
-		getFile.mockResolvedValue({ type: "file", file: imageContent() });
+		const rawPath = "/api/raw/file1/a.png?v=1";
+		getFile.mockResolvedValue({
+			type: "file",
+			file: imageContent({ raw_path: rawPath }),
+		});
 
 		renderStrip([{ mime: "image/png", path: "/work/shots/a.png" }]);
 
-		await screen.findByRole("img", {}, { timeout: 10_000 });
+		expect(
+			await screen.findByRole("img", {}, { timeout: 10_000 }),
+		).toHaveAttribute("src", apiUrl(rawPath));
 		expect(getFile).toHaveBeenCalledWith("shots/a.png");
-		expect(fetchedUrls()[0].pathname).toBe("/api/files/download");
+		expect(getAttachment).not.toHaveBeenCalled();
 	});
 
 	// The entry is shared with the Files viewer's, which stores a listing or a
@@ -407,27 +403,70 @@ describe("AttachmentStrip", () => {
 		await waitFor(() => expect(screen.getByRole("img")).toBeInTheDocument());
 	});
 
-	it("offers to retry when the bytes cannot be read", async () => {
+	it("offers to retry an image the server refuses, saying why", async () => {
 		const user = userEvent.setup();
 		getAttachment.mockResolvedValue(imageContent());
+		// What the probe of the failed URL hears.
 		fetchMock.mockResolvedValueOnce(
-			new Response(JSON.stringify({ error: "gone", code: "not_found" }), {
-				status: 404,
-			}),
+			Response.json(
+				{ error: "attachment not found", code: "not_found" },
+				{ status: 404 },
+			),
 		);
 
 		renderStrip([{ mime: "image/png", attachment_id: "abc" }]);
+		fireEvent.error(await screen.findByRole("img", {}, { timeout: 10_000 }));
 
-		await user.click(
-			await screen.findByRole("button", { name: "Retry" }, { timeout: 10_000 }),
-		);
+		const retry = await screen.findByRole("button", { name: "Retry" });
+		expect(screen.getByText("Couldn't load image")).toBeInTheDocument();
+		expect(
+			screen.getByTitle("File not found — it may have been moved or deleted"),
+		).toBeInTheDocument();
+		// Refused, so not tried again until asked.
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		await user.click(retry);
 		expect(await screen.findByRole("img")).toHaveAttribute(
 			"src",
-			"blob:test/1",
+			apiUrl(RAW_PATH),
 		);
-		// Only the bytes were read again; the description was fine.
+		// Only the image was loaded again; the description was fine.
 		expect(getAttachment).toHaveBeenCalledTimes(1);
-		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("says an image that was served but does not decode can't be displayed", async () => {
+		getAttachment.mockResolvedValue(imageContent());
+
+		renderStrip([{ mime: "image/png", attachment_id: "abc" }]);
+		fireEvent.error(await screen.findByRole("img", {}, { timeout: 10_000 }));
+
+		expect(
+			await screen.findByText("Image can't be displayed"),
+		).toBeInTheDocument();
+	});
+
+	// A capability lives four hours and dies with its session; the description
+	// carries a fresh one.
+	it("describes the attachment again for a capability the server no longer knows", async () => {
+		const renewed = "/api/raw/store2/abc";
+		getAttachment
+			.mockResolvedValueOnce(imageContent())
+			.mockResolvedValueOnce(imageContent({ raw_path: renewed }));
+		fetchMock.mockResolvedValueOnce(
+			Response.json(
+				{ error: "unknown capability", code: "capability_not_found" },
+				{ status: 404 },
+			),
+		);
+
+		renderStrip([{ mime: "image/png", attachment_id: "abc" }]);
+		fireEvent.error(await screen.findByRole("img", {}, { timeout: 10_000 }));
+
+		await waitFor(() =>
+			expect(screen.getByRole("img")).toHaveAttribute("src", apiUrl(renewed)),
+		);
+		expect(getAttachment).toHaveBeenCalledTimes(2);
+		expect(screen.queryByText("Couldn't load image")).toBeNull();
 	});
 
 	// A refusal is shown at once (above), but a failure on the way — the relay
@@ -437,16 +476,26 @@ describe("AttachmentStrip", () => {
 		fetchMock.mockResolvedValueOnce(new Response("", { status: 502 }));
 
 		renderStrip([{ mime: "image/png", attachment_id: "abc" }]);
+		const first = await screen.findByRole("img", {}, { timeout: 10_000 });
+		fireEvent.error(first);
 
-		expect(
-			await screen.findByRole("img", {}, { timeout: 10_000 }),
-		).toHaveAttribute("src", "blob:test/1");
-		expect(fetchMock).toHaveBeenCalledTimes(2);
+		// A fresh <img> on the same URL, after the first backoff step.
+		await waitFor(() => expect(screen.getByRole("img")).not.toBe(first), {
+			timeout: 5_000,
+		});
+		expect(screen.getByRole("img")).toHaveAttribute("src", apiUrl(RAW_PATH));
+		expect(screen.queryByText("Couldn't load image")).toBeNull();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 });
 
 function videoContent(overrides: Partial<FileContent> = {}): FileContent {
-	return imageContent({ mime: "video/quicktime", size: 4096, ...overrides });
+	return imageContent({
+		mime: "video/quicktime",
+		size: 4096,
+		raw_path: undefined,
+		...overrides,
+	});
 }
 
 const clip: FileBlock = {

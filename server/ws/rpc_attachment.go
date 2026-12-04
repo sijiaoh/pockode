@@ -12,8 +12,8 @@ import (
 )
 
 // handleAttachmentGet describes the content a chat event references by id,
-// carrying it inline only when it is text; a raster image's bytes come from
-// GET /api/chat/attachments.
+// carrying it inline only when it is text; a raster image's bytes are loaded
+// from its raw_path.
 //
 // The bytes are fetched on demand rather than carried in the event because an
 // event is written into the session history and replayed with every page of it;
@@ -47,6 +47,11 @@ func (h *rpcMethodHandler) handleAttachmentGet(ctx context.Context, conn *jsonrp
 	if !ok {
 		return
 	}
+	if !h.withImagePath(ctx, conn, req, file, func(sessionToken string) (string, error) {
+		return h.rawCapabilities.AttachmentImagePath(sessionToken, wt.Name, params.SessionID, params.ID)
+	}) {
+		return
+	}
 
 	if err := conn.Reply(ctx, req.ID, rpc.AttachmentGetResult{File: file}); err != nil {
 		h.log.Error("failed to send attachment get response", "error", err)
@@ -58,11 +63,11 @@ func (h *rpcMethodHandler) handleAttachmentGet(ctx context.Context, conn *jsonrp
 // request has already been answered.
 //
 // The id is held to what the store hands out by attachments.Resolve — the same
-// gate GET /api/chat/attachments applies, so an id described here is one that
-// endpoint serves. It is then read through contents.GetContents, the same way
+// gate the raw endpoint applies to an attachment, so an id described here is
+// one its raw_path serves. It is then read through contents.GetContents, the same way
 // file.get does, so an attachment is described to the client exactly as a file
-// is — MIME sniffed from the bytes, media left for the client to fetch over
-// HTTP, omitted with a reason when it is not something to show.
+// is — MIME sniffed from the bytes, media left for the client to load from a
+// raw capability, omitted with a reason when it is not something to show.
 //
 // Shared by attachment.get and session_view.attachment so that an id is
 // confined and answered the same way whichever worktree the session belongs to.
@@ -96,5 +101,7 @@ func (h *rpcMethodHandler) readAttachment(ctx context.Context, conn *jsonrpc2.Co
 		h.replyError(ctx, conn, req.ID, jsonrpc2.CodeInvalidParams, "attachment not found")
 		return nil, false
 	}
+	// An attachment never changes, so it has no version to name.
+	result.File.Version = ""
 	return result.File, true
 }

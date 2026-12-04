@@ -1,14 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MarkdownContent } from "./MarkdownContent";
 
-const SIZES: Record<string, [number, number]> = {
-	"wide.png": [2000, 500],
-	"tall.png": [400, 2000],
-	"icon.png": [16, 16],
-};
-
+// Loaded by a real `<img>` from `/api/raw` (`vitest.rawPages.ts`), which
+// serves `src/test/page-hosts/media/`: wide.png is 2000×500, tall.png 400×2000
+// and icon.png 16×16.
 vi.mock("../../lib/wsStore", async (importOriginal) => {
 	const module = await importOriginal<typeof import("../../lib/wsStore")>();
 	const { actions } = module.useWSStore.getState();
@@ -26,6 +23,7 @@ vi.mock("../../lib/wsStore", async (importOriginal) => {
 					mime: "image/png",
 					content: "",
 					encoding: "http",
+					raw_path: `/api/raw/c1/media/${path}`,
 				},
 			}),
 		},
@@ -33,27 +31,7 @@ vi.mock("../../lib/wsStore", async (importOriginal) => {
 	return module;
 });
 
-/** A real PNG of the size the path names, as the server would send it. */
-async function png(url: string): Promise<Response> {
-	const name = Object.keys(SIZES).find((key) => url.includes(key));
-	if (!name) throw new Error(`no image at ${url}`);
-	const [width, height] = SIZES[name];
-	const canvas = new OffscreenCanvas(width, height);
-	const context = canvas.getContext("2d");
-	if (!context) throw new Error("no 2d context");
-	context.fillRect(0, 0, width, height);
-	return new Response(await canvas.convertToBlob({ type: "image/png" }));
-}
-
-afterEach(() => {
-	vi.unstubAllGlobals();
-});
-
 async function renderImage(name: string, width = 360) {
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (input: string) => png(input)),
-	);
 	render(
 		<QueryClientProvider client={new QueryClient()}>
 			<div style={{ width }}>

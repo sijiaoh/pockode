@@ -16,11 +16,11 @@ const (
 	// time for a URL that leaked — through history, a log, a shared screenshot
 	// — to stay good.
 	CapabilityTTL = 4 * time.Hour
-	// maxCapabilities bounds the set authenticated clients can make the server
-	// hold. It is one bound for all sessions: an app issues one per file or page
-	// it shows, so every device together stays far below it within one TTL, and
-	// a capability evicted early costs its holder only a re-issue.
-	maxCapabilities = 256
+	// DefaultCapabilityLimit bounds the set authenticated clients can make the
+	// server hold. It is one bound for all sessions: an app issues one per file
+	// or page it shows, so every device together stays far below it within one
+	// TTL, and a capability evicted early costs its holder only a re-issue.
+	DefaultCapabilityLimit = 256
 )
 
 // ErrSessionNotLive refuses to issue a capability for a session the store no
@@ -34,31 +34,54 @@ var ErrSessionNotLive = errors.New("session is not live")
 // A capability is bound to the session that issued it and lives no longer
 // than that session, so whatever ends a session — idling out, eviction, a
 // changed password — ends its capabilities with it. Unlike a Ticket it is used
-// any number of times until CapabilityTTL. As with sessions and tickets, only
-// the SHA-256 of a capability is kept, and only in memory: a restart revokes
-// every one.
+// any number of times until CapabilityTTL. As with sessions and tickets, a
+// capability is kept only in memory, so a restart revokes every one, and
+// looked up by its SHA-256 — kept as itself only while IssueShared may hand it
+// out again.
 //
 // The zero value is not usable; use NewCapabilities.
 type Capabilities[G any] struct {
 	sessions *Store
 	now      func() time.Time
+	limit    int
 
 	capabilitiesMu sync.Mutex
 	// by capability hash
 	capabilities map[string]capability[G]
+	// shared is, by sharedKey, the token IssueShared hands out for that key —
+	// the one place a capability is kept as itself rather than as its hash,
+	// since handing it out again is the point.
+	shared map[string]string
 }
 
 type capability[G any] struct {
 	session string // hash of the issuing session's token
 	expiry  time.Time
 	grant   G
+	// shared is the sharedKey this capability is handed out under, empty if
+	// it is not (or no longer) handed out again.
+	shared string
+	// handedOut is when it was last issued or handed out again, which is what
+	// eviction goes by: a shared capability still being handed out is one a
+	// client is still showing.
+	handedOut time.Time
 }
 
+// NewCapabilities holds at most DefaultCapabilityLimit capabilities.
 func NewCapabilities[G any](sessions *Store) *Capabilities[G] {
+	return NewCapabilitiesWithLimit[G](sessions, DefaultCapabilityLimit)
+}
+
+// NewCapabilitiesWithLimit holds at most limit capabilities, evicting the
+// oldest beyond it. A separate set with a bound of its own is how one kind of
+// capability is kept from evicting another's.
+func NewCapabilitiesWithLimit[G any](sessions *Store, limit int) *Capabilities[G] {
 	return &Capabilities[G]{
 		sessions:     sessions,
 		now:          time.Now,
+		limit:        limit,
 		capabilities: make(map[string]capability[G]),
+		shared:       make(map[string]string),
 	}
 }
 
@@ -71,23 +94,82 @@ func (c *Capabilities[G]) Issue(sessionToken string, grant G) (string, time.Time
 		return "", time.Time{}, ErrSessionNotLive
 	}
 
-	b := make([]byte, tokenLen)
-	if _, err := rand.Read(b); err != nil {
+	now := c.now()
+	c.capabilitiesMu.Lock()
+	defer c.capabilitiesMu.Unlock()
+	c.pruneLocked(now)
+	token, entry, err := c.issueLocked(session, grant, now)
+	if err != nil {
 		return "", time.Time{}, err
 	}
-	token := base64.RawURLEncoding.EncodeToString(b)
+	return token, entry.expiry, nil
+}
+
+// IssueShared is Issue that returns the same capability every time it is asked
+// for the same key by the same session, for as long as that capability has at
+// least half of CapabilityTTL left; after that, a new one, while the old one
+// stays good until its own expiry. The key stands for the grant: one key, one
+// grant.
+//
+// It is for a URL that must stay the same across requests for it to be worth
+// anything — one the browser's HTTP cache keys what it has loaded by, as an
+// image's. A new capability per request would be a new URL each time, and the
+// same bytes loaded again.
+func (c *Capabilities[G]) IssueShared(sessionToken, key string, grant G) (string, time.Time, error) {
+	session := hashToken(sessionToken)
+	if sessionToken == "" || !c.sessions.live(session) {
+		return "", time.Time{}, ErrSessionNotLive
+	}
 
 	now := c.now()
 	c.capabilitiesMu.Lock()
 	defer c.capabilitiesMu.Unlock()
 
+	shared := session + "\x00" + key
+	// No prune on this path, which an image description takes every time: the
+	// session was found live above, and half a TTL left is not expired, so
+	// what is handed out resolves.
+	if token, ok := c.shared[shared]; ok {
+		hash := hashToken(token)
+		entry := c.capabilities[hash]
+		if entry.expiry.Sub(now) >= CapabilityTTL/2 {
+			entry.handedOut = now
+			c.capabilities[hash] = entry
+			return token, entry.expiry, nil
+		}
+		// Too close to its end to hand out: a URL given out now should not
+		// fail on its first load. Its holders keep it until it expires.
+		entry.shared = ""
+		c.capabilities[hash] = entry
+		delete(c.shared, shared)
+	}
+
 	c.pruneLocked(now)
-	if len(c.capabilities) >= maxCapabilities {
+	token, entry, err := c.issueLocked(session, grant, now)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	entry.shared = shared
+	c.capabilities[hashToken(token)] = entry
+	c.shared[shared] = token
+	return token, entry.expiry, nil
+}
+
+// issueLocked adds a capability for grant, evicting the oldest at the limit;
+// the caller has pruned, so that what is evicted is never a dead one.
+func (c *Capabilities[G]) issueLocked(session string, grant G, now time.Time) (string, capability[G], error) {
+	b := make([]byte, tokenLen)
+	if _, err := rand.Read(b); err != nil {
+		return "", capability[G]{}, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(b)
+
+	if len(c.capabilities) >= c.limit {
 		c.evictOldestLocked()
 	}
-	expiry := now.Add(CapabilityTTL)
-	c.capabilities[hashToken(token)] = capability[G]{session: session, expiry: expiry, grant: grant}
-	return token, expiry, nil
+	entry := capability[G]{session: session, expiry: now.Add(CapabilityTTL), grant: grant, handedOut: now}
+	c.capabilities[hashToken(token)] = entry
+	return token, entry, nil
 }
 
 // Resolve returns what capability grants, and false if it was never issued,
@@ -106,7 +188,7 @@ func (c *Capabilities[G]) Resolve(token string) (G, bool) {
 	c.capabilitiesMu.Lock()
 	entry, ok := c.capabilities[key]
 	if ok && !now.Before(entry.expiry) {
-		delete(c.capabilities, key)
+		c.deleteLocked(key)
 		ok = false
 	}
 	c.capabilitiesMu.Unlock()
@@ -119,7 +201,7 @@ func (c *Capabilities[G]) Resolve(token string) (G, bool) {
 	}
 	if !c.sessions.live(entry.session) {
 		c.capabilitiesMu.Lock()
-		delete(c.capabilities, key)
+		c.deleteLocked(key)
 		c.capabilitiesMu.Unlock()
 		return zero, false
 	}
@@ -131,20 +213,29 @@ func (c *Capabilities[G]) Resolve(token string) (G, bool) {
 func (c *Capabilities[G]) pruneLocked(now time.Time) {
 	for key, entry := range c.capabilities {
 		if !now.Before(entry.expiry) || !c.sessions.live(entry.session) {
-			delete(c.capabilities, key)
+			c.deleteLocked(key)
 		}
 	}
 }
 
-// evictOldestLocked drops the capability closest to expiry, which, with one TTL
-// for all of them, is the one issued first.
+// evictOldestLocked drops the capability handed out longest ago: for one that
+// is never handed out again, the one issued first.
 func (c *Capabilities[G]) evictOldestLocked() {
 	var oldestKey string
 	var oldest time.Time
 	for key, entry := range c.capabilities {
-		if oldestKey == "" || entry.expiry.Before(oldest) {
-			oldestKey, oldest = key, entry.expiry
+		if oldestKey == "" || entry.handedOut.Before(oldest) {
+			oldestKey, oldest = key, entry.handedOut
 		}
 	}
-	delete(c.capabilities, oldestKey)
+	c.deleteLocked(oldestKey)
+}
+
+// deleteLocked drops the capability whose hash is key, and with it the entry
+// that hands it out again, if any.
+func (c *Capabilities[G]) deleteLocked(key string) {
+	if entry, ok := c.capabilities[key]; ok && entry.shared != "" {
+		delete(c.shared, entry.shared)
+	}
+	delete(c.capabilities, key)
 }

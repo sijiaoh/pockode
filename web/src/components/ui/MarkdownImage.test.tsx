@@ -4,10 +4,10 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiUrl } from "../../lib/api";
 import {
 	reportEverythingInView,
 	stubImageFetch,
-	stubObjectUrls,
 } from "../../test/imageFixtures";
 import type { FileContent } from "../../types/contents";
 import type { StageComponent } from "../Media/types";
@@ -27,6 +27,11 @@ vi.mock("../Media/stages", () => {
 	return { loadedStage: () => Stage, loadStage: async () => Stage };
 });
 
+/** Where the description of `path` says its image is loaded from. */
+function rawPathOf(path: string) {
+	return `/api/raw/c1/${path.split("/").pop()}?v=1-44`;
+}
+
 function imageFile(path: string, overrides: Partial<FileContent> = {}) {
 	return {
 		type: "file",
@@ -38,6 +43,7 @@ function imageFile(path: string, overrides: Partial<FileContent> = {}) {
 			mime: "image/png",
 			content: "",
 			encoding: "http",
+			raw_path: rawPathOf(path),
 			...overrides,
 		},
 	};
@@ -82,10 +88,11 @@ async function loadImage(name: string) {
 	return image;
 }
 
+let fetchMock: ReturnType<typeof stubImageFetch>;
+
 beforeEach(() => {
 	reportEverythingInView();
-	stubObjectUrls();
-	stubImageFetch();
+	fetchMock = stubImageFetch();
 	getFile.mockReset();
 });
 
@@ -99,8 +106,13 @@ describe("a Markdown image", () => {
 
 		renderMarkdown("![shot](shots/a.png)");
 
-		expect(await loadImage("shot")).toHaveAttribute("src", "blob:test/1");
+		// Loaded by the browser from the URL the description names; the URL is
+		// a credential, not something to drag out of the page.
+		const image = await loadImage("shot");
+		expect(image).toHaveAttribute("src", apiUrl(rawPathOf("shots/a.png")));
+		expect(image).toHaveAttribute("draggable", "false");
 		expect(getFile).toHaveBeenCalledWith("shots/a.png");
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
 	it("reads a relative path from the base directory its host gives", async () => {

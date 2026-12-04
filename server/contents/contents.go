@@ -103,11 +103,9 @@ const (
 	EncodingText Encoding = "text"
 	// EncodingHTTP is media (IsMedia) — a raster image within
 	// MaxImageSize, or audio or video of any size — sent without
-	// content: the client fetches its bytes over HTTP from the endpoint that
-	// serves whatever this describes — the download endpoint for a workspace
-	// file, the attachment endpoint for an attachment, the commit file endpoint
-	// for a version git.show.file read out of history — or streams them through
-	// a raw capability. Media is the binary a client can render, and the one
+	// content: the client loads its bytes over HTTP — a raster image from the
+	// RawPath its describing RPC puts beside it, audio and video through a raw
+	// capability it asks for. Media is the binary a client can render, and the one
 	// most likely to be megabytes, so it stays off the JSON-RPC connection for
 	// the reason MaxFileSize gives.
 	EncodingHTTP Encoding = "http"
@@ -162,6 +160,26 @@ type FileContent struct {
 	// Link is set when the path asked for is a symlink that was followed to
 	// this file.
 	Link *Link `json:"link,omitempty"`
+	// Version names this state of a work-directory file (Version), so that a
+	// client can put it into the URL it loads the file from and get a new URL
+	// exactly when the file changes. Empty for content that never changes — an
+	// attachment, a file in a commit.
+	Version string `json:"version,omitempty"`
+	// RawPath is where a browser element loads the content from without the
+	// session token: a URL path under /api/raw, query included, set on a raster
+	// image (EncodingHTTP) by the RPC that describes it. Empty otherwise.
+	RawPath string `json:"raw_path,omitempty"`
+}
+
+// Version names one state of a file by its modification time and size, the
+// basis nginx builds its ETags on: a file left alone keeps both, so the same
+// file gives the same Version whenever and however often it is described, and
+// an edit changes at least one of them — except a same-size rewrite within the
+// file system's timestamp granularity (a kernel tick on Linux, a second or two
+// on HFS+, ext3 or FAT), which keeps the old Version. Nanoseconds rather than
+// HTTP's whole seconds, so that granularity is the file system's alone.
+func Version(info os.FileInfo) string {
+	return fmt.Sprintf("%x-%x", info.ModTime().UnixNano(), info.Size())
 }
 
 // ContentsResult holds the result of GetContents: a directory listing, a
@@ -317,13 +335,15 @@ func readFile(relPath string, f *os.File) (*FileContent, error) {
 	// The head decides before the rest is read: media bytes are not going to
 	// be sent, so reading up to MaxFileSize of them only to drop them would
 	// make every picture's or recording's metadata cost the file.
-	size, content, err := readBoundedFile(f, func(head []byte) bool {
+	info, size, content, err := readBoundedFile(f, func(head []byte) bool {
 		return IsMedia(relPath, head)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return NewFileContent(relPath, size, content), nil
+	file := NewFileContent(relPath, size, content)
+	file.Version = Version(info)
+	return file, nil
 }
 
 // ReadBounded reads the file at fullPath whole when it is within MaxFileSize,
@@ -342,34 +362,36 @@ func readBounded(fullPath string, headOnly func(head []byte) bool) (size int64, 
 		return 0, nil, fmt.Errorf("failed to read file: %w", err)
 	}
 	defer f.Close()
-	return readBoundedFile(f, headOnly)
+	_, size, content, err = readBoundedFile(f, headOnly)
+	return size, content, err
 }
 
-// readBoundedFile is readBounded for a file already open.
-func readBoundedFile(f *os.File, headOnly func(head []byte) bool) (size int64, content []byte, err error) {
+// readBoundedFile is readBounded for a file already open, and also returns
+// the file's information as the read was decided on.
+func readBoundedFile(f *os.File, headOnly func(head []byte) bool) (info os.FileInfo, size int64, content []byte, err error) {
 	// Stat the descriptor, not the path: an agent rewriting the file between
 	// the caller's stat and this read would otherwise have the reported size
 	// describe a different file than the content beside it.
-	info, err := f.Stat()
+	info, err = f.Stat()
 	if err != nil {
-		return 0, nil, fmt.Errorf("failed to stat file: %w", err)
+		return nil, 0, nil, fmt.Errorf("failed to stat file: %w", err)
 	}
 
 	head := make([]byte, SniffLen)
 	n, err := io.ReadFull(f, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return 0, nil, fmt.Errorf("failed to read file: %w", err)
+		return nil, 0, nil, fmt.Errorf("failed to read file: %w", err)
 	}
 	head = head[:n]
 	if info.Size() > MaxFileSize || (headOnly != nil && headOnly(head)) {
-		return info.Size(), head, nil
+		return info, info.Size(), head, nil
 	}
 
 	// Bounded rather than sized from info: the file may have grown since the
 	// stat, and memory use must not depend on that race.
 	rest, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1-int64(len(head))))
 	if err != nil {
-		return 0, nil, fmt.Errorf("failed to read file: %w", err)
+		return nil, 0, nil, fmt.Errorf("failed to read file: %w", err)
 	}
 	content = append(head, rest...)
 
@@ -384,7 +406,7 @@ func readBoundedFile(f *os.File, headOnly func(head []byte) bool) (size int64, c
 		content = content[:SniffLen]
 	}
 
-	return size, content, nil
+	return info, size, content, nil
 }
 
 // NewFileContent describes content already held in memory — a git blob, say —

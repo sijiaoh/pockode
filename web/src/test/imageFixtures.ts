@@ -23,20 +23,9 @@ export function reportEverythingInView(): void {
 }
 
 /**
- * jsdom has no object URLs. These hand out `blob:test/<n>` and record what was
- * revoked, which is what a test of an image's lifetime asserts on.
+ * `fetch`, answering every request with a few bytes — what a probe of an
+ * image that failed to load hears from a URL that is served.
  */
-export function stubObjectUrls() {
-	let next = 0;
-	const revoked: string[] = [];
-	URL.createObjectURL = vi.fn(() => `blob:test/${++next}`);
-	URL.revokeObjectURL = vi.fn((url: string) => {
-		revoked.push(url);
-	});
-	return { revoked };
-}
-
-/** `fetch`, answering every image read with a few bytes. */
 export function stubImageFetch() {
 	const fetchMock = vi.fn(async () => new Response("bytes"));
 	vi.stubGlobal("fetch", fetchMock);

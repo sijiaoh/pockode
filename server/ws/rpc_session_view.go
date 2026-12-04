@@ -239,6 +239,11 @@ func (h *rpcMethodHandler) handleSessionViewAttachment(ctx context.Context, conn
 	if !ok {
 		return
 	}
+	if !h.withImagePath(ctx, conn, req, file, func(sessionToken string) (string, error) {
+		return h.rawCapabilities.AttachmentImagePath(sessionToken, params.Worktree, params.SessionID, params.ID)
+	}) {
+		return
+	}
 
 	if err := conn.Reply(ctx, req.ID, rpc.SessionViewAttachmentResult{File: file}); err != nil {
 		h.log.Error("failed to send session view attachment response", "error", err)

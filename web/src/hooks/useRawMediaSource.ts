@@ -414,7 +414,8 @@ export function useRawMediaSource(target: RawTarget, enabled: boolean) {
 
 	return {
 		src: query.data ? apiUrl(query.data.path) : null,
-		// Withheld while a retry is running, as `useImageSrc` does.
+		// Withheld while a retry is running, so the caller shows it loading
+		// rather than the failure it is already trying to get past.
 		error: query.isFetching ? null : query.error,
 		refresh,
 		fresh,

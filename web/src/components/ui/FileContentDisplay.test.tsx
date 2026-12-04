@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	reportEverythingInView,
 	stubImageFetch,
-	stubObjectUrls,
 } from "../../test/imageFixtures";
 import type { StageComponent } from "../Media/types";
 import { FileContentDisplay } from "./FileContentDisplay";
@@ -45,7 +44,6 @@ function renderFile(
 
 beforeEach(() => {
 	reportEverythingInView();
-	stubObjectUrls();
 	stubImageFetch();
 	getFile.mockReset();
 	getFile.mockReturnValue(new Promise(() => {}));

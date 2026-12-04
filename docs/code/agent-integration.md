@@ -1155,13 +1155,15 @@ second one built to say the same things.
 
 The description and the bytes take different routes. The description is a
 WebSocket method, small and answered in the shape every other viewer already
-reads. A raster image's bytes are read from `GET /api/chat/attachments`
-([file.md](../file.md#transfer)) with the bearer header, as the file viewer
-reads a workspace image, because an image of megabytes in one JSON-RPC message
-would hold up every other message behind it
-([file.md](../file.md#loading-image-bytes)).
+reads. A raster image's description carries `raw_path`, a [raw
+capability](authentication.md#raw-capabilities-urls-a-browser-element-loads-by-itself)
+URL on the session's attachment store with the id as its path, and an `<img>`
+loads the bytes from it, as the file viewer loads a workspace image, because
+an image of megabytes in one JSON-RPC message would hold up every other
+message behind it ([file.md](../file.md#loading-image-bytes)). One capability
+covers the whole store, so a transcript of dozens of images costs one.
 
-Two things confine it, and the HTTP endpoint applies both the same way. The
+Two things confine it, and the raw endpoint applies both the same way. The
 session id is checked against this worktree's own sessions before it is allowed
 to pick a directory — it selects the path, so an unknown one must not become
 one — and the attachment id goes through `attachments.Resolve`: a bare file
@@ -1205,9 +1207,9 @@ attachment's entry is never invalidated by anything
 only a path shares the Files tab's entry instead of getting one of its own).
 Saving an attachment does not reach the HTTP download route either, since there
 is no path to ask it with: the [media viewer](../media-viewer.md)'s Save writes
-the content the client already fetched — the image Blob cached when the
-thumbnail read it, or an SVG's text back out of its data URL
-(`imageSourceBlob`, `web/src/hooks/useImageSrc.ts`) — and an audio or video
+a raster image from the `raw_path` the thumbnail loaded, streamed to disk
+by the browser, and an SVG's text back out of its data URL
+([media-viewer.md](../media-viewer.md#saving)); an audio or video
 attachment is streamed from a raw capability that names it by session and id
 ([file.md](../file.md#downloading)).
 
@@ -6036,7 +6038,7 @@ The following conditions send an `ErrorEvent` and end the session:
 | Claude background waits | `server/agent/claude/background_tasks.go`, `background_loss.go` |
 | Codex implementation | `server/agent/codex/codex.go` (process, JSON-RPC, thread lifecycle), `events.go` (notification mapping), `approval.go` (server requests), `resume.go` (`codex_resume.json`), `view_image.go` (the image an `imageView` item names), `tool_items.go` (web searches, image generations, sleeps, agent calls, dynamic tools) |
 | Thinking | `server/agent/claude/thinking.go` (the `--thinking-display` gate, `thinkingClock`), `server/agent/codex/reasoning.go` |
-| Content blocks and attachments | `server/agent/content.go` (block shapes), `server/agent/claude/tool_result.go` (Claude's blocks), `server/attachments/attachments.go` (per-session store), `server/ws/rpc_attachment.go` (`attachment.get`), `server/filetransfer/attachment.go` (an image's bytes), `web/src/lib/contentBlocks.ts`, `web/src/components/Chat/AttachmentStrip.tsx` |
+| Content blocks and attachments | `server/agent/content.go` (block shapes), `server/agent/claude/tool_result.go` (Claude's blocks), `server/attachments/attachments.go` (per-session store), `server/ws/rpc_attachment.go` (`attachment.get`), `server/filetransfer/raw.go` (an image's bytes, `AttachmentImagePath`), `web/src/lib/contentBlocks.ts`, `web/src/components/Chat/AttachmentStrip.tsx` |
 | One-shot requests | `server/agent/oneshot.go` (`OneShotRunner`, `RunStream`, `OneShotRecorder`), `claude/oneshot.go`, `codex/oneshot.go`, `server/agent/registry.go` (`OneShot`) |
 | Helper sessions (recording a one-shot run) | `server/process/helper.go` (`StartHelper`, `HelperRun`, `HelperRecorder`), `server/session/helper.go` (feature values, titles), `server/session/store.go` (`CreateHelper`), `server/ws/rpc_read_only_session.go` (refusals) |
 | Session forking | `server/agent/fork.go`, `claude/fork.go`, `codex/fork.go` |
