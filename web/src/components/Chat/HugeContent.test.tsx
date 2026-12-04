@@ -7,7 +7,6 @@ import { sliceContent } from "../../lib/hugeContent";
 import {
 	reportEverythingInView,
 	stubImageFetch,
-	stubObjectUrls,
 } from "../../test/imageFixtures";
 import type { StageComponent } from "../Media/types";
 import { ContentSlice } from "./HugeContent";
@@ -27,7 +26,6 @@ vi.mock("../Media/stages", () => {
 
 beforeEach(() => {
 	reportEverythingInView();
-	stubObjectUrls();
 	stubImageFetch();
 	getFile.mockReset();
 	getFile.mockResolvedValue({

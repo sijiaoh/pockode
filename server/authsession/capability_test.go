@@ -105,8 +105,8 @@ func TestCapabilityDiesWithItsSession(t *testing.T) {
 func TestCapabilityIssueEvictsOldestBeyondCap(t *testing.T) {
 	c, _, session := newCapabilities(t)
 	start := time.Now()
-	issued := make([]string, 0, maxCapabilities+1)
-	for i := range maxCapabilities + 1 {
+	issued := make([]string, 0, DefaultCapabilityLimit+1)
+	for i := range DefaultCapabilityLimit + 1 {
 		c.now = func() time.Time { return start.Add(time.Duration(i) * time.Millisecond) }
 		issued = append(issued, issueCapability(t, c, session, "docs/"))
 	}
@@ -120,8 +120,8 @@ func TestCapabilityIssueEvictsOldestBeyondCap(t *testing.T) {
 	c.capabilitiesMu.Lock()
 	n := len(c.capabilities)
 	c.capabilitiesMu.Unlock()
-	if n != maxCapabilities {
-		t.Errorf("held %d capabilities, want %d", n, maxCapabilities)
+	if n != DefaultCapabilityLimit {
+		t.Errorf("held %d capabilities, want %d", n, DefaultCapabilityLimit)
 	}
 }
 
@@ -148,5 +148,114 @@ func TestCapabilityDoesNotKeepItsSessionAlive(t *testing.T) {
 	}
 	if after := lastUsed(); !after.Equal(before) {
 		t.Errorf("LastUsedAt moved from %v to %v, want it untouched", before, after)
+	}
+}
+
+func issueShared(t *testing.T, c *Capabilities[string], session, key string) string {
+	t.Helper()
+	token, _, err := c.IssueShared(session, key, key)
+	if err != nil {
+		t.Fatalf("IssueShared: %v", err)
+	}
+	return token
+}
+
+func TestIssueSharedHandsOutOneCapabilityPerSessionAndKey(t *testing.T) {
+	c, s, session := newCapabilities(t)
+	other, err := s.Issue()
+	if err != nil {
+		t.Fatalf("Issue session: %v", err)
+	}
+
+	token := issueShared(t, c, session, "a.png")
+	if again := issueShared(t, c, session, "a.png"); again != token {
+		t.Error("the same key gave a new capability, want the one already issued")
+	}
+	if issueShared(t, c, session, "b.png") == token {
+		t.Error("another key gave the same capability")
+	}
+	if issueShared(t, c, other, "a.png") == token {
+		t.Error("another session got this session's capability")
+	}
+	if grant, ok := c.Resolve(token); !ok || grant != "a.png" {
+		t.Errorf("Resolve = (%q, %v), want (\"a.png\", true)", grant, ok)
+	}
+}
+
+func TestIssueSharedRenewsPastHalfItsLife(t *testing.T) {
+	c, _, session := newCapabilities(t)
+	start := time.Now()
+	c.now = func() time.Time { return start }
+	token := issueShared(t, c, session, "a.png")
+
+	c.now = func() time.Time { return start.Add(CapabilityTTL / 2) }
+	if issueShared(t, c, session, "a.png") != token {
+		t.Error("renewed with half its life left, want it handed out still")
+	}
+
+	c.now = func() time.Time { return start.Add(CapabilityTTL/2 + time.Second) }
+	renewed := issueShared(t, c, session, "a.png")
+	if renewed == token {
+		t.Fatal("handed out with less than half its life left, want a new one")
+	}
+	if _, ok := c.Resolve(token); !ok {
+		t.Error("the old capability stopped resolving before its expiry: whoever holds it fails")
+	}
+	if issueShared(t, c, session, "a.png") != renewed {
+		t.Error("the new capability is not the one handed out after it")
+	}
+}
+
+func TestIssueSharedReplacesOneThatIsGone(t *testing.T) {
+	c := NewCapabilitiesWithLimit[string](newStore(t, t.TempDir(), "hunter2"), 2)
+	session, err := c.sessions.Issue()
+	if err != nil {
+		t.Fatalf("Issue session: %v", err)
+	}
+	start := time.Now()
+	for i, key := range []string{"a.png", "b.png", "c.png"} {
+		c.now = func() time.Time { return start.Add(time.Duration(i) * time.Millisecond) }
+		issueShared(t, c, session, key)
+	}
+
+	// a.png was evicted at the limit; asking for it again issues one that
+	// resolves, rather than handing out the evicted one.
+	token := issueShared(t, c, session, "a.png")
+	if _, ok := c.Resolve(token); !ok {
+		t.Error("handed out a capability that does not resolve")
+	}
+	c.capabilitiesMu.Lock()
+	held, shared := len(c.capabilities), len(c.shared)
+	c.capabilitiesMu.Unlock()
+	if held != 2 || shared != 2 {
+		t.Errorf("held %d capabilities and %d shared entries, want 2 and 2: an evicted one's entry stayed", held, shared)
+	}
+}
+
+// An image still on screen is handed out again each time it is described; it
+// must outlast one described once and never again.
+func TestIssueSharedEvictsWhatWasHandedOutLongestAgo(t *testing.T) {
+	c := NewCapabilitiesWithLimit[string](newStore(t, t.TempDir(), "hunter2"), 2)
+	session, err := c.sessions.Issue()
+	if err != nil {
+		t.Fatalf("Issue session: %v", err)
+	}
+	start := time.Now()
+	at := func(ms int) { c.now = func() time.Time { return start.Add(time.Duration(ms) * time.Millisecond) } }
+
+	at(0)
+	shown := issueShared(t, c, session, "shown.png")
+	at(1)
+	once := issueShared(t, c, session, "once.png")
+	at(2)
+	issueShared(t, c, session, "shown.png")
+	at(3)
+	issueShared(t, c, session, "new.png")
+
+	if _, ok := c.Resolve(shown); !ok {
+		t.Error("the capability handed out again was evicted")
+	}
+	if _, ok := c.Resolve(once); ok {
+		t.Error("the capability handed out once survived, want it evicted")
 	}
 }

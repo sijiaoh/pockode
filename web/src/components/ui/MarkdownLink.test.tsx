@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
 	createMemoryHistory,
 	createRouter,
@@ -38,10 +39,12 @@ function renderMarkdown(
 	const history = createMemoryHistory({ initialEntries: [CHAT] });
 	const router = createRouter({ routeTree, history });
 	render(
-		// biome-ignore lint/suspicious/noExplicitAny: test router uses a memory history
-		<RouterContextProvider router={router as any}>
-			<MarkdownContent content={content} {...props} />
-		</RouterContextProvider>,
+		<QueryClientProvider client={new QueryClient()}>
+			{/* biome-ignore lint/suspicious/noExplicitAny: test router uses a memory history */}
+			<RouterContextProvider router={router as any}>
+				<MarkdownContent content={content} {...props} />
+			</RouterContextProvider>
+		</QueryClientProvider>,
 	);
 	return { history };
 }

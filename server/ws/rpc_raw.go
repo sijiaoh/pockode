@@ -111,3 +111,25 @@ func (h *rpcMethodHandler) rawGrant(ctx context.Context, conn *jsonrpc2.Conn, re
 	}
 	return grant, true
 }
+
+// withImagePath puts on file, if it is a raster image sent without its bytes,
+// the path a browser element loads it from (contents.FileContent.RawPath),
+// issued by issue for this connection's session. It replies and returns false
+// when it cannot: an image described with no way to load it would only fail
+// later and less clearly.
+func (h *rpcMethodHandler) withImagePath(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, file *contents.FileContent, issue func(sessionToken string) (string, error)) bool {
+	if file == nil || file.Encoding != contents.EncodingHTTP || !contents.IsRasterImageMIME(file.MIME) {
+		return true
+	}
+	rawPath, err := issue(h.getSessionToken())
+	switch {
+	case errors.Is(err, authsession.ErrSessionNotLive):
+		h.replyAuthError(ctx, conn, req.ID, "session expired", rpc.AuthReasonSessionExpired)
+		return false
+	case err != nil:
+		h.replyInternalError(ctx, conn, req.ID, "failed to issue image capability", err)
+		return false
+	}
+	file.RawPath = rawPath
+	return true
+}

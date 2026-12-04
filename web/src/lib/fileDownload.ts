@@ -1,4 +1,4 @@
-import { apiUrl, logoutIfUnauthorized } from "./api";
+import { logoutIfUnauthorized } from "./api";
 
 /**
  * What the endpoint sends, and what every saved Blob is typed as (`saveBlob`).
@@ -46,23 +46,6 @@ export const FOLDER_ERROR_MESSAGES: ErrorMessages = new Map([
 	["not_found", "Folder not found — it may have been moved or deleted"],
 	["worktree_not_found", "Worktree not found"],
 ]);
-
-export function downloadUrl(path: string, worktree: string): string {
-	const params = new URLSearchParams({ path });
-	if (worktree) params.set("worktree", worktree);
-	return apiUrl(`/api/files/download?${params.toString()}`);
-}
-
-/** Where a file's bytes are read from as commit `hash` left it. */
-export function commitFileUrl(
-	hash: string,
-	path: string,
-	worktree: string,
-): string {
-	const params = new URLSearchParams({ hash, path });
-	if (worktree) params.set("worktree", worktree);
-	return apiUrl(`/api/git/show/file?${params.toString()}`);
-}
 
 /**
  * Failure carried by an error response body: `{"error": "...", "code": "..."}`.

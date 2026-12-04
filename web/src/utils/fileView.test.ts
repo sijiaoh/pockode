@@ -107,13 +107,22 @@ describe("getPlayableKind", () => {
 });
 
 describe("getImageSource", () => {
-	it("reads a raster image from where it was described", () => {
+	it("loads a raster image from the URL its description names", () => {
 		expect(
 			getImageSource(
-				file({ encoding: "http", mime: "image/png", content: "" }),
+				file({
+					encoding: "http",
+					mime: "image/png",
+					content: "",
+					raw_path: "/api/raw/c1/a.png?v=1",
+				}),
 				ORIGIN,
 			),
-		).toEqual({ kind: "remote", origin: ORIGIN, mime: "image/png" });
+		).toEqual({
+			kind: "remote",
+			origin: ORIGIN,
+			rawPath: "/api/raw/c1/a.png?v=1",
+		});
 	});
 
 	it("percent-encodes SVG source", () => {

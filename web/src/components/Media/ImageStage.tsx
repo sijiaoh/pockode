@@ -14,7 +14,7 @@ import {
 	useTransformContext,
 	useTransformEffect,
 } from "react-zoom-pan-pinch";
-import { useImageSrc } from "../../hooks/useImageSrc";
+import { useImage } from "../../hooks/useImage";
 import type { ImageDimensions } from "../../utils/fileView";
 import { Spinner } from "../ui";
 import { DoubleTapTracker } from "./doubleTap";
@@ -38,8 +38,6 @@ import type { ImageMediaItem, StageKeyHandler, StageProps } from "./types";
 
 /** How long the toggle and the keys' zooms take. */
 const ZOOM_ANIMATION_MS = 200;
-
-type Status = "loading" | "loaded" | "error";
 
 /**
  * The stage's own moves of the transform — the keys, the toggle, the
@@ -174,25 +172,22 @@ export default function ImageStage({
 	keysRef,
 	onMetadata,
 }: StageProps<ImageMediaItem>) {
-	const image = useImageSrc(item.source);
-	const src = image.src;
-	const [status, setStatus] = useState<Status>("loading");
+	// The same URL the preview loaded it from, when it has one, so opening the
+	// viewer draws from the browser's cache rather than reading the file again.
+	const image = useImage(item.source);
+	const { src, status } = image;
 	const [natural, setNatural] = useState<ImageDimensions | null>(
 		item.dimensions ?? null,
 	);
-	// Bumped to remount the <img>, since re-assigning the same src after a
-	// failure does not make the browser try again.
-	const [attempt, setAttempt] = useState(0);
 	const [atFit, setAtFit] = useState(true);
 	const [panning, setPanning] = useState(false);
 
 	// New bytes — a Files entry rewritten on disk — are a new image: judged
 	// afresh, and shown from fit. Adjusted during render for the reason
-	// `ImagePreview` gives.
+	// `useImage` gives.
 	const [renderedSrc, setRenderedSrc] = useState(src);
 	if (renderedSrc !== src) {
 		setRenderedSrc(src);
-		setStatus("loading");
 		setNatural(item.dimensions ?? null);
 	}
 
@@ -213,7 +208,7 @@ export default function ImageStage({
 		onMetadata(null);
 	}, [src, onMetadata]);
 
-	const failed = image.error || status === "error";
+	const failed = status === "failed";
 
 	// The library hears of a new size here, not from its ResizeObserver: WebKit
 	// delivers that late, and the library realigns on it by cancelling a key's
@@ -363,14 +358,7 @@ export default function ImageStage({
 								? new URL(item.source.url).host
 								: undefined
 						}
-						onRetry={
-							image.error
-								? image.retry
-								: () => {
-										setStatus("loading");
-										setAttempt((n) => n + 1);
-									}
-						}
+						onRetry={image.retry}
 					/>
 				</div>
 			) : (
@@ -419,7 +407,7 @@ export default function ImageStage({
 					>
 						{src && (
 							<img
-								key={attempt}
+								key={image.attempt}
 								src={src}
 								alt={item.name}
 								// Only an external image's request leaves the app, and it
@@ -433,9 +421,9 @@ export default function ImageStage({
 									};
 									setNatural(decoded);
 									onMetadata({ dimensions: decoded, duration: null });
-									setStatus("loaded");
+									image.onLoad();
 								}}
-								onError={() => setStatus("error")}
+								onError={image.onError}
 								// Laid out at explicit pixels: the library's boxes are
 								// fit-content, so percentage limits would have nothing to
 								// resolve against. Zero until the fit is known, so the

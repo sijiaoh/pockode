@@ -162,46 +162,6 @@ func (a *AttachmentHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, attachmentUploadResponse{Files: stored})
 }
 
-// Download streams one stored attachment — the bytes of an image a chat event
-// names by id, which the JSON-RPC side describes but does not carry (see
-// contents.EncodingHTTP).
-//
-// GET /api/chat/attachments?session_id=<id>&id=<attachment id>&worktree=<name>
-//
-// The worktree may be one that no longer exists, as for session_view.attachment:
-// its sessions stay readable, images included. The response is the download
-// endpoint's, headers and all (Handler.serveFile).
-func (a *AttachmentHandler) Download(w http.ResponseWriter, r *http.Request) {
-	h := a.base
-	query := r.URL.Query()
-	worktreeName := query.Get("worktree")
-	sessionID := query.Get("session_id")
-	id := query.Get("id")
-	if sessionID == "" || id == "" {
-		h.writeError(w, errf(http.StatusBadRequest, CodeInvalidRequest, "session_id and id are required"), nil)
-		return
-	}
-
-	dataDir, ok := a.dataDir(w, a.sessions.StoredAttachmentDataDir, worktreeName, sessionID)
-	if !ok {
-		return
-	}
-
-	// The id comes from the client, and Resolve is what holds it to a name the
-	// store could have handed out before it becomes a path.
-	path, err := attachments.Resolve(dataDir, sessionID, id)
-	if errors.Is(err, attachments.ErrNotFound) {
-		h.writeError(w, errf(http.StatusNotFound, CodeNotFound, "attachment %q not found", id), nil)
-		return
-	}
-	if err != nil {
-		h.log.Error("failed to resolve chat attachment", "sessionId", sessionID, "worktree", worktreeName, "error", err)
-		h.writeError(w, errf(http.StatusInternalServerError, CodeInternal, "failed to read attachment %q: %v", id, err), nil)
-		return
-	}
-	h.serveFile(w, r, path, id)
-}
-
 // dataDir resolves a request's worktree and session through resolve, answering
 // the client itself on failure. ok=false means the request has been answered.
 func (a *AttachmentHandler) dataDir(w http.ResponseWriter, resolve func(worktree, sessionID string) (string, error), worktreeName, sessionID string) (string, bool) {

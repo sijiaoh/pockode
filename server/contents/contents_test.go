@@ -1210,3 +1210,37 @@ func TestRename(t *testing.T) {
 		}
 	})
 }
+
+// A client puts the version into an image's URL, so an unchanged file has to
+// describe the same every time — across reconnects, whenever it is asked — and
+// a changed one differently.
+func TestGetContents_Version(t *testing.T) {
+	workDir := t.TempDir()
+	writeTestFile(t, workDir, "shot.png", []byte("\x89PNG\r\n\x1a\nrest"))
+	version := func() string {
+		t.Helper()
+		result, err := GetContents(workDir, "shot.png")
+		if err != nil {
+			t.Fatalf("GetContents: %v", err)
+		}
+		if result.File.Version == "" {
+			t.Fatal("no version")
+		}
+		return result.File.Version
+	}
+
+	first := version()
+	if again := version(); again != first {
+		t.Errorf("unchanged file: version %q, then %q", first, again)
+	}
+
+	// Same size, a later mtime.
+	writeTestFile(t, workDir, "shot.png", []byte("\x89PNG\r\n\x1a\nREST"))
+	later := time.Now().Add(time.Second)
+	if err := os.Chtimes(filepath.Join(workDir, "shot.png"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if edited := version(); edited == first {
+		t.Errorf("edited file kept version %q", edited)
+	}
+}

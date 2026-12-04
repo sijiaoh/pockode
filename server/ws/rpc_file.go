@@ -38,9 +38,15 @@ func (h *rpcMethodHandler) handleFileGet(ctx context.Context, conn *jsonrpc2.Con
 			Entries: result.Entries,
 		}
 	default:
+		file := result.File
+		if !h.withImagePath(ctx, conn, req, file, func(sessionToken string) (string, error) {
+			return h.rawCapabilities.WorkDirImagePath(sessionToken, wt.Name, file.Path, file.Version)
+		}) {
+			return
+		}
 		response = rpc.FileGetResult{
 			Type: "file",
-			File: result.File,
+			File: file,
 		}
 	}
 

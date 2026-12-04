@@ -116,6 +116,8 @@ func TestRawIssue(t *testing.T) {
 		"file scope without a file":  {Origin: RawOriginFile, Scope: RawScopeFile, Path: ""},
 		"file scope at the root":     {Origin: RawOriginFile, Scope: RawScopeFile, Path: "site/.."},
 		"commit without a hash":      {Origin: RawOriginCommit, Scope: RawScopeFile, Path: "a.txt"},
+		"attachment root with an id": {Origin: RawOriginAttachment, Scope: RawScopeRoot, SessionID: "sess", Path: "id"},
+		// A whole store is an image capability's alone (AttachmentImagePath).
 		"attachment root":            {Origin: RawOriginAttachment, Scope: RawScopeRoot, SessionID: "sess"},
 		"attachment without session": {Origin: RawOriginAttachment, Scope: RawScopeFile, Path: "id"},
 		// A root scope has one spelling, so that no path in it is mistaken for
@@ -809,6 +811,11 @@ func TestRawAttachment(t *testing.T) {
 	assertError(t, f.get(t, RawPath(missing, "0000"), nil), http.StatusNotFound, CodeNotFound)
 	unknownSession := f.issue(t, RawGrant{Origin: RawOriginAttachment, Scope: RawScopeFile, SessionID: "other", Path: id})
 	assertError(t, f.get(t, RawPath(unknownSession, id), nil), http.StatusNotFound, CodeSessionUnknown)
+	unknownWorktree := f.issue(t, RawGrant{Origin: RawOriginAttachment, Scope: RawScopeFile, Worktree: "ghost", SessionID: "sess", Path: id})
+	assertError(t, f.get(t, RawPath(unknownWorktree, id), nil), http.StatusNotFound, CodeWorktreeUnknown)
+	// The store-wide capability an image's description carries answers the same.
+	store := mustImagePath(t)(f.h.AttachmentImagePath(f.session, "ghost", "sess", id))
+	assertError(t, f.get(t, store, nil), http.StatusNotFound, CodeWorktreeUnknown)
 }
 
 // ServeContent copies a multi-range answer out in a goroutine of its own, which

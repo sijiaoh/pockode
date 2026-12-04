@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	reportEverythingInView,
 	stubImageFetch,
-	stubObjectUrls,
 } from "../../test/imageFixtures";
 import type { StageComponent } from "../Media/types";
 import ToolResultDisplay, { resultCount } from "./ToolResultDisplay";
@@ -114,7 +113,6 @@ describe("a Markdown file a tool read or wrote", () => {
 		},
 	])("offers its images in Files after $toolName", async (call) => {
 		reportEverythingInView();
-		stubObjectUrls();
 		stubImageFetch();
 		getFile.mockResolvedValue({
 			type: "file",

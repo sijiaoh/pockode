@@ -1,6 +1,6 @@
-// Package filetransfer serves whole-file upload and download over HTTP — and
-// the bytes of all the media the client renders, which the JSON-RPC side
-// describes but never carries (contents.EncodingHTTP).
+// Package filetransfer serves whole-file upload and download over HTTP — and,
+// through raw capabilities, the bytes of all the media the client renders,
+// which the JSON-RPC side describes but never carries (contents.EncodingHTTP).
 //
 // These files are too big for the WebSocket RPC path: file.get/file.write carry
 // the whole content inside one JSON-RPC message (2 MiB ceiling, see
@@ -197,18 +197,6 @@ func (h *Handler) resolveFailure(relPath string, err error) *apiError {
 		return errf(http.StatusNotFound, CodeNotFound, "not found: %s", relPath)
 	}
 	return h.internalFailure("resolve", relPath, err)
-}
-
-// serveFile streams the regular file at fullPath, naming it display in errors
-// and logs.
-func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, fullPath, display string) {
-	f, fi, apiErr := h.openRegular(osFS{}, fullPath, display, h.internalFailure)
-	if apiErr != nil {
-		h.writeError(w, apiErr, nil)
-		return
-	}
-	defer f.Close()
-	h.serveOpened(w, r, f, fi)
 }
 
 // serveOpened streams f, a regular file openRegular opened.
@@ -583,20 +571,18 @@ func (h *Handler) writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-// setContentHeaders sets what every response carrying stored bytes sends —
-// a workspace file, a chat attachment, a file as it stood in a commit.
+// setContentHeaders sets what a download of a workspace file sends.
 //
-// Shared rather than repeated per route because these headers are the security
-// boundary, not a detail of one endpoint: the client renders some of these
-// bytes (an image fetched into a blob) as readily as it saves others, and
-// whatever the route, the browser must never render them as a real type in the
-// app's own origin.
+// Kept apart from the response because these headers are the security
+// boundary, not a detail of the route: a script or a link may point the
+// browser at these bytes, and the browser must never render them as a real
+// type in the app's own origin. What the app renders — images, players,
+// pages — it loads from /api/raw, which has a sandbox of its own.
 func setContentHeaders(w http.ResponseWriter, name string) {
 	// Always octet-stream: naming a real type would invite a browser to render
 	// the content in the app's own origin — an SVG or an HTML file running its
 	// scripts where the login token lives. nosniff keeps it
-	// from guessing one back. A client that renders the bytes (an image) types
-	// them itself, from the metadata the JSON-RPC side already sent.
+	// from guessing one back.
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", contentDisposition(name))
@@ -606,6 +592,11 @@ func setContentHeaders(w http.ResponseWriter, name string) {
 	// the content from before the last edit, silently and without asking here.
 	// Refusing storage also keeps the content out of the disk cache, which
 	// outlives the token that was allowed to read it.
+	//
+	// That last reason holds here only, for what scripts and the Bearer API
+	// read: the app's images are loaded through /api/raw instead, where the
+	// disk cache is accepted and the freshness comes from a versioned URL
+	// (rawResponseWriter, RawVersionParam).
 	w.Header().Set("Cache-Control", "no-store")
 }
 

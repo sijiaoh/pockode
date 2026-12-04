@@ -23,8 +23,9 @@ export interface Link {
 /**
  * `none` means the server sent no content; `omitted` says why. `http` means
  * the content is media — a raster image, audio or video — whose bytes are read
- * over HTTP from wherever the description came from (`ContentOrigin`): kept
- * off the WebSocket so one file cannot hold up every other message behind it.
+ * over HTTP: a raster image from the `raw_path` beside it, audio and video
+ * through a raw capability asked for its `ContentOrigin`. Kept off the
+ * WebSocket so one file cannot hold up every other message behind it.
  */
 export type Encoding = "text" | "http" | "none";
 /**
@@ -66,6 +67,19 @@ export interface FileContent {
 	limit?: number;
 	/** Set when the path asked for is a symlink followed to this file. */
 	link?: Link;
+	/**
+	 * A work-directory file's version (mtime and size), the same for as long as
+	 * the file is unchanged. Absent for attachments and commit files, which
+	 * never change.
+	 */
+	version?: string;
+	/**
+	 * Where an `<img>` loads a raster image from: a raw capability path on this
+	 * server, scoped to this one file (or this attachment store) and carrying
+	 * `version` in its query, so an edited file is a new URL. Load it with
+	 * `apiUrl`. Only on `http`-encoded raster images.
+	 */
+	raw_path?: string;
 }
 
 /**

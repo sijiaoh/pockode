@@ -37,7 +37,8 @@ const TYPES: Record<string, string> = {
  * nothing here keeps any: `<id>~<host>~<host>`, a host's `:` written `_`.
  * `{{OTHER}}` in a page is the test server's other name (`otherHost` in
  * `src/test/testServerHosts.ts`), which stands in for another host. Media is
- * served whole or by a byte range, as WebKit asks for it.
+ * served whole or by a byte range, as WebKit asks for it. The capability
+ * `dead` is one the server no longer knows, answered as the server answers it.
  */
 export function rawPages(): Plugin {
 	return {
@@ -47,6 +48,12 @@ export function rawPages(): Plugin {
 				const match = req.url?.match(/^\/api\/raw\/([^/]+)\/([^?]*)/);
 				if (!match) return next();
 				const [, capability, file] = match;
+				if (capability === "dead") {
+					res.statusCode = 404;
+					res.setHeader("Content-Type", "application/json");
+					res.end(JSON.stringify({ code: "capability_not_found" }));
+					return;
+				}
 				const contract: Contract = JSON.parse(
 					readFileSync(new URL("raw-contract.json", HERE), "utf8"),
 				);

@@ -5,7 +5,6 @@ import { fileFullScreenContent } from "../../lib/fullScreen";
 import {
 	reportEverythingInView,
 	stubImageFetch,
-	stubObjectUrls,
 } from "../../test/imageFixtures";
 import { FullScreenViewer } from "./FullScreenViewer";
 
@@ -19,7 +18,6 @@ vi.mock("../../lib/wsStore", () => ({
 
 beforeEach(() => {
 	reportEverythingInView();
-	stubObjectUrls();
 	stubImageFetch();
 	getFile.mockReset();
 	getFile.mockResolvedValue({

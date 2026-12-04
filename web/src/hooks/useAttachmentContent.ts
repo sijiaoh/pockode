@@ -61,7 +61,7 @@ export type NotAFile = "folder" | "link";
 
 /**
  * Reads an attachment's description, which carries the content itself only
- * when it is text; a raster image's bytes are read separately (`useImageSrc`).
+ * when it is text; a raster image is loaded from its `raw_path` (`useImage`).
  *
  * `enabled` is how the strip keeps a history page from pulling every image it
  * scrolls past: the caller turns it on when the thumbnail comes into view. The

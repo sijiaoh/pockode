@@ -1,9 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { contentsQueryKey } from "../../hooks/useContents";
+import { apiUrl } from "../../lib/api";
 import {
 	diffSettingsActions,
 	useDiffSettingsStore,
@@ -13,7 +21,6 @@ import { useWorktreeStore } from "../../lib/worktreeStore";
 import {
 	reportEverythingInView,
 	stubImageFetch,
-	stubObjectUrls,
 } from "../../test/imageFixtures";
 import { pageLoaded } from "../../test/pageFrame";
 import type { Entry, FileContent } from "../../types/contents";
@@ -200,7 +207,6 @@ describe("FileView", () => {
 
 	it("reads a raster image over HTTP from the server's MIME type, and blocks editing", async () => {
 		reportEverythingInView();
-		stubObjectUrls();
 		const fetchMock = stubImageFetch();
 		await renderFileView(
 			fileContent({
@@ -209,22 +215,23 @@ describe("FileView", () => {
 				encoding: "http",
 				content: "",
 				size: 4,
+				raw_path: "/api/raw/c1/logo.avif?v=1",
 			}),
 		);
 
+		// The browser loads it from the URL the description came with.
 		expect(
 			await screen.findByRole("img", { name: "logo.avif" }),
-		).toHaveAttribute("src", "blob:test/1");
-		const [url] = fetchMock.mock.calls[0] as unknown as [string];
-		expect(url).toContain("/api/files/download?path=logo.avif");
+		).toHaveAttribute("src", apiUrl("/api/raw/c1/logo.avif?v=1"));
+		expect(fetchMock).not.toHaveBeenCalled();
 		expect(editButton()).toBeDisabled();
 	});
 
-	it("says why an image's bytes could not be read, and reads them again on Retry", async () => {
+	it("says why an image could not be read, and loads it again on Retry", async () => {
 		const user = userEvent.setup();
 		reportEverythingInView();
-		stubObjectUrls();
 		const fetchMock = stubImageFetch();
+		// What the probe of the failed URL hears.
 		fetchMock.mockResolvedValueOnce(
 			new Response(JSON.stringify({ error: "gone", code: "not_found" }), {
 				status: 404,
@@ -237,8 +244,10 @@ describe("FileView", () => {
 				encoding: "http",
 				content: "",
 				size: 4,
+				raw_path: "/api/raw/c1/logo.png?v=1",
 			}),
 		);
+		fireEvent.error(await screen.findByRole("img", { name: "logo.png" }));
 
 		expect(await screen.findByText("Couldn't load image")).toBeInTheDocument();
 		expect(screen.getByText(/File not found/)).toBeInTheDocument();
@@ -246,7 +255,7 @@ describe("FileView", () => {
 		await user.click(screen.getByRole("button", { name: "Retry" }));
 		expect(
 			await screen.findByRole("img", { name: "logo.png" }),
-		).toHaveAttribute("src", "blob:test/1");
+		).toHaveAttribute("src", apiUrl("/api/raw/c1/logo.png?v=1"));
 	});
 
 	it("renders SVG as an image while keeping its source editable", async () => {
