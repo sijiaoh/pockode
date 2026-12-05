@@ -2,6 +2,7 @@
 package spa
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -12,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/andybalholm/brotli"
 )
 
 // assetsPrefix is where Vite emits content-hashed files. Their names change on
@@ -59,12 +62,22 @@ func isFile(fsys fs.FS, path string) bool {
 // ServeFileWithBrotli serves a file, preferring its pre-compressed .br variant
 // when the client accepts brotli, and declares how long the response may be
 // reused: hashed assets forever, everything else only after revalidating.
+//
+// A file that exists only as .br — every JS/CSS file over the compression
+// plugin's size threshold, since the frontends build with deleteOriginFile —
+// is decoded here for a client that does not accept brotli. Browsers advertise
+// br only over HTTPS (some also on localhost), so that client is an ordinary
+// one: plain HTTP to the server's LAN address.
 func ServeFileWithBrotli(w http.ResponseWriter, r *http.Request, fsys fs.FS, filePath string) {
 	w.Header().Set("Vary", "Accept-Encoding")
 
+	acceptsBr := acceptsBrotli(r.Header.Get("Accept-Encoding"))
+	hasBr := isFile(fsys, filePath+".br")
+	sendBr := hasBr && acceptsBr
+	decode := hasBr && !acceptsBr && !isFile(fsys, filePath)
+
 	servePath := filePath
-	brotli := acceptsBrotli(r.Header.Get("Accept-Encoding")) && isFile(fsys, filePath+".br")
-	if brotli {
+	if sendBr || decode {
 		servePath = filePath + ".br"
 	}
 
@@ -75,10 +88,24 @@ func ServeFileWithBrotli(w http.ResponseWriter, r *http.Request, fsys fs.FS, fil
 	}
 	defer file.Close()
 
-	content, ok := file.(io.ReadSeeker)
-	if !ok {
-		http.Error(w, "static file is not seekable", http.StatusInternalServerError)
-		return
+	var content io.ReadSeeker
+	if decode {
+		// Decoded whole: ServeContent needs to seek (Range, Content-Length),
+		// and a brotli stream cannot. The chunks are at most a few MB, and the
+		// immutable Cache-Control means a browser asks for each one once.
+		decoded, err := io.ReadAll(brotli.NewReader(file))
+		if err != nil {
+			http.Error(w, "decode "+servePath+": "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+		content = bytes.NewReader(decoded)
+	} else {
+		seeker, ok := file.(io.ReadSeeker)
+		if !ok {
+			http.Error(w, "static file is not seekable", http.StatusInternalServerError)
+			return
+		}
+		content = seeker
 	}
 
 	if strings.HasPrefix(filePath, assetsPrefix) {
@@ -98,7 +125,7 @@ func ServeFileWithBrotli(w http.ResponseWriter, r *http.Request, fsys fs.FS, fil
 	}
 
 	w.Header().Set("Content-Type", GetContentType(filePath))
-	if brotli {
+	if sendBr {
 		w.Header().Set("Content-Encoding", "br")
 	}
 	http.ServeContent(w, r, filePath, time.Time{}, content)

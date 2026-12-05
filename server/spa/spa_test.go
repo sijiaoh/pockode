@@ -1,13 +1,17 @@
 package spa_test
 
 import (
+	"bytes"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/andybalholm/brotli"
 
 	"github.com/pockode/server/spa"
 )
@@ -15,13 +19,29 @@ import (
 const (
 	indexHTML   = "<!doctype html><title>pockode</title>"
 	indexBrotli = "brotli-index"
-	onlyBrotli  = "brotli-only-bytes"
+	onlyPlain   = "export const only = 1"
 
 	immutable = "public, max-age=31536000, immutable"
 	noCache   = "no-cache"
 )
 
-func testFS() fs.FS {
+// compress returns real brotli, since a file with no uncompressed original is
+// decoded for clients that do not accept brotli.
+func compress(t *testing.T, plain string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := brotli.NewWriter(&buf)
+	if _, err := w.Write([]byte(plain)); err != nil {
+		t.Fatalf("compress: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("compress: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func testFS(t *testing.T) fs.FS {
+	onlyBrotli := compress(t, onlyPlain)
 	return fstest.MapFS{
 		"index.html":               &fstest.MapFile{Data: []byte(indexHTML)},
 		"index.html.br":            &fstest.MapFile{Data: []byte(indexBrotli)},
@@ -31,8 +51,9 @@ func testFS() fs.FS {
 		"assets/font-abc123.woff2": &fstest.MapFile{Data: []byte("wOF2")},
 		// The shape every asset over the compression plugin's threshold has in
 		// the real bundle: deleteOriginFile leaves only the .br variant.
-		"assets/only-abc123.js.br": &fstest.MapFile{Data: []byte(onlyBrotli)},
+		"assets/only-abc123.js.br": &fstest.MapFile{Data: onlyBrotli},
 		"favicon.svg":              &fstest.MapFile{Data: []byte("<svg/>")},
+		"only.js.br":               &fstest.MapFile{Data: onlyBrotli},
 	}
 }
 
@@ -41,7 +62,7 @@ func testFS() fs.FS {
 func serve(t *testing.T, urlPath, acceptEncoding string, headers ...http.Header) *http.Response {
 	t.Helper()
 
-	fsys := testFS()
+	fsys := testFS(t)
 	req := httptest.NewRequest(http.MethodGet, urlPath, nil)
 	if acceptEncoding != "" {
 		req.Header.Set("Accept-Encoding", acceptEncoding)
@@ -155,19 +176,19 @@ func TestServeStatus(t *testing.T) {
 			path:           "/assets/only-abc123.js",
 			acceptEncoding: "gzip, deflate, br",
 			wantStatus:     http.StatusOK,
-			wantBody:       onlyBrotli,
+			wantBody:       string(compress(t, onlyPlain)),
 			wantEncoding:   "br",
 			wantCache:      immutable,
 		},
 		{
-			// Not a contract worth having, but the one the bundle currently
-			// produces: with no uncompressed copy on disk and no decoder here,
-			// a client that does not advertise brotli cannot be answered at
-			// all. Pinned so that changing the compression config, or teaching
-			// this package to decompress, shows up here as a failure.
-			name:       "asset that exists only pre-compressed is not found without brotli support",
-			path:       "/assets/only-abc123.js",
-			wantStatus: http.StatusNotFound,
+			// The shape of every request over plain HTTP to a LAN address:
+			// browsers advertise br only on secure contexts.
+			name:           "asset that exists only pre-compressed is decoded without brotli support",
+			path:           "/assets/only-abc123.js",
+			acceptEncoding: "gzip, deflate",
+			wantStatus:     http.StatusOK,
+			wantBody:       onlyPlain,
+			wantCache:      immutable,
 		},
 		{
 			// Naming a coding is how a client refuses it as well as how it asks
@@ -181,10 +202,19 @@ func TestServeStatus(t *testing.T) {
 			wantCache:      immutable,
 		},
 		{
-			name:           "brotli refused with q=0 cannot be answered when only the variant exists",
+			name:           "brotli refused with q=0 is decoded when only the variant exists",
 			path:           "/assets/only-abc123.js",
 			acceptEncoding: "br;q=0",
-			wantStatus:     http.StatusNotFound,
+			wantStatus:     http.StatusOK,
+			wantBody:       onlyPlain,
+			wantCache:      immutable,
+		},
+		{
+			name:       "a decoded file outside assets is revalidated",
+			path:       "/only.js",
+			wantStatus: http.StatusOK,
+			wantBody:   onlyPlain,
+			wantCache:  noCache,
 		},
 		{
 			// The cache branch keys on the path, not on whether the resolve
@@ -254,11 +284,11 @@ func TestServeStatus(t *testing.T) {
 func TestEntryDocumentETag(t *testing.T) {
 	plain := serve(t, "/", "")
 	defer plain.Body.Close()
-	brotli := serve(t, "/", "br")
-	defer brotli.Body.Close()
+	encoded := serve(t, "/", "br")
+	defer encoded.Body.Close()
 
 	plainTag := plain.Header.Get("ETag")
-	brotliTag := brotli.Header.Get("ETag")
+	brotliTag := encoded.Header.Get("ETag")
 	if plainTag == "" || brotliTag == "" {
 		t.Fatalf("ETag = %q (plain), %q (brotli), want both set", plainTag, brotliTag)
 	}
@@ -269,6 +299,36 @@ func TestEntryDocumentETag(t *testing.T) {
 	}
 
 	revalidated := serve(t, "/", "", http.Header{"If-None-Match": {plainTag}})
+	defer revalidated.Body.Close()
+	if revalidated.StatusCode != http.StatusNotModified {
+		t.Errorf("status = %d, want %d", revalidated.StatusCode, http.StatusNotModified)
+	}
+}
+
+// A decoded body is the original file to the client: typed by the original's
+// name, sized by the decoded bytes, and validated against them, so its tag can
+// neither collide with the brotli variant's nor fail to revalidate.
+func TestDecodedResponse(t *testing.T) {
+	asset := serve(t, "/assets/only-abc123.js", "")
+	defer asset.Body.Close()
+	// Compared with the package's own lookup: the host's mime.types may
+	// override Go's .js entry, and what matters is that ".br" did not decide.
+	if got, want := asset.Header.Get("Content-Type"), spa.GetContentType("app.js"); got != want {
+		t.Errorf("Content-Type = %q, want %q", got, want)
+	}
+	if got := asset.Header.Get("Content-Length"); got != strconv.Itoa(len(onlyPlain)) {
+		t.Errorf("Content-Length = %q, want %d", got, len(onlyPlain))
+	}
+
+	plain := serve(t, "/only.js", "")
+	defer plain.Body.Close()
+	encoded := serve(t, "/only.js", "br")
+	defer encoded.Body.Close()
+	plainTag := plain.Header.Get("ETag")
+	if plainTag == "" || plainTag == encoded.Header.Get("ETag") {
+		t.Fatalf("ETag = %q (decoded), %q (brotli), want distinct and set", plainTag, encoded.Header.Get("ETag"))
+	}
+	revalidated := serve(t, "/only.js", "", http.Header{"If-None-Match": {plainTag}})
 	defer revalidated.Body.Close()
 	if revalidated.StatusCode != http.StatusNotModified {
 		t.Errorf("status = %d, want %d", revalidated.StatusCode, http.StatusNotModified)
@@ -320,6 +380,20 @@ func TestServeUnseekableFileDoesNotPanic(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	spa.ServeFileWithBrotli(rec, req, readOnlyFS{indexHTML}, "index.html")
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
+	}
+}
+
+// A .br that does not decode is a broken build, not a missing file, so it is
+// reported as a server error rather than hidden behind a 404.
+func TestServeCorruptBrotliIsServerError(t *testing.T) {
+	fsys := fstest.MapFS{"assets/bad-abc123.js.br": &fstest.MapFile{Data: []byte("not brotli")}}
+	req := httptest.NewRequest(http.MethodGet, "/assets/bad-abc123.js", nil)
+	rec := httptest.NewRecorder()
+
+	spa.ServeFileWithBrotli(rec, req, fsys, "assets/bad-abc123.js")
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
