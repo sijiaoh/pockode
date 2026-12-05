@@ -14,6 +14,9 @@ export default defineConfig({
 	plugins: [
 		react(),
 		tailwindcss(),
+		// Pre-compress JS/CSS for server-side brotli serving. deleteOriginFile
+		// keeps the embedded binary small: server/spa decodes the .br itself
+		// for a client that does not accept brotli (plain HTTP on a LAN).
 		compression({
 			algorithm: "brotliCompress",
 			ext: ".br",
