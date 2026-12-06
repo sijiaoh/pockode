@@ -63,8 +63,8 @@ func TestHandler_MessageAnsweringResolvesTheQuestions(t *testing.T) {
 	if len(records) != 1 {
 		t.Fatalf("message records = %+v, want one", records)
 	}
-	if rec := records[0]; !strings.HasPrefix(rec.Content, "Answering:") || !strings.Contains(rec.Content, "note: ask the ops team") || rec.Command != nil {
-		t.Errorf("record = %+v, want the body the server wrote and no command", rec)
+	if rec := records[0]; !strings.HasPrefix(rec.Content, "Answering:") || !strings.Contains(rec.Content, "note: ask the ops team") {
+		t.Errorf("record = %+v, want the body the server wrote", rec)
 	}
 }
 

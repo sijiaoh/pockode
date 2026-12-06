@@ -493,8 +493,8 @@ work without the reply:
   connection ([frontend-state.md](frontend-state.md#this-clients-own-messages)).
   When the server minted the id, the sender could learn it only from the
   reply, so it had to be left out of the broadcast and the reply had to carry
-  everything the record did (the `seq`, the item id, the body a command or an
-  answer expanded to, the moment the reply began). A reply lost on the way left
+  everything the record did (the `seq`, the item id, the body written from an
+  answer, the moment the reply began). A reply lost on the way left
   a message with no address.
 - **A retry is safe.** A send under an id the session's history already holds
   writes nothing, sends nothing and is answered as sent; sends under one

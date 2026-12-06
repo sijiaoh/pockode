@@ -10,11 +10,11 @@ import (
 	"github.com/sourcegraph/jsonrpc2"
 )
 
-func newBranchTestEnv(t *testing.T, mock *mockAgent, branch string) *testEnv {
+// newGitTestEnv is a project that is a git repository, which /pockode-lead
+// needs.
+func newGitTestEnv(t *testing.T, mock *mockAgent) *testEnv {
 	t.Helper()
-	dir := setupGitRepo(t)
-	runGitIn(t, dir, "symbolic-ref", "HEAD", "refs/heads/"+branch)
-	return newTestEnvWithWorkDir(t, mock, dir)
+	return newTestEnvWithWorkDir(t, mock, setupGitRepo(t))
 }
 
 func messageRecords(t *testing.T, env *testEnv, sessionID string) []agent.MessageRecord {
@@ -36,34 +36,22 @@ func messageRecords(t *testing.T, env *testEnv, sessionID string) []agent.Messag
 	return out
 }
 
-// The agent reads the expanded prompt, and the record keeps both halves: the
-// prompt as content and the command as typed, as the user's own message.
-func TestHandler_MessagePockodeCommandIsExpanded(t *testing.T) {
+// A Pockode command is an ordinary user message: the record and the agent
+// both get exactly what was typed, and the CLI expands the skill.
+func TestHandler_MessagePockodeCommandIsSentAsTyped(t *testing.T) {
 	mock := &mockAgent{}
-	env := newBranchTestEnv(t, mock, "feature/x")
+	env := newGitTestEnv(t, mock)
 	row, _ := env.createSession()
 
-	env.sendMessage(row.ID, "/pockode-lead  API first")
+	const typed = "/pockode-lead  API first"
+	env.sendMessage(row.ID, typed)
 
 	records := messageRecords(t, env, row.ID)
-	if len(records) != 1 {
-		t.Fatalf("message records = %+v, want one", records)
+	if len(records) != 1 || records[0].Content != typed || records[0].Origin != "" {
+		t.Fatalf("message records = %+v, want one user message as typed", records)
 	}
-	rec := records[0]
-	want := agent.CommandInvocation{Name: "pockode-lead", Args: "API first"}
-	if rec.Command == nil || *rec.Command != want {
-		t.Errorf("record command = %+v, want %+v", rec.Command, want)
-	}
-	if !strings.Contains(rec.Content, "merge its branch into feature/x") ||
-		!strings.HasSuffix(rec.Content, "Additional instructions from the user:\nAPI first") {
-		t.Errorf("record content is not the expanded prompt:\n%s", rec.Content)
-	}
-
-	if sent := mock.sentMessagesFor(row.ID); len(sent) != 1 || sent[0] != rec.Content {
-		t.Errorf("agent was sent %q, want the expanded prompt", sent)
-	}
-	if rec.Origin != "" {
-		t.Errorf("record origin = %q, want the user's", rec.Origin)
+	if sent := mock.sentMessagesFor(row.ID); len(sent) != 1 || sent[0] != typed {
+		t.Errorf("agent was sent %q, want the message as typed", sent)
 	}
 	if first := env.handler.commandStore.List(true)[0]; first.Name != "pockode-lead" {
 		t.Errorf("most recent command = %q, want the delivered pockode-lead", first.Name)
@@ -88,19 +76,6 @@ func TestHandler_MessageSlashCommandUnrecordedWhenSendFails(t *testing.T) {
 	}
 }
 
-// A slash that names no Pockode command is an ordinary message, recorded as
-// typed and with no command.
-func TestHandler_MessageOrdinaryHasNoCommand(t *testing.T) {
-	env := newTestEnv(t, &mockAgent{})
-	row, _ := env.createSession()
-
-	env.sendMessage(row.ID, "/review")
-
-	if records := messageRecords(t, env, row.ID); len(records) != 1 || records[0].Command != nil || records[0].Content != "/review" {
-		t.Errorf("message records = %+v, want the message as typed", records)
-	}
-}
-
 func TestHandler_MessagePockodeCommandRefusals(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -111,20 +86,9 @@ func TestHandler_MessagePockodeCommandRefusals(t *testing.T) {
 	}{
 		{
 			name:    "unknown command lists the available ones",
-			env:     func(t *testing.T, mock *mockAgent) *testEnv { return newBranchTestEnv(t, mock, "main") },
+			env:     func(t *testing.T, mock *mockAgent) *testEnv { return newGitTestEnv(t, mock) },
 			content: "/pockode-nope",
 			want:    "/pockode-lead",
-		},
-		{
-			name: "detached HEAD",
-			env: func(t *testing.T, mock *mockAgent) *testEnv {
-				dir := setupGitRepo(t)
-				runGitIn(t, dir, "commit", "--allow-empty", "-m", "init")
-				runGitIn(t, dir, "checkout", "--detach")
-				return newTestEnvWithWorkDir(t, mock, dir)
-			},
-			content: "/pockode-lead",
-			want:    "Check out a branch",
 		},
 		{
 			name:    "not a git repository",
@@ -134,7 +98,7 @@ func TestHandler_MessagePockodeCommandRefusals(t *testing.T) {
 		},
 		{
 			name:    "sent as an answer",
-			env:     func(t *testing.T, mock *mockAgent) *testEnv { return newBranchTestEnv(t, mock, "main") },
+			env:     func(t *testing.T, mock *mockAgent) *testEnv { return newGitTestEnv(t, mock) },
 			content: "/pockode-lead",
 			answer:  true,
 			want:    "on their own",

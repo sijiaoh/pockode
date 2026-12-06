@@ -7,7 +7,6 @@ import type {
 	UserMessage,
 } from "../types/message";
 import { hasMessageActions } from "./messageActions";
-import { formatPockodeCommand } from "./pockodeCommand";
 
 /**
  * Why fork cannot run on a message it otherwise applies to.
@@ -165,14 +164,11 @@ export function resolveForkAnchor(
 		droppedCount,
 		// The same question `dropsAnchor` asked, asked again: a boolean does not
 		// carry the narrowing that reaching `content` needs. A page's action is
-		// dropped but hands nothing back, its text being no user's. A command goes
-		// back as typed, not as the prompt it expanded to.
+		// dropped but hands nothing back, its text being no user's.
 		droppedText:
 			message.role !== "user" || message.htmlAction
 				? undefined
-				: message.command
-					? formatPockodeCommand(message.command)
-					: message.content,
+				: message.content,
 		droppedAttachments:
 			message.role === "user" ? message.attachments : undefined,
 	};

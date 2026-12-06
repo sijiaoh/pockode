@@ -69,7 +69,7 @@ import type {
 import type { AgentType } from "../types/settings";
 import { toAnswerParams } from "../utils/answerRecords";
 import { isTypedByUser } from "../utils/messageSource";
-import { parsePockodeCommand } from "../utils/pockodeCommand";
+import { invokesPockodeSkill } from "../utils/pockodeCommand";
 import { generateUUID } from "../utils/uuid";
 import { useSubscription } from "./useSubscription";
 import { useTurnOverview } from "./useTurnOverview";
@@ -173,7 +173,7 @@ interface UseChatMessagesReturn {
 	 * anything, and a refusal leaves the transcript exactly as it was — so this
 	 * rethrows for those rather than reporting into the transcript, because the
 	 * surface that has to hear about it is the sheet holding the drafts. A
-	 * Pockode command (`/pockode-…`) the server refuses is taken back too, and
+	 * Pockode skill (`/pockode-…`) the server refuses is taken back too, and
 	 * rethrows for the same reason: the one who has to hear is the input it was
 	 * typed into.
 	 *
@@ -905,15 +905,12 @@ export function useChatMessages({
 			answering?: QuestionAnswerRecord[],
 			attachments?: ChatAttachment[],
 		): Promise<boolean> => {
+			const invokesSkill = invokesPockodeSkill(content);
 			// Normalised once, so "present" and "non-empty" cannot come apart: an
 			// empty list would otherwise echo a bubble drawn from no answers, send
 			// no `answering`, and take the wrong branch on failure.
 			const answers = answering?.length ? answering : undefined;
 			const files = attachments?.length ? attachments : undefined;
-			// Drawn as the command row from the first frame rather than as a bubble
-			// that turns into one: the prompt it stands for is the server's to
-			// expand, and arrives with the reply.
-			const command = parsePockodeCommand(content) ?? undefined;
 
 			// The id it is sent under, and so the id its record will carry.
 			const id = generateUUID();
@@ -921,10 +918,9 @@ export function useChatMessages({
 				id,
 				messageId: id,
 				role: "user",
-				content: command ? "" : content,
+				content,
 				status: "complete",
 				createdAt: new Date(),
-				...(command ? { command } : {}),
 				// Echoed with the bubble so an answer draws as answers rather than
 				// as the flattened text the agent reads.
 				...(answers ? { answering: answers } : {}),
@@ -952,9 +948,10 @@ export function useChatMessages({
 					// at. One whose record was written before its handover failed stays
 					// (`takeBackEcho`).
 					//
-					// A command the server refused (an unknown name, a worktree with no
-					// branch, or a send refused as any message's would be) is gone the
-					// same way, and the caller restores what was typed and says why.
+					// A Pockode skill the server refused (an unknown name, a project
+					// that is no git repository, or a send refused as any message's
+					// would be) is gone the same way, and the caller restores what was
+					// typed and says why.
 					// Only a refusal: a timeout or a dropped socket may have been
 					// delivered, and handing the draft back would invite running the
 					// command twice — that takes the ordinary path. A message carrying
@@ -969,7 +966,7 @@ export function useChatMessages({
 						answers !== undefined ||
 						isPermissionReviewerRejection(error) ||
 						isHelperRejection(error) ||
-						((command !== undefined || files !== undefined) &&
+						((invokesSkill || files !== undefined) &&
 							isInvalidParamsRejection(error)),
 					rethrow: false,
 				},

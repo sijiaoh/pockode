@@ -6,7 +6,6 @@ import {
 	CircleHelp,
 	ExternalLink,
 	ListTodo,
-	SquareSlash,
 	X,
 } from "lucide-react";
 import {
@@ -37,7 +36,6 @@ import {
 import { turnChanges } from "../../lib/turnChanges";
 import { type TurnWork, turnWork } from "../../lib/turnWork";
 import { useWSStore } from "../../lib/wsStore";
-import type { FileBlock } from "../../types/content";
 import type {
 	AssistantMessage,
 	ContentPart,
@@ -49,7 +47,6 @@ import type {
 	PermissionReview,
 	PermissionStatus,
 	PermissionUpdate,
-	PockodeCommandInvocation,
 	QuestionAnswerRecord,
 	SystemMessageMeta,
 	UserMessage,
@@ -1284,89 +1281,6 @@ function answerText(entry: QuestionAnswerRecord): string {
 }
 
 /**
- * A Pockode command the user sent, drawn as the command they typed rather than
- * as the prompt it expanded to: the template is the same every time, and what a
- * reader wants is which command and what was added to it. The prompt is one tap
- * away, as the agent read it — plain text, since Markdown would change how it
- * looks.
- */
-function PockodeCommandItem({
-	id,
-	command,
-	content,
-	attachments,
-	sessionId,
-	onOpenFile,
-	discarded,
-}: {
-	/** The message's, naming its block in full screen. */
-	id: string;
-	command: PockodeCommandInvocation;
-	content: string;
-	attachments?: FileBlock[];
-	sessionId: string;
-	onOpenFile?: (path: string) => void;
-	discarded?: boolean;
-}) {
-	const [expanded, setExpanded] = useState(false);
-	const fullScreen = useMemo<SectionFullScreen | undefined>(
-		() =>
-			content
-				? {
-						key: `sent:${id}`,
-						title: `/${command.name} · Sent to the agent`,
-						content: { kind: "output", text: content },
-					}
-				: undefined,
-		[id, command.name, content],
-	);
-	return (
-		<div className="row-ground-secondary rounded bg-th-bg-secondary text-xs">
-			<ToolRow
-				expanded={expanded}
-				onToggle={() => setExpanded(!expanded)}
-				glyph={
-					<SquareSlash className="mt-0.5 size-3 shrink-0 text-th-text-muted" />
-				}
-				title={`/${command.name}`}
-				detail={command.args ?? ""}
-			/>
-			{attachments && (
-				<AttachmentStrip
-					files={attachments}
-					sessionId={sessionId}
-					onOpenFile={onOpenFile}
-				/>
-			)}
-			{discarded && <DiscardedNote className="px-2 pb-2 text-th-text-muted" />}
-			<CollapsibleBody expanded={expanded}>
-				<div className="border-t border-th-border p-2">
-					<Section
-						label="Sent to the agent"
-						noun="message"
-						budget="main"
-						fullScreen={fullScreen}
-					>
-						{/* Empty only on this client's own echo, until the server's
-						    reply brings the prompt it expanded the command to — or
-						    for good, when the send failed without a reply. */}
-						{content ? (
-							<p className="whitespace-pre-wrap break-words text-th-text-primary">
-								{content}
-							</p>
-						) : (
-							<p className="text-th-text-muted">
-								Not received from the server.
-							</p>
-						)}
-					</Section>
-				</div>
-			</CollapsibleBody>
-		</div>
-	);
-}
-
-/**
  * What closes a settled turn, after its ending lines: the changes card, then
  * the turn-end row. The work figures go on the card when the turn changed files
  * and on the row when it did not, never both (docs/tool-call-ui.md#the-turns-changes);
@@ -1521,29 +1435,6 @@ const MessageItem = memo(function MessageItem({
 					onOpenWorkDetail={onOpenWorkDetail}
 					discarded={isDiscarded}
 				/>
-			);
-		}
-		if (message.command) {
-			const item = (
-				<PockodeCommandItem
-					id={message.id}
-					command={message.command}
-					content={message.content}
-					attachments={message.attachments}
-					sessionId={sessionId}
-					onOpenFile={onOpenFile}
-					discarded={isDiscarded}
-				/>
-			);
-			// Full-bleed like the answer above, and the user's own, so it keeps the
-			// slot and its `…`.
-			return slot ? (
-				<div className="flex items-start gap-2">
-					<div className="min-w-0 flex-1">{item}</div>
-					{slot}
-				</div>
-			) : (
-				item
 			);
 		}
 		if (message.htmlAction) {

@@ -61,7 +61,6 @@ export interface MessageItem {
 	subtype?: Wire.MessageSubtype;
 	meta?: Wire.MessageMeta;
 	answering?: Wire.QuestionAnswer[];
-	command?: Wire.CommandInvocation;
 	html_action?: Wire.Action;
 	attachments?: Wire.FileBlock[];
 	discarded?: boolean;

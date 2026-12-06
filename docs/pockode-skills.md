@@ -2,8 +2,10 @@
 
 The `pockode-*` skills ship inside the server binary. Pockode maintains them, so
 they always match the MCP tools of the server they came with, and a user has
-nothing to install or keep up to date. The first one is `pockode-lead`, the
-skill form of [`/pockode-lead`](pockode-commands.md#pockode-lead).
+nothing to install or keep up to date. The first one is `pockode-lead`. In
+Pockode's chat the user invokes one as `/pockode-<name>`, a
+[Pockode command](pockode-commands.md): an ordinary message that the server
+only checks, and the CLI expands.
 
 This document covers what the skills say, how they are built, and how the
 sessions Pockode starts are given them.
@@ -14,15 +16,20 @@ sessions Pockode starts are given them.
 
 | Export | What it is |
 |---|---|
-| `Skills()` | Every built-in skill, as `Skill{Name, Summary, Body}` |
+| `Skills()` | Every built-in skill, as `Skill{Name, Summary, Body, NeedsGit}` |
 | `Skill.Description()` | The frontmatter description: the shared explicit-use sentence followed by `Summary` |
 | `Skill.SKILLMarkdown()` | The skill's whole `SKILL.md` |
 | `FS()` | Every skill laid out as a skills directory — `<name>/SKILL.md` — for `os.CopyFS` or reading in place |
 | `Prefix` | `pockode-`, the start of every skill's name |
 
+`NeedsGit` is not part of the `SKILL.md`. Only Pockode reads it: the command
+palette leaves such a skill out of a project that is not a git repository, and
+the server refuses `/<name>` there
+([pockode-commands.md](pockode-commands.md#when-the-server-refuses)).
+
 The files are built in memory, not embedded: a skill's body can be rendered from
-a template the server also uses elsewhere, which is how `pockode-lead` stays in
-step with the work engine (below).
+a template that lives beside the rules it has to stay in step with, which is how
+`pockode-lead` stays in step with the work engine (below).
 
 ## One format for Claude and Codex
 
@@ -95,7 +102,10 @@ session and does not outlive its process.
 
 Both were measured (claude 2.1.337, codex-cli 0.172.0) to list the skill by its
 own name — `/pockode-lead`, `$pockode-lead`, or the name in plain words — on a
-new conversation and on a resumed one; for Codex on a forked thread too.
+new conversation and on a resumed one; for Codex on a forked thread too. Only
+Claude *invokes* it from `/pockode-lead`; Codex needs `$pockode-lead`, so the
+Codex session rewrites the one into the other before sending
+([pockode-commands.md](pockode-commands.md#how-the-cli-receives-it)).
 
 - **Claude** names a skill after its directory. `--plugin-dir` would have
   prefixed it (`pockode:pockode-lead`), which is why it is `--add-dir`.
@@ -103,7 +113,10 @@ new conversation and on a resumed one; for Codex on a forked thread too.
   `skills/extraRoots/set` sets lives in the app-server process alone, so every
   app-server Pockode starts is told again. The method is experimental: when
   Codex refuses it the session starts without the skills and shows a warning
-  (`codex_skills_unavailable`) rather than failing.
+  (`codex_skills_unavailable`) rather than failing. A `/pockode-lead` sent in
+  that session still passes the server's check and reaches Codex as a
+  `$pockode-lead` that invokes nothing
+  ([pockode-commands.md](pockode-commands.md#how-the-cli-receives-it)).
 
 Sessions that get none — `StartOptions.SkillsRoot` is `""` for them, so nothing
 is written and no argument or request is added:
@@ -124,57 +137,42 @@ is written and no argument or request is added:
 
 ## `pockode-lead`
 
-The body is `work.BuildPockodeLeadSkill()`. It is rendered from the same
-`pockode_lead_command` template in `server/work/prompts.yaml` as the
-`/pockode-lead` expansion, so the two cannot give different rules. The template
-lives with the work prompts so that it stays in step with the rules the engine
-gives the stories it starts.
+The body is `work.BuildPockodeLeadSkill()`, which renders the
+`pockode_lead_skill` template in `server/work/prompts.yaml`. The template has no
+placeholders: a skill is written once rather than at each invocation, so it
+asks for nothing an invocation would have to fill in.
 
-Two things differ, both because a skill is written once rather than at each
-invocation:
+- **The branch.** The skill tells the agent to read the branch its worktree is
+  on with `git branch --show-current`, and — when that prints nothing because
+  HEAD is detached — to stop and ask the user before creating any story.
+- **The arguments.** They reach the agent through the CLI's own invocation, and
+  the skill says that whatever came with it is additional instructions.
 
-- **The branch.** The command is told the branch the session's worktree is on.
-  The skill is rendered with no branch, and the template then tells the agent to
-  read it with `git branch --show-current`, and — when that prints nothing
-  because HEAD is detached — to stop and ask the user before creating any story.
-- **The arguments.** The command appends them to the prompt. The skill receives
-  them through the CLI's own invocation.
-
-`TestBuildPockodeLeadSkill_SameRulesAsTheCommand` (`server/work/prompt_test.go`)
-holds that every line the command sends, bar the branch it names, is in the
-skill too.
-
-The skill inherits the command's
-[known limitation](pockode-commands.md#known-limitation-the-rules-live-only-in-the-leads-context):
-its rules are in the lead's context only, so a lead that lost its context is
-given them back by invoking the skill again.
-
-### `/pockode-lead` is still expanded by the server, for now
-
-The skill does not yet replace the command. `/pockode-lead` typed in Pockode's
-chat is still expanded by the server (`server/command`) and sent as the user's
-message, exactly as before the skill existed — the expansion is byte-for-byte
-unchanged. A later change removes that expansion, after which the skill is the
-one form of `pockode-lead`. Until then the two coexist: the Pockode chat gets
-the command, and the skill is there for a request in plain words or Codex's
-`$pockode-lead`. Both render one
-template, so they cannot drift.
+The template lives with the work prompts so that it stays in step with the rules
+the engine gives the stories it starts.
+`TestBuildPockodeLeadSkill_ReadsTheBranchItself` (`server/work/prompt_test.go`)
+holds the branch instruction. What the skill tells the agent, and its
+[known limitation](pockode-commands.md#known-limitation-the-rules-live-only-in-the-leads-context),
+are in [pockode-commands.md](pockode-commands.md#pockode-lead).
 
 ## Adding a skill
 
 1. Add an entry to `Skills()` in `server/pockodeskill/pockodeskill.go`. The name
    starts with `pockode-`. `Summary` says what the skill does in one line, without
    generic trigger words; the explicit-use sentence is added for you.
-2. Write the body where its knowledge already lives. A body that restates rules
-   the server gives agents elsewhere is rendered from that template, as
-   `pockode-lead`'s is, rather than copied.
+2. Write the body where its knowledge already lives. A body whose rules have
+   to stay in step with rules the server gives agents elsewhere is a template
+   beside them, as `pockode-lead`'s is beside the work prompts, rather than a
+   copy kept apart.
 3. Run `go test ./pockodeskill` (from `server/`). It checks every skill's
    frontmatter is valid for both CLIs, opens with the shared sentence and
-   holds no placeholder either CLI would leave literal. If the body is rendered from a template, also run
-   the tests of the package that owns it (for `pockode-lead`, `go test ./work`)
-   and add one there holding the two uses of the template together.
+   holds no placeholder either CLI would leave literal. If the body is rendered
+   from a template, also run the tests of the package that owns it (for
+   `pockode-lead`, `go test ./work`).
    `go test ./process` holds that every launch is handed exactly `Skills()`.
 
-Nothing else is needed for the sessions to get it: no CLI-specific code, no
-mount change. The directory a skill is written to is named after `Name`, which
-is also the name Claude lists it by, so the name is the same on every agent.
+Set `NeedsGit` if the skill means nothing outside a git repository. Nothing else
+is needed for the sessions to get it, or for `/<name>` to work in Pockode's
+chat: no CLI-specific code, no mount change, no client change. The directory a
+skill is written to is named after `Name`, which is also the name Claude lists
+it by, so the name is the same on every agent.

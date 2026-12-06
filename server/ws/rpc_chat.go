@@ -197,7 +197,7 @@ func (h *rpcMethodHandler) handleMessage(ctx context.Context, conn *jsonrpc2.Con
 		return
 	}
 
-	// Resolved before anything is sent, like a command below, so a message
+	// Resolved before anything is sent, like a Pockode command below, so a message
 	// naming a file the session does not have leaves no trace.
 	var attached []agent.Attachment
 	if len(params.Attachments) > 0 {
@@ -228,41 +228,22 @@ func (h *rpcMethodHandler) handleMessage(ctx context.Context, conn *jsonrpc2.Con
 		}
 	}
 
-	// Expanded before anything is sent, so a command that cannot be expanded
-	// leaves no trace: it is refused, and never reaches the agent as the text the
-	// user typed.
-	content := params.Content
-	cmd, isCommand := command.ParsePockode(params.Content)
-	if isCommand {
-		expanded, err := command.ExpandPockode(cmd, command.PockodeEnv{
-			WorkDir:   wt.WorkDir,
-			IsGitRepo: h.worktreeManager.Registry().IsGitRepo(),
-		})
-		if err != nil {
-			if command.IsRefusal(err) {
-				h.replyError(ctx, conn, req.ID, jsonrpc2.CodeInvalidParams, err.Error())
-			} else {
-				h.replyInternalError(ctx, conn, req.ID, "failed to expand /"+cmd.Name, err, "sessionId", params.SessionID)
-			}
-			return
-		}
-		content = expanded
+	// Checked before anything is sent, so a Pockode command this project cannot
+	// run leaves no trace: it is refused, and never reaches the agent as a
+	// prompt. One it can run is sent as typed, and the CLI expands the skill.
+	if err := command.CheckPockode(params.Content, h.worktreeManager.Registry().IsGitRepo()); err != nil {
+		h.replyError(ctx, conn, req.ID, jsonrpc2.CodeInvalidParams, err.Error())
+		return
 	}
 
-	if isCommand {
-		log.Info("received Pockode command", "command", cmd.Name, "length", len(content))
-	} else {
-		log.Info("received prompt", "length", len(content), "attachments", len(attached))
-	}
+	log.Info("received prompt", "length", len(params.Content), "attachments", len(attached))
 
 	var sent chat.Sent
 	var err error
-	if isCommand {
-		sent, err = wt.ChatClient.SendCommand(ctx, params.SessionID, content, cmd, attached, params.MessageID)
-	} else if len(params.Answering) > 0 {
+	if len(params.Answering) > 0 {
 		sent, err = wt.ChatClient.SendAnswers(ctx, params.SessionID, chatAnswers(params.Answering), params.MessageID)
 	} else {
-		sent, err = wt.ChatClient.SendMessage(ctx, params.SessionID, content, attached, params.MessageID)
+		sent, err = wt.ChatClient.SendMessage(ctx, params.SessionID, params.Content, attached, params.MessageID)
 	}
 	if err != nil {
 		h.replyErrorForChat(ctx, conn, req, params.SessionID, err)

@@ -85,8 +85,8 @@ The draft (`inputStore`) of the target session, on this device:
 - **Files already in the draft stay as they are.** The handoff carries text
   only. An entry that needs to point at files names them by path in the text,
   which is how the agent reads them anyway.
-- **No Pockode commands.** A command is recognised only when it is the whole
-  message ([pockode-commands.md](pockode-commands.md)), so one appended to a
+- **No Pockode commands.** A command runs only when it starts the message
+  ([pockode-commands.md](pockode-commands.md)), so one appended to a
   draft would go out as prose. The handoff takes prose only. An entry that
   wants a command has to design its own refusal, as *Restore to input* did.
 - **Asking is ruled out.** "Replace or keep?" would be a dialog every time the

@@ -1,6 +1,5 @@
 import type { ContentPart, Message } from "../types/message";
 import { attachmentName } from "../utils/attachment";
-import { formatPockodeCommand } from "../utils/pockodeCommand";
 import { isTaskTool, taskDescription } from "./toolSummary";
 
 /**
@@ -46,9 +45,6 @@ function partPreview(part: ContentPart): string {
  * put there, rather than this function inventing a description of the message.
  */
 export function messagePreview(message: Message): string {
-	// A command is quoted as typed: its content is a template that opens the
-	// same way every time, and so identifies nothing.
-	//
 	// A page's action is quoted as `approve · p3`, by what its bubble shows: its
 	// content is written for the agent (docs/tool-call-ui.md § The action bubble).
 	//
@@ -56,12 +52,10 @@ export function messagePreview(message: Message): string {
 	// the user chose, as much as anything typed would have been.
 	const raw =
 		message.role === "user"
-			? message.command
-				? formatPockodeCommand(message.command)
-				: message.htmlAction
-					? `${message.htmlAction.action} · ${message.htmlAction.page}`
-					: message.content ||
-						(message.attachments ?? []).map(attachmentName).join(", ")
+			? message.htmlAction
+				? `${message.htmlAction.action} · ${message.htmlAction.page}`
+				: message.content ||
+					(message.attachments ?? []).map(attachmentName).join(", ")
 			: message.parts.map(partPreview).filter(Boolean).join(" ");
 	return raw.replace(/\s+/g, " ").trim();
 }

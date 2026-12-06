@@ -112,16 +112,15 @@ type PageItem struct {
 // MessageItem is a message sent to the agent (agent.MessageRecord), its
 // origin in today's terms.
 type MessageItem struct {
-	MessageID   string                   `json:"message_id,omitempty"`
-	Content     string                   `json:"content,omitempty"`
-	ObservedAt  *time.Time               `json:"observed_at,omitempty"`
-	Origin      agent.MessageOrigin      `json:"origin,omitempty"`
-	Subtype     agent.MessageSubtype     `json:"subtype,omitempty"`
-	Meta        *agent.MessageMeta       `json:"meta,omitempty"`
-	Answering   []agent.QuestionAnswer   `json:"answering,omitempty"`
-	Command     *agent.CommandInvocation `json:"command,omitempty"`
-	HTMLAction  *htmlpage.Action         `json:"html_action,omitempty"`
-	Attachments []agent.FileBlock        `json:"attachments,omitempty"`
+	MessageID   string                 `json:"message_id,omitempty"`
+	Content     string                 `json:"content,omitempty"`
+	ObservedAt  *time.Time             `json:"observed_at,omitempty"`
+	Origin      agent.MessageOrigin    `json:"origin,omitempty"`
+	Subtype     agent.MessageSubtype   `json:"subtype,omitempty"`
+	Meta        *agent.MessageMeta     `json:"meta,omitempty"`
+	Answering   []agent.QuestionAnswer `json:"answering,omitempty"`
+	HTMLAction  *htmlpage.Action       `json:"html_action,omitempty"`
+	Attachments []agent.FileBlock      `json:"attachments,omitempty"`
 	// Discarded says a Stop threw the message away before the agent read it.
 	Discarded bool `json:"discarded,omitempty"`
 }
@@ -397,7 +396,6 @@ func (p *Projection) entryItem(i int, withChildren bool) PageItem {
 			Subtype:     r.Subtype,
 			Meta:        r.Meta,
 			Answering:   r.Answering,
-			Command:     r.Command,
 			HTMLAction:  r.HTMLAction,
 			Attachments: r.Attachments,
 			Discarded:   e.discarded,

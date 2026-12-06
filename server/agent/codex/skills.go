@@ -3,6 +3,9 @@ package codex
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"strings"
+	"unicode"
 
 	"github.com/pockode/server/agent"
 )
@@ -52,4 +55,36 @@ func (s *appSession) mountSkills(ctx context.Context) error {
 		Code:    "codex_skills_unavailable",
 	})
 	return nil
+}
+
+// skillMention rewrites a message that opens with /<skill>, a skill this
+// session was given, into Codex's own invocation, $<skill>: the user types
+// /pockode-lead whichever agent the session runs, and the record keeps what
+// they typed — only what Codex reads changes. Anything else comes back as is.
+//
+// Measured on codex-cli 0.172.0 with a skill under extraRoots: $<name> in a
+// turn's text has app-server put the skill's body in front of the model. A
+// /<name> is only text to it — the model may still read the SKILL.md itself
+// with a shell command, which here would wait on the user's approval, or may
+// not. Neither does a {"type":"skill"} input item beside the text: the model
+// read the file itself then too.
+func skillMention(text string, skills fs.FS) string {
+	rest, ok := strings.CutPrefix(text, "/")
+	if !ok {
+		return text
+	}
+	name := rest
+	if i := strings.IndexFunc(rest, unicode.IsSpace); i >= 0 {
+		name = rest[:i]
+	}
+	entries, err := fs.ReadDir(skills, ".")
+	if err != nil {
+		return text
+	}
+	for _, e := range entries {
+		if e.IsDir() && e.Name() == name {
+			return "$" + rest
+		}
+	}
+	return text
 }

@@ -1,7 +1,7 @@
 import type { FileBlock } from "../types/content";
 import type { Message, UserMessage } from "../types/message";
 import { appendToDraft } from "./draftText";
-import { formatPockodeCommand } from "./pockodeCommand";
+import { invokesPockodeSkill } from "./pockodeCommand";
 
 /**
  * What the composer holds for a session, as far as restoring a message into it
@@ -58,13 +58,6 @@ export function isRestorable(message: UserMessage): boolean {
 	);
 }
 
-/** The message as the user would type it again. A command comes back as typed. */
-export function restoreText(message: UserMessage): string {
-	return message.command
-		? formatPockodeCommand(message.command)
-		: message.content;
-}
-
 /**
  * Whether the draft already holds all of the message: its text somewhere in
  * the draft's, and every one of its files. Nothing records that a message was
@@ -73,7 +66,7 @@ export function restoreText(message: UserMessage): string {
  * edits the text away.
  */
 export function isInDraft(message: UserMessage, draft: Draft): boolean {
-	const text = restoreText(message).trim();
+	const text = message.content.trim();
 	if (text && !draft.text.includes(text)) return false;
 	return (message.attachments ?? []).every(
 		(file) =>
@@ -83,15 +76,19 @@ export function isInDraft(message: UserMessage, draft: Draft): boolean {
 
 /**
  * Why a command cannot be restored into this draft, or undefined when it can.
- * A Pockode command is only recognised when it is the whole message, so one
- * appended to other text would go out as plain prose — silently not the thing
- * the user typed.
+ * A Pockode skill is only invoked when it starts the message, so one appended
+ * to other text would go out as plain prose — silently not the thing the user
+ * typed.
  */
 export function commandRestoreBlocked(
 	message: UserMessage,
 	draft: Draft,
 ): string | undefined {
-	if (!message.command || draft.isEmpty || isInDraft(message, draft)) {
+	if (
+		!invokesPockodeSkill(message.content) ||
+		draft.isEmpty ||
+		isInDraft(message, draft)
+	) {
 		return undefined;
 	}
 	return "Clear the input first. A command only runs as a whole message.";
@@ -113,7 +110,7 @@ export function restoreIntoDraft(
 	const ids = new Set(draft.attachmentIds);
 	const attachments: FileBlock[] = [];
 	for (const message of messages) {
-		text = appendToDraft(text, restoreText(message));
+		text = appendToDraft(text, message.content);
 		for (const file of message.attachments ?? []) {
 			if (!file.attachment_id || ids.has(file.attachment_id)) continue;
 			ids.add(file.attachment_id);
@@ -146,8 +143,12 @@ export function turnRestore(
 		return message ? [message] : [];
 	});
 	const restorable = loaded.filter(isRestorable);
-	const plain = restorable.filter((message) => !message.command);
-	const commands = restorable.filter((message) => message.command);
+	const plain = restorable.filter(
+		(message) => !invokesPockodeSkill(message.content),
+	);
+	const commands = restorable.filter((message) =>
+		invokesPockodeSkill(message.content),
+	);
 	const messages =
 		plain.length === 0 && commands.length === 1 ? commands : plain;
 	return {
