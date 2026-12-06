@@ -736,3 +736,29 @@ func TestBuildChildQuestionReminderMessage_QuotesEveryQuestion(t *testing.T) {
 	// otherwise read as "your wait is over, get on with it".
 	assertContains(t, msg, "if you were waiting you still are", "that the wait stands")
 }
+
+// The skill and the command must give the lead the same rules: every line the
+// command sends, bar the branch it names, is in the skill too.
+func TestBuildPockodeLeadSkill_SameRulesAsTheCommand(t *testing.T) {
+	const branch = "feature/x"
+	command := BuildPockodeLeadPrompt(branch, "")
+	skill := BuildPockodeLeadSkill()
+
+	for _, line := range strings.Split(command, "\n") {
+		line = strings.ReplaceAll(line, "into "+branch, "into the branch you read at the start")
+		if !strings.Contains(skill, line) {
+			t.Errorf("skill lacks the command's line %q", line)
+		}
+	}
+	if strings.Contains(skill, "<no value>") {
+		t.Errorf("skill renders a missing value:\n%s", skill)
+	}
+	for _, want := range []string{"git branch --show-current", "detached", "ask the user"} {
+		if !strings.Contains(skill, want) {
+			t.Errorf("skill does not tell the agent to read the branch itself (%q missing):\n%s", want, skill)
+		}
+	}
+	if strings.Contains(command, "git branch --show-current") {
+		t.Errorf("command, which is told the branch, also tells the agent to read it:\n%s", command)
+	}
+}

@@ -138,7 +138,7 @@ it is idle.
 
 | What | The reviewer's |
 |---|---|
-| Tools | `permission_verdict` alone: no built-in tools (`--tools ""`), no MCP server but Pockode's (`--strict-mcp-config`, so neither the user's nor the project's `.mcp.json`), no skills (`--disable-slash-commands`). It runs without asking (`--allowedTools`) |
+| Tools | `permission_verdict` alone: no built-in tools (`--tools ""`), no MCP server but Pockode's (`--strict-mcp-config`, so neither the user's nor the project's `.mcp.json`), no skills (`--disable-slash-commands`, and it is not given the built-in [`pockode-*` skills](pockode-skills.md#how-a-session-gets-them) either). It runs without asking (`--allowedTools`) |
 | Instructions | `agent.PermissionReviewerInstructions`, appended to the CLI's system prompt |
 | Working directory | The main session's worktree, the same directory the main session runs in |
 | Settings | Every source loads, as for any session there: the user's, the project's `.claude/settings.json` and `.claude/settings.local.json`. So the reviewer reaches the model exactly as the main session does, whichever of them holds the sign-in (`env`, `apiKeyHelper` — Bedrock, Vertex, a proxy) |

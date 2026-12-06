@@ -1955,6 +1955,11 @@ channel instead:
 A session started without the MCP server (`DisableMCP`) gets none of this on
 either CLI: every text points at a server it would not have.
 
+The built-in `pockode-*` skills reach a session at launch too, from the
+session's own directory — Claude's `--add-dir`, Codex's
+`skills/extraRoots/set` — and are withheld on the same rule; see
+[pockode-skills.md](../pockode-skills.md#how-a-session-gets-them).
+
 The system prompt is fixed when the CLI starts — and Claude records it on a
 conversation's first request and resends that record on every resume until the
 conversation is compacted (`--system-prompt-snapshot`, on by default; measured
@@ -4018,7 +4023,8 @@ main session's CLI raises a request
   `SessionMeta.IsPermissionReviewer()` on every launch; only Claude implements
   it. A reviewer gets `--tools "" --strict-mcp-config --disable-slash-commands
   --allowedTools mcp__pockode__permission_verdict`, `--settings` pointing at
-  `reviewer-settings.json` in its session dir, no attachment dir, and
+  `reviewer-settings.json` in its session dir, no attachment dir, no
+  `pockode-*` skills root (`SkillsRoot` is `""`), and
   `agent.PermissionReviewerInstructions` as its appended system prompt. It
   ignores the stored mode. Routing reaches it only for an agent with
   `HasPermissionReviewer`: a request from an unattended session of any other

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/pockode/server/agent"
 	"github.com/pockode/server/cliprofile"
+	"github.com/pockode/server/pockodeskill"
 	"github.com/pockode/server/projection"
 	"github.com/pockode/server/session"
 )
@@ -1922,4 +1924,29 @@ func TestManager_HoldsTheProjectionForTheProcessLifetime(t *testing.T) {
 	<-closed
 	<-proc.done
 	waitFor(t, func() bool { return source.count("sess") == 0 })
+}
+
+// Every process is handed the skills this server ships; which sessions use
+// them is the agent's to decide (agent.StartOptions.SkillsRoot).
+func TestManager_HandsEveryLaunchTheBuiltInSkills(t *testing.T) {
+	store, _ := session.NewFileStore(t.TempDir())
+	var skills fs.FS
+	mock := &mockAgent{startErr: func(opts agent.StartOptions) error {
+		skills = opts.Skills
+		return nil
+	}}
+	m := NewManager(mockRegistry(mock), "", "/tmp", "", "", store, projection.FromReader(store), idleOnly(10*time.Minute))
+	defer m.Shutdown()
+
+	if _, _, err := m.GetOrCreateProcess(context.Background(), createSession(t, store, "sess")); err != nil {
+		t.Fatal(err)
+	}
+	if skills == nil {
+		t.Fatal("the launch was handed no skills")
+	}
+	for _, s := range pockodeskill.Skills() {
+		if got, err := fs.ReadFile(skills, s.Name+"/SKILL.md"); err != nil || !bytes.Equal(got, s.SKILLMarkdown()) {
+			t.Errorf("%s/SKILL.md = %q, %v; want the built-in skill's", s.Name, got, err)
+		}
+	}
 }

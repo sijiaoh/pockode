@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 
 	"github.com/pockode/server/cliprofile"
 	"github.com/pockode/server/session"
@@ -213,6 +214,12 @@ type StartOptions struct {
 	// reviewer logic for Codex (session.AgentType.HasPermissionReviewer).
 	PermissionReviewer bool
 	DisableMCP         bool // skip MCP config (for testing)
+	// Skills is the built-in pockode-* skills (pockodeskill.FS), laid out as a
+	// skills directory, which the CLI is given at launch from the session's
+	// own directory (SkillsRoot, InstallSkills). nil gives it none. Handed in
+	// rather than imported: the skills are rendered from the work engine's
+	// templates, which an agent, mounting files, has no reason to link.
+	Skills fs.FS
 	// Profile is the account the CLI runs as. The zero value is whichever is
 	// current at the start; process.Manager names the one it resolved through
 	// ProfileResolver, so that what it records as the process's profile is
