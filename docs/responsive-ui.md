@@ -523,7 +523,11 @@ overlay does the reaching, and negative margins let it eat into the header's own
 padding — which the header is tall enough to give. `DeleteButton` is the same, plus a
 precondition: `WorktreeItem`'s row had to be brought up to `min-h-11` first,
 because in a 40px row the 44px overlay would have reached into the neighbouring
-row's Delete. `ConnectionStatus`'s retry button is a third: the app header is a
+row's Delete; `ConnectPanel`'s URL line meets that precondition from a
+shared component, where the copy control beside the URL is the frontend's, so the
+line itself is `min-h-9 pointer-coarse:min-h-11` — the floors any overlay
+reaches to — and the overlay stays off the radio label above it
+([connect-ui.md](connect-ui.md#the-rows)). `ConnectionStatus`'s retry button is a third: the app header is a
 fixed `h-11 sm:h-12`, so growing that box would push the header open, while the
 overlay reaches the floor inside it. (Below 640 its `Offline` label folds away
 and it becomes an icon-only button — on a screen where reconnection has already

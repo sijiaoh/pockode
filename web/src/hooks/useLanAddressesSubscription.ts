@@ -1,17 +1,12 @@
 import type {
 	LanAddresses,
 	LanAddressesChangedNotification,
+	LanAddressesRead,
 } from "@pockode/shared";
 import { useCallback, useState } from "react";
 import { useWSStore } from "../lib/wsStore";
 import { errorMessage } from "../utils/errorMessage";
 import { useSubscription } from "./useSubscription";
-
-/** What reading this machine's LAN addresses came to. */
-export type LanAddressesRead =
-	| { kind: "reading" }
-	| { kind: "addresses"; lan: LanAddresses }
-	| { kind: "failed"; error: string };
 
 export interface LanAddressesSubscription {
 	read: LanAddressesRead;
@@ -26,8 +21,12 @@ export interface LanAddressesSubscription {
  * No global store: only the screen showing the addresses reads them, and
  * subscribing as it opens is what makes them current when it does. A reset —
  * the socket dropping — keeps what was read; the next snapshot replaces it.
+ *
+ * Disabled, it subscribes to nothing.
  */
-export function useLanAddressesSubscription(): LanAddressesSubscription {
+export function useLanAddressesSubscription(
+	enabled: boolean,
+): LanAddressesSubscription {
 	const lanAddressesSubscribe = useWSStore(
 		(s) => s.actions.lanAddressesSubscribe,
 	);
@@ -47,6 +46,7 @@ export function useLanAddressesSubscription(): LanAddressesSubscription {
 		LanAddressesChangedNotification,
 		LanAddresses
 	>(lanAddressesSubscribe, lanAddressesUnsubscribe, onSnapshot, {
+		enabled,
 		// The addresses are the machine's, not a worktree's.
 		resubscribeOnWorktreeChange: false,
 		onSubscribed: onSnapshot,

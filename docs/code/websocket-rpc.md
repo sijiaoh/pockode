@@ -353,10 +353,12 @@ the resend after the reply); a subscribe reads the interfaces afresh, so a
 screen that opens is current even between polls. A change of order alone is a
 change: the first address is the one a client offers.
 
-Both frontends follow it only while a screen needs it
+A frontend follows it only while a screen needs it
 (`useLanAddressesSubscription` in each, which holds the read locally rather
-than in `wsStore`). A reset keeps the list on screen; the next snapshot
-replaces it.
+than in `wsStore`; its states, `LanAddressesRead`, are shared). In `web` that
+screen is Settings → Connect, and not in a dev build
+([connect-ui.md](../connect-ui.md)); web-cluster has no such screen yet. A reset keeps the list on screen; the next
+snapshot replaces it.
 
 A LAN URL is plain HTTP, so the page it opens is not a secure context. That is
 a path the app already runs on, not a new one: what the browser withholds there

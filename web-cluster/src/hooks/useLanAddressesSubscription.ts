@@ -1,14 +1,8 @@
-import type { LanAddresses } from "@pockode/shared";
+import type { LanAddressesRead } from "@pockode/shared";
 import { useCallback, useState } from "react";
 import { useWSStore } from "../lib/wsStore";
 import { errorMessage } from "../utils/errorMessage";
 import { useConnectionSubscription } from "./useConnectionSubscription";
-
-/** What reading the cluster machine's LAN addresses came to. */
-export type LanAddressesRead =
-	| { kind: "reading" }
-	| { kind: "addresses"; lan: LanAddresses }
-	| { kind: "failed"; error: string };
 
 export interface LanAddressesSubscription {
 	read: LanAddressesRead;

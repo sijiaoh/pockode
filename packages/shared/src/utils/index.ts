@@ -31,11 +31,19 @@ export {
 	LIVENESS_SILENCE_MS,
 	watchConnectionLiveness,
 } from "./connectionLiveness.ts";
+export {
+	type ConnectTarget,
+	type ConnectTargetKind,
+	type ConnectTargetsInput,
+	connectTargets,
+	connectTargetTitle,
+} from "./connectTargets.ts";
 export { getWebSocketUrl } from "./getWebSocketUrl.ts";
 export {
 	type LanAddress,
 	type LanAddresses,
 	type LanAddressesChangedNotification,
+	type LanAddressesRead,
 	type LanAddressKind,
 	lanUrl,
 	preferredLanAddress,

@@ -3,6 +3,7 @@ import {
 	AppearanceSection,
 	CliSignInSection,
 	CloudLinkSection,
+	ConnectSection,
 	PockodeSection,
 	SessionSection,
 	ThemeSection,
@@ -13,6 +14,7 @@ import { useWorktreeStore } from "../../lib/worktreeStore";
 
 // Builtin sections use 0-99
 const PRIORITY = {
+	CONNECT: 5,
 	APPEARANCE: 10,
 	THEME: 20,
 	WORKTREE: 30,
@@ -26,6 +28,13 @@ const PRIORITY = {
 export const id = "builtin";
 
 export const activate: Extension["activate"] = (ctx) => {
+	ctx.settings.register({
+		id: "connect",
+		label: "Connect",
+		priority: PRIORITY.CONNECT,
+		component: ConnectSection,
+	});
+
 	ctx.settings.register({
 		id: "appearance",
 		label: "Appearance",

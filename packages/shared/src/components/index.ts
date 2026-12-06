@@ -1,5 +1,10 @@
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog.tsx";
 export {
+	ConnectPanel,
+	type ConnectPanelLan,
+	type ConnectPanelProps,
+} from "./ConnectPanel.tsx";
+export {
 	CoveredSurface,
 	type CoveredSurfaceProps,
 } from "./CoveredSurface.tsx";
