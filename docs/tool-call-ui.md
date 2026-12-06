@@ -2970,6 +2970,8 @@ so a colour left on carries over and never leaks into the next output
 is kept in lines, not pixels: opening at the end, following it, the hand-off
 from live output to the result and toggling wrap all hold the line being read,
 and a gesture already under way is never pulled back.
+`Chat/VirtualLines.browser.test.tsx` holds this in Chromium and WebKit; why
+`@tanstack/react-virtual` is pinned exactly is in `VirtualLines`' `write()`.
 
 #### Find
 
