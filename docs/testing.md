@@ -347,18 +347,19 @@ once left the server on `[::1]` alone and refused every request to the other
 host. The address is `127.0.0.1` and not `::1` because every machine has IPv4
 loopback, while `::1` is missing in places such as Docker without IPv6. A
 browser tries every loopback address for `localhost`, so that name finds the
-listener whichever address comes first. The bind is `test.browser.api.host` in
+listener whichever address comes first. The bind is `test.api.host` in
 `web/vitest.browser.config.ts`; `server.host` does not apply to the browser
 entry.
 
 **What it costs.** The current suite takes about 15s on a quiet machine and
 twice that under load, most of it browser start-up and Vite's transform. Each
-test file runs once per browser, so a new file is paid for twice. CI gives it a
-job of its own, `browser` in `.github/workflows/frontend.yml`, so the jsdom jobs
-never wait on a download. That job downloads both browsers on every run, each
-roughly 280 MB unpacked, and apt-installs WebKit's libraries. Its header says
-why none of that is cached. A failing test leaves a screenshot in
-`__screenshots__/` beside the file, which is gitignored.
+test file runs once per browser, so a new file is paid for twice; `maxWorkers`
+caps the pages open at once across both browsers together, not per browser. CI
+gives it a job of its own, `browser` in `.github/workflows/frontend.yml`, so the
+jsdom jobs never wait on a download. That job downloads both browsers on every
+run, each roughly 280 MB unpacked, and apt-installs WebKit's libraries. Its
+header says why none of that is cached. A failing test leaves a screenshot under
+`web/.vitest/attachments/failure-screenshots/`, which is gitignored.
 
 **What belongs here.** Only what needs real layout: measured heights, scroll
 offsets the browser clamps, what an observer reports after a resize — and the
