@@ -14,6 +14,7 @@ import (
 	"github.com/pockode/server/authguard"
 	"github.com/pockode/server/cloudlogin"
 	"github.com/pockode/server/cluster/node"
+	"github.com/pockode/server/internal/lanaddr"
 	"github.com/pockode/server/internal/restart"
 	"github.com/pockode/server/logger"
 	"github.com/pockode/server/password"
@@ -49,10 +50,13 @@ type wsHandler struct {
 	conns          *ws.Connections
 	server         ws.ServerControl
 	cloudLink      *ws.CloudLink
+	lanAddresses   *ws.LANAddresses
 }
 
 // cloudLinks is nil when the cluster has no cloud credential store.
-func newWSHandler(password string, passwordGuard *authguard.Guard, sessions ws.SessionStore, version string, devMode bool, nodeStore node.Store, processManager *node.ProcessManager, restarter *restart.Restarter, updater *ws.Updater, cloudLinks *cloudlogin.Service, log *slog.Logger) *wsHandler {
+// lanAddresses is a lanaddr.Monitor's Addresses, whose onChange is
+// lanAddressesChanged, and port the one the cluster listens on.
+func newWSHandler(password string, passwordGuard *authguard.Guard, sessions ws.SessionStore, version string, devMode bool, nodeStore node.Store, processManager *node.ProcessManager, restarter *restart.Restarter, updater *ws.Updater, cloudLinks *cloudlogin.Service, lanAddresses func() ([]lanaddr.Address, error), port int, log *slog.Logger) *wsHandler {
 	return &wsHandler{
 		password:       password,
 		passwordGuard:  passwordGuard,
@@ -65,6 +69,7 @@ func newWSHandler(password string, passwordGuard *authguard.Guard, sessions ws.S
 		conns:          ws.NewConnections(),
 		server:         ws.ServerControl{Restarter: restarter, Updater: updater, Subject: "The cluster"},
 		cloudLink:      ws.NewCloudLink(cloudLinks),
+		lanAddresses:   ws.NewLANAddresses(lanAddresses, port),
 	}
 }
 
@@ -77,6 +82,13 @@ const connectionsCloseTimeout = 10 * time.Second
 func (h *wsHandler) stop() {
 	h.conns.Close(connectionsCloseTimeout, h.log)
 	h.cloudLink.Stop()
+	h.lanAddresses.Stop()
+}
+
+// lanAddressesChanged pushes the machine's LAN addresses to every client
+// following them; it never blocks.
+func (h *wsHandler) lanAddressesChanged() {
+	h.lanAddresses.Changed()
 }
 
 func (h *wsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +130,7 @@ func (h *wsHandler) handleStream(ctx context.Context, stream jsonrpc2.ObjectStre
 		processManager: h.processManager,
 		server:         h.server,
 		cloudLink:      h.cloudLink,
+		lanAddresses:   h.lanAddresses,
 		subscriptions:  ws.NewSubscriptions(),
 		stream:         stream,
 		log:            log,
@@ -139,6 +152,7 @@ type clusterRPCHandler struct {
 	processManager *node.ProcessManager
 	server         ws.ServerControl
 	cloudLink      *ws.CloudLink
+	lanAddresses   *ws.LANAddresses
 	subscriptions  *ws.Subscriptions     // what this connection must give back
 	stream         jsonrpc2.ObjectStream // what the connection runs on
 	log            *slog.Logger
@@ -161,8 +175,8 @@ func (h *clusterRPCHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req
 		return
 	}
 
-	// After authentication, cluster mode supports node management, cloud linking
-	// and basic methods
+	// After authentication, cluster mode supports node management, cloud linking,
+	// its LAN addresses and basic methods
 	switch req.Method {
 	case "ping":
 		if err := conn.Reply(ctx, req.ID, "pong"); err != nil {
@@ -189,6 +203,10 @@ func (h *clusterRPCHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req
 		h.cloudLink.HandleCancel(ctx, conn, req, h.log)
 	case "cloud_link.unlink":
 		h.cloudLink.HandleUnlink(ctx, conn, req, h.log)
+	case "lan_addresses.subscribe":
+		h.lanAddresses.HandleSubscribe(ctx, conn, req, ws.NewJSONRPCNotifier(conn), h.subscriptions, h.log)
+	case "lan_addresses.unsubscribe":
+		h.lanAddresses.HandleUnsubscribe(ctx, conn, req, h.subscriptions, h.log)
 	case "node.list":
 		h.handleNodeList(ctx, conn, req)
 	case "node.get":

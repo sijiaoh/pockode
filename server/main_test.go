@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/pockode/server/internal/lanaddr"
 	"github.com/pockode/server/internal/restart"
 	"github.com/pockode/server/internal/restarttest"
 	"io"
@@ -75,7 +76,7 @@ func newTestServer(t *testing.T, serverPassword, mcpToken string) (http.Handler,
 	rawHandler := filetransfer.NewRawHandler(sessions, transferHandler, attachmentHandler)
 	cliProfiles := cliprofile.NewStore(t.TempDir(), t.TempDir())
 	appLoginTickets := authsession.NewTickets()
-	wsHandler := ws.NewRPCHandler(serverPassword, authguard.New(), sessions, "test", func() string { return "" }, authsession.NewTickets(), appLoginTickets, rawHandler, true, cmdStore, scopeManager, settingsStore, workStore, workOps, work.NewEngine(workStore, work.DefaultMaxNudges), agentRoleStore, scheduleStore, scheduler, cliauth.NewService(slog.Default(), cliProfiles), cliProfiles, cliupdate.NewService(slog.Default(), nil, nil), nil, restart.New(restarttest.Executable(workDir)), ws.NewReleaseUpdater(slog.Default(), restarttest.Executable(workDir), "test"))
+	wsHandler := ws.NewRPCHandler(serverPassword, authguard.New(), sessions, "test", func() string { return "" }, lanaddr.List, 0, authsession.NewTickets(), appLoginTickets, rawHandler, true, cmdStore, scopeManager, settingsStore, workStore, workOps, work.NewEngine(workStore, work.DefaultMaxNudges), agentRoleStore, scheduleStore, scheduler, cliauth.NewService(slog.Default(), cliProfiles), cliProfiles, cliupdate.NewService(slog.Default(), nil, nil), nil, restart.New(restarttest.Executable(workDir)), ws.NewReleaseUpdater(slog.Default(), restarttest.Executable(workDir), "test"))
 	mcpHandler := mcp.NewAPIHandler(mcp.NewExecutor(workStore, agentRoleStore, workOps, settingsStore, registry, scopeManager), mcpToken)
 	loginTicketHandler := localapi.NewLoginTicketHandler(appLoginTickets, mcpToken)
 	return newHandler(serverPassword, authguard.New(), sessions, true, wsHandler, mcpHandler, loginTicketHandler, transferHandler, attachmentHandler, rawHandler), workDir, sessions, rawHandler

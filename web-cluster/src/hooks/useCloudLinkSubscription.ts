@@ -4,8 +4,10 @@ import {
 	isCloudLinkUnavailable,
 	newerFlow,
 } from "@pockode/shared";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { useWSStore } from "../lib/wsStore";
+import { errorMessage } from "../utils/errorMessage";
+import { useConnectionSubscription } from "./useConnectionSubscription";
 
 /** What reading the link status came to. */
 export type CloudLinkRead =
@@ -45,101 +47,46 @@ export interface CloudLinkSubscription {
  */
 const startedByThisPage = new Set<string>();
 
-function errorMessage(err: unknown): string {
-	return err instanceof Error ? err.message : String(err);
-}
-
 /**
  * Follows `cloud_link.subscribe` for as long as the caller is mounted, and
  * keeps one copy of the latest flow fed by it and by the replies of `start`
  * and `cancel` (docs/cloud-link-ui.md, "Which flow it shows" — the same rules
  * as the web client's hook of the same name).
  *
- * The subscription dies with the connection, so every connect subscribes
- * again, and the snapshot that answers replaces the copy outright: revisions
- * restart with the process. Coming back to the tab subscribes again as well,
- * for what the relay does not watch.
+ * The snapshot that answers every connect replaces the copy outright:
+ * revisions restart with the process. Coming back to the tab subscribes
+ * again as well (useConnectionSubscription).
  */
 export function useCloudLinkSubscription(): CloudLinkSubscription {
 	const subscribe = useWSStore((s) => s.actions.cloudLinkSubscribe);
 	const unsubscribe = useWSStore((s) => s.actions.cloudLinkUnsubscribe);
-	const connected = useWSStore((s) => s.status === "connected");
 
 	const [read, setRead] = useState<CloudLinkRead>({ kind: "reading" });
 	const [status, setStatus] = useState<CloudLinkStatus>();
 	const [flow, setFlow] = useState<CloudLinkFlow | null>(null);
 	// Bumped when startedByThisPage grows, which React cannot see.
 	const [, setStartedCount] = useState(startedByThisPage.size);
-	// The latest subscribe this hook sent; an older one's reply or
-	// notifications are dropped, and its subscription closed.
-	const attempt = useRef(0);
-	const subscriptionId = useRef<string | null>(null);
 
-	const close = useCallback(() => {
-		attempt.current++;
-		const id = subscriptionId.current;
-		subscriptionId.current = null;
-		if (id !== null) void unsubscribe(id);
-	}, [unsubscribe]);
-
-	const resubscribe = useCallback(() => {
-		close();
-		const mine = attempt.current;
-		const apply = (next: CloudLinkStatus) => {
-			setRead({ kind: "status", status: next });
-			setStatus(next);
-			setFlow((held) => newerFlow(held, next.flow));
-		};
-		// A change can be notified before the reply arrives (the server reads
-		// the snapshot after registering). Applied then, it would be compared
-		// with a copy from before the snapshot — perhaps another process's —
-		// and then overwritten by the older snapshot; held, it is applied on
-		// top of the snapshot in order, as web's useSubscription does.
-		let early: CloudLinkStatus[] | null = [];
-		subscribe((params) => {
-			if (mine !== attempt.current) return;
-			if (early) early.push(params.status);
-			else apply(params.status);
-		}).then(
-			(result) => {
-				if (mine !== attempt.current) {
-					void unsubscribe(result.id);
-					return;
-				}
-				subscriptionId.current = result.id;
-				setRead({ kind: "status", status: result.status });
-				setStatus(result.status);
-				setFlow(result.status.flow ?? null);
-				const held = early;
-				early = null;
-				for (const next of held ?? []) apply(next);
-			},
-			(err) => {
-				if (mine !== attempt.current) return;
-				// A drop that took the request with it is the reconnect's to tell;
-				// what is shown stays until the snapshot after it.
-				if (useWSStore.getState().status !== "connected") return;
-				setRead(
-					isCloudLinkUnavailable(err)
-						? { kind: "unavailable" }
-						: { kind: "failed", error: errorMessage(err) },
-				);
-			},
-		);
-	}, [close, subscribe, unsubscribe]);
-
-	useEffect(() => {
-		if (!connected) return;
-		resubscribe();
-		const onVisible = () => {
-			if (document.visibilityState === "visible") resubscribe();
-		};
-		document.addEventListener("visibilitychange", onVisible);
-		return () => {
-			document.removeEventListener("visibilitychange", onVisible);
-			close();
-		};
-	}, [connected, resubscribe, close]);
+	const resubscribe = useConnectionSubscription(subscribe, unsubscribe, {
+		onSnapshot: ({ status }) => {
+			setRead({ kind: "status", status });
+			setStatus(status);
+			setFlow(status.flow ?? null);
+		},
+		onChange: ({ status }) => {
+			setRead({ kind: "status", status });
+			setStatus(status);
+			setFlow((held) => newerFlow(held, status.flow));
+		},
+		onError: (err) =>
+			setRead(
+				isCloudLinkUnavailable(err)
+					? { kind: "unavailable" }
+					: { kind: "failed", error: errorMessage(err) },
+			),
+		// For what the relay does not watch.
+		resubscribeOnVisible: true,
+	});
 
 	const applyFlow = useCallback(
 		(incoming: CloudLinkFlow, startedHere = false) => {

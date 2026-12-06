@@ -13,6 +13,7 @@ import {
 } from "@pockode/shared";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isInvalidParamsRejection, useWSStore } from "../lib/wsStore";
+import { errorMessage } from "../utils/errorMessage";
 import { NEUTRAL_BUTTON, PRIMARY_BUTTON, TEXT_BUTTON } from "./buttons";
 import {
 	AlertIcon,
@@ -79,10 +80,6 @@ function pick(pinned: CloudLinkFlow | null, copy: CloudLinkFlow | null): Shown {
 		return { kind: "flow", flow: copy };
 	}
 	return { kind: "flow", flow: pinned };
-}
-
-function errorMessage(err: unknown): string {
-	return err instanceof Error ? err.message : String(err);
 }
 
 /**

@@ -14,6 +14,7 @@ import (
 	"github.com/pockode/server/authsession"
 	"github.com/pockode/server/cloudlogin"
 	"github.com/pockode/server/cluster/node"
+	"github.com/pockode/server/internal/lanaddr"
 	"github.com/pockode/server/internal/netutil"
 	"github.com/pockode/server/internal/restart"
 	"github.com/pockode/server/internal/shutdown"
@@ -139,7 +140,13 @@ func Run(cfg Config) error {
 		cloudLinks = cloudlogin.NewService(cfg.CloudURL, cloudCredentials, cloudlogin.RelayOf(relayManager), log)
 	}
 
-	wsHandler := newWSHandler(cfg.Password, passwordGuard, sessions, cfg.Version, cfg.DevMode, nodeStore, processManager, cfg.Restarter, updater, cloudLinks, log)
+	// Polls the network interfaces for the LAN URLs of the cluster and of its
+	// nodes, which listen on the same machine; started only once wsHandler,
+	// which its onChange wakes, is assigned.
+	var wsHandler *wsHandler
+	lanMonitor := lanaddr.NewMonitor(func() { wsHandler.lanAddressesChanged() })
+	wsHandler = newWSHandler(cfg.Password, passwordGuard, sessions, cfg.Version, cfg.DevMode, nodeStore, processManager, cfg.Restarter, updater, cloudLinks, lanMonitor.Addresses, port, log)
+	lanMonitor.Start()
 	handler := newHandler(cfg.Password, passwordGuard, sessions, cfg.DevMode, wsHandler)
 
 	srv := &http.Server{
@@ -224,6 +231,7 @@ func Run(cfg Config) error {
 		// its replacement (or its replacement awaited), so closing them does
 		// not wait out its timeout on a handler still installing.
 		updater.Close()
+		lanMonitor.Stop()
 		wsHandler.stop()
 		// A link flow ends with the cluster, but one the user has already
 		// approved is let finish saving or revoking its token, and an unlink

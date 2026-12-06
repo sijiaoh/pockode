@@ -40,6 +40,7 @@ import (
 	"github.com/pockode/server/contents"
 	"github.com/pockode/server/git"
 	"github.com/pockode/server/htmlpage"
+	"github.com/pockode/server/internal/lanaddr"
 	"github.com/pockode/server/projection"
 	"github.com/pockode/server/schedule"
 	"github.com/pockode/server/session"
@@ -2363,6 +2364,27 @@ type RawCapabilityResult struct {
 // remote_url.changed notifications.
 type RemoteURLSubscribeResult struct {
 	RemoteURL string `json:"remote_url"`
+}
+
+// LANAddresses is what lan_addresses.subscribe answers with and every
+// lan_addresses.changed carries beside its id: the addresses another device on
+// the network can open this server at, best first (see package lanaddr for
+// which are offered, and in what order), and the port it listens on there. A
+// client builds each URL as http://<ip>:<port>; a cluster's node is the
+// cluster's addresses with the node's own port, since both run on one machine.
+//
+// Addresses is never null: an empty list is a message of its own ("not on any
+// network"), not a missing field.
+type LANAddresses struct {
+	Addresses []lanaddr.Address `json:"addresses"`
+	Port      int               `json:"port"`
+}
+
+func NewLANAddresses(addrs []lanaddr.Address, port int) LANAddresses {
+	if addrs == nil {
+		addrs = []lanaddr.Address{}
+	}
+	return LANAddresses{Addresses: addrs, Port: port}
 }
 
 // Server namespace: the pockode process itself — the version installed on disk

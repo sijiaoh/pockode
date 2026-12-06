@@ -32,6 +32,14 @@ export {
 } from "./connectionLiveness.ts";
 export { getWebSocketUrl } from "./getWebSocketUrl.ts";
 export {
+	type LanAddress,
+	type LanAddresses,
+	type LanAddressesChangedNotification,
+	type LanAddressKind,
+	lanUrl,
+	preferredLanAddress,
+} from "./lanAddresses.ts";
+export {
 	createLayerHistory,
 	type LayerBack,
 	type LayerEntries,

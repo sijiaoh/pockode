@@ -34,6 +34,7 @@ import (
 	"github.com/pockode/server/git"
 	"github.com/pockode/server/internal/authsessiontest"
 	"github.com/pockode/server/internal/cloudlinktest"
+	"github.com/pockode/server/internal/lanaddr"
 	"github.com/pockode/server/internal/restart"
 	"github.com/pockode/server/internal/restarttest"
 	"github.com/pockode/server/internal/unwritabletest"
@@ -211,7 +212,7 @@ func newTestEnvWithAgent(t *testing.T, mock *mockAgent, ag agent.Agent, workDir 
 	restarter := restart.New(restarttest.Executable(workDir))
 	checker, installer := &fakeReleaseChecker{}, &fakeInstaller{}
 	raw := &rawCapabilitiesStub{}
-	h := NewRPCHandler(testPassword, authguard.New(), authsessiontest.New(), "test", func() string { return "" }, authsession.NewTickets(), authsession.NewTickets(), raw, true, cmdStore, worktreeManager, settingsStore, workStore, workOps, workEngine, agentRoleStore, scheduleStore, scheduler, cliAuthService, cliProfiles, cliupdate.NewService(slog.Default(), nil, nil), cloudLinks, restarter, NewUpdater(checker, installer))
+	h := NewRPCHandler(testPassword, authguard.New(), authsessiontest.New(), "test", func() string { return "" }, noLANAddresses, 0, authsession.NewTickets(), authsession.NewTickets(), raw, true, cmdStore, worktreeManager, settingsStore, workStore, workOps, workEngine, agentRoleStore, scheduleStore, scheduler, cliAuthService, cliProfiles, cliupdate.NewService(slog.Default(), nil, nil), cloudLinks, restarter, NewUpdater(checker, installer))
 	server := httptest.NewServer(h)
 
 	// No deadline of its own: every read and write is bounded individually (see
@@ -648,6 +649,15 @@ func newMinimalTestHandler(t *testing.T, password string, remoteURL func() strin
 
 func newMinimalTestHandlerWith(t *testing.T, password string, remoteURL func() string, sessions SessionStore, tickets PreviewTickets, loginTickets LoginTickets) *RPCHandler {
 	t.Helper()
+	return newMinimalTestHandlerWithLAN(t, password, remoteURL, noLANAddresses, 0, sessions, tickets, loginTickets)
+}
+
+// noLANAddresses stands in for a lanaddr.Monitor wherever a test is not about
+// LAN addresses, so that none depends on this machine's network interfaces.
+func noLANAddresses() ([]lanaddr.Address, error) { return nil, nil }
+
+func newMinimalTestHandlerWithLAN(t *testing.T, password string, remoteURL func() string, lanAddresses func() ([]lanaddr.Address, error), port int, sessions SessionStore, tickets PreviewTickets, loginTickets LoginTickets) *RPCHandler {
+	t.Helper()
 	dataDir := t.TempDir()
 	workDir := t.TempDir()
 	cmdStore, _ := command.NewStore(dataDir)
@@ -664,7 +674,7 @@ func newMinimalTestHandlerWith(t *testing.T, password string, remoteURL func() s
 	workOps.SetRunRecorder(scheduler)
 
 	cliProfiles := cliprofile.NewStore(t.TempDir(), t.TempDir())
-	h := NewRPCHandler(password, authguard.NewFrozen(), sessions, "test", remoteURL, tickets, loginTickets, &rawCapabilitiesStub{}, true, cmdStore, worktreeManager, settingsStore, workStore, workOps, work.NewEngine(workStore, work.DefaultMaxNudges), agentRoleStore, scheduleStore, scheduler, cliauth.NewService(slog.Default(), cliProfiles), cliProfiles, cliupdate.NewService(slog.Default(), nil, nil), nil, restart.New(restarttest.Executable(workDir)), NewUpdater(&fakeReleaseChecker{}, &fakeInstaller{}))
+	h := NewRPCHandler(password, authguard.NewFrozen(), sessions, "test", remoteURL, lanAddresses, port, tickets, loginTickets, &rawCapabilitiesStub{}, true, cmdStore, worktreeManager, settingsStore, workStore, workOps, work.NewEngine(workStore, work.DefaultMaxNudges), agentRoleStore, scheduleStore, scheduler, cliauth.NewService(slog.Default(), cliProfiles), cliProfiles, cliupdate.NewService(slog.Default(), nil, nil), nil, restart.New(restarttest.Executable(workDir)), NewUpdater(&fakeReleaseChecker{}, &fakeInstaller{}))
 	t.Cleanup(h.Stop)
 	return h
 }

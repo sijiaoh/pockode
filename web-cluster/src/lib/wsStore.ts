@@ -7,6 +7,8 @@ import {
 	type ConnectionLiveness,
 	credentialParams,
 	getWebSocketUrl,
+	type LanAddresses,
+	type LanAddressesChangedNotification,
 	restartRefusedReason,
 	watchConnectionLiveness,
 } from "@pockode/shared";
@@ -122,6 +124,16 @@ interface RPCActions
 		callback: (params: CloudLinkChangedNotification) => void,
 	) => Promise<{ id: string; status: CloudLinkStatus }>;
 	cloudLinkUnsubscribe: (id: string) => Promise<void>;
+	/**
+	 * Follow the machine's LAN addresses and the cluster's port: the reply is
+	 * them now, and `callback` gets every `lan_addresses.changed` after it, each
+	 * the whole list. A node's LAN URL is one of these addresses with the
+	 * node's own port (`lanUrl`). Dies with the connection, like the cloud link.
+	 */
+	lanAddressesSubscribe: (
+		callback: (params: LanAddressesChangedNotification) => void,
+	) => Promise<{ id: string; lan: LanAddresses }>;
+	lanAddressesUnsubscribe: (id: string) => Promise<void>;
 }
 
 interface WSState {
@@ -169,11 +181,30 @@ const internal: InternalState = {
 	liveness: null,
 };
 
+/** What each namespace this page follows pushes as `<namespace>.changed`. */
+interface SubscriptionNotifications {
+	cloud_link: CloudLinkChangedNotification;
+	lan_addresses: LanAddressesChangedNotification;
+}
+
+type SubscriptionNamespace = keyof SubscriptionNotifications;
+
 /** By subscription id; a subscription lives as long as its connection. */
-const cloudLinkCallbacks = new Map<
-	string,
-	(params: CloudLinkChangedNotification) => void
->();
+const subscriptionCallbacks: {
+	[K in SubscriptionNamespace]: Map<
+		string,
+		(params: SubscriptionNotifications[K]) => void
+	>;
+} = {
+	cloud_link: new Map(),
+	lan_addresses: new Map(),
+};
+
+function clearSubscriptions(): void {
+	for (const callbacks of Object.values(subscriptionCallbacks)) {
+		callbacks.clear();
+	}
+}
 
 /**
  * A subscription id. The server shares one id space among all its clients
@@ -187,9 +218,51 @@ function subscriptionId(): string {
 }
 
 function handleNotification(method: string, params: unknown): void {
-	if (method === "cloud_link.changed") {
-		const changed = params as CloudLinkChangedNotification;
-		cloudLinkCallbacks.get(changed.id)?.(changed);
+	const namespace = method.endsWith(".changed")
+		? method.slice(0, -".changed".length)
+		: null;
+	if (namespace === null || !Object.hasOwn(subscriptionCallbacks, namespace)) {
+		return;
+	}
+	// A namespace's callbacks take the notification it pushes, which is what
+	// arrived under its method.
+	const callbacks = subscriptionCallbacks[
+		namespace as SubscriptionNamespace
+	] as Map<string, (params: unknown) => void>;
+	callbacks.get((params as { id: string }).id)?.(params);
+}
+
+/**
+ * Sends `<namespace>.subscribe` with a fresh id, `callback` registered under
+ * it before the request: a change can be notified before the reply arrives.
+ */
+async function openSubscription<K extends SubscriptionNamespace, R>(
+	namespace: K,
+	callback: (params: SubscriptionNotifications[K]) => void,
+): Promise<{ id: string; result: R }> {
+	const client = internal.client;
+	if (!client) throw new Error("Not connected");
+	const callbacks = subscriptionCallbacks[namespace];
+	const id = subscriptionId();
+	callbacks.set(id, callback);
+	try {
+		const result: R = await client.request(`${namespace}.subscribe`, { id });
+		return { id, result };
+	} catch (err) {
+		callbacks.delete(id);
+		throw err;
+	}
+}
+
+async function closeSubscription(
+	namespace: SubscriptionNamespace,
+	id: string,
+): Promise<void> {
+	subscriptionCallbacks[namespace].delete(id);
+	try {
+		await internal.client?.request(`${namespace}.unsubscribe`, { id });
+	} catch {
+		// The connection may be gone, and the subscription with it.
 	}
 }
 
@@ -208,7 +281,7 @@ function releaseSocket(): void {
 	socket?.close();
 	internal.client?.rejectAllPendingRequests(CONNECTION_LOST_MESSAGE);
 	internal.client = null;
-	cloudLinkCallbacks.clear();
+	clearSubscriptions();
 }
 
 function stopLiveness(): void {
@@ -446,7 +519,7 @@ export const useWSStore = create<WSState>()((set, get) => {
 			// carry no timeout, so without this they would hang for good.
 			internal.client?.rejectAllPendingRequests(CONNECTION_LOST_MESSAGE);
 			internal.client = null;
-			cloudLinkCallbacks.clear();
+			clearSubscriptions();
 
 			const currentStatus = get().status;
 
@@ -523,31 +596,21 @@ export const useWSStore = create<WSState>()((set, get) => {
 				releaseSocket();
 			},
 			cloudLinkSubscribe: async (callback) => {
-				const client = getClient();
-				if (!client) throw new Error("Not connected");
-				const id = subscriptionId();
-				// Registered before the request: a change can be notified before
-				// the reply arrives.
-				cloudLinkCallbacks.set(id, callback);
-				try {
-					const result: { status: CloudLinkStatus } = await client.request(
-						"cloud_link.subscribe",
-						{ id },
-					);
-					return { id, status: result.status };
-				} catch (err) {
-					cloudLinkCallbacks.delete(id);
-					throw err;
-				}
+				const { id, result } = await openSubscription<
+					"cloud_link",
+					{ status: CloudLinkStatus }
+				>("cloud_link", callback);
+				return { id, status: result.status };
 			},
-			cloudLinkUnsubscribe: async (id) => {
-				cloudLinkCallbacks.delete(id);
-				try {
-					await getClient()?.request("cloud_link.unsubscribe", { id });
-				} catch {
-					// The connection may be gone, and the subscription with it.
-				}
+			cloudLinkUnsubscribe: (id) => closeSubscription("cloud_link", id),
+			lanAddressesSubscribe: async (callback) => {
+				const { id, result } = await openSubscription<
+					"lan_addresses",
+					LanAddresses
+				>("lan_addresses", callback);
+				return { id, lan: { addresses: result.addresses, port: result.port } };
 			},
+			lanAddressesUnsubscribe: (id) => closeSubscription("lan_addresses", id),
 			restartServer: async () => {
 				try {
 					await serverActions.serverRestart();
