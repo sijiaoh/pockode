@@ -21,7 +21,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@lhci/cli": "^0.16.0",
-    "concurrently": "^9.2.1",
+    "concurrently": "^10.0.0",
     "tm-grammars": "^1.32.22",
     "tm-themes": "^1.12.12",
     "yaml": "^2.9.1"
