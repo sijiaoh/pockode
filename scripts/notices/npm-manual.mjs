@@ -41,7 +41,9 @@ export const MANUAL = {
 		text: MIT("Copyright 2010 - 2014 Sami Samhuri sami@samhuri.net"),
 	},
 	"fastdom@1.0.12": {
-		source: "the License section of the package's README.md",
+		source:
+			"the License section of the package's README.md, which is the MIT License",
+		license: "MIT",
 		text: MIT("Copyright (c) 2016 Wilson Page <wilsonpage@me.com>"),
 	},
 	"khroma@2.1.0": {
