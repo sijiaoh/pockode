@@ -489,7 +489,7 @@ describe("DiffViewer syntax colours", () => {
 	// Languages shiki has no grammar for, which highlight.js still colours.
 	it.each([
 		["api/service.thrift", "struct A {}", "service S { void ping() }", "ping"],
-		["hotkeys.ahk", "a::b", '^j::Send, "hi" ; greet', "greet"],
+		["init.moon", "x = 1", 'print "hi" -- greet', "greet"],
 	])(
 		"colours %s with highlight.js",
 		async (fileName, oldLine, newLine, newText) => {

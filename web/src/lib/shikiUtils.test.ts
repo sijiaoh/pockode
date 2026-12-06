@@ -87,7 +87,7 @@ describe("getDiffLanguageFromPath", () => {
 		["src/main.rs", "rust"],
 		["Dockerfile", "docker"],
 		["api/service.thrift", "thrift"],
-		["C:\\scripts\\hotkeys.ahk", "autohotkey"],
+		["C:\\scripts\\init.moon", "moonscript"],
 		["src/App.re", "reasonml"],
 	])("resolves %s", (path, expected) => {
 		expect(getDiffLanguageFromPath(path)).toBe(expected);

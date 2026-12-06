@@ -4,3 +4,10 @@ packages:
   - "web-cluster"
 allowBuilds:
   esbuild: true
+overrides:
+  # @git-diff-view/shiki 0.1.8 (the latest) still declares shiki ^3, which
+  # would ship a second shiki beside web's own. It only calls createHighlighter,
+  # the JavaScript regex engine, codeToHast, getLanguage and loadLanguage, all
+  # unchanged in shiki 4. Keep the range in step with web's shiki, or the two
+  # split again; drop this once it declares shiki 4 itself.
+  "@git-diff-view/shiki>shiki": "^4.6.0"
