@@ -1,7 +1,6 @@
-import { canWriteClipboard } from "@pockode/shared";
+import { canWriteClipboard, useCopyToClipboard } from "@pockode/shared";
 import { Check, Copy, GitBranch, X } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import type { TurnWork } from "../../lib/turnWork";
 import { iconButtonClass } from "../ui/iconButtonClass";
 import MessageMenu from "./MessageMenu";

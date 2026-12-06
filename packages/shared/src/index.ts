@@ -25,10 +25,12 @@ export {
 	useIsInSheet,
 } from "./components/index.ts";
 export {
+	type CopyState,
 	CoverLayerContext,
 	type CoverPageBack,
 	LayerHistoryContext,
 	showModalBelowOverlays,
+	useCopyToClipboard,
 	useCoverPage,
 	useHasCoarsePointer,
 	useHasFinePointer,

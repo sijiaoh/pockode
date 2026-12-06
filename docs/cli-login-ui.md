@@ -324,8 +324,9 @@ Sign in to Claude                                   ✕
 
 Copy appears three times here and once more in *Send again*, and the app already
 has a copy on every code block and block header (`CopyButton`,
-`web/src/components/ui/`). One hook, `useCopyToClipboard`, serves all of them:
-it returns `copy(text)` and a state of idle / copied / failed.
+`web/src/components/ui/`). One hook, `useCopyToClipboard` (`@pockode/shared`),
+serves all of them, and every copy control in web-cluster too: it returns
+`copy(text)`, `reset()` and a state of idle / copied / failed.
 
 **With no clipboard, no copy.** Outside a secure context — Pockode on a LAN
 address over plain http — the browser has no clipboard API at all, and
@@ -611,9 +612,9 @@ cluster nodes.
 | `CliStatusCard` | same | One card: the header, the installation row and the account row (`CliAccountRow`, which renders the state table) — or, with stored accounts, `CliAccountList`, which owns that list's sign-out and remove dialogs ([cli-profiles-ui.md](cli-profiles-ui.md#components)); owns the one-account card's sign-out confirm |
 | `CliLoginSheet` | `web/src/components/CliLogin/` | The sheet, both flows, every phase. Takes the agent type and, where a CLI has several accounts, the `account` to sign in; the chat's way in adds an optional `sendAgain` offer (the text, whether a draft is in the way, the hand-back) |
 | `CliRefusalNotice` | `web/src/components/Chat/` | The transcript notice (auth failures and, with several accounts, usage limits — [cli-profiles-ui.md](cli-profiles-ui.md#the-notice)); asks `ChatPanel` to open the sheet, and reads live status to leave the button off an externally managed CLI |
-| `useCopyToClipboard` | `web/src/hooks/` | Copy with idle / copied / failed; the code block moves onto it |
+| `useCopyToClipboard` | `@pockode/shared`, `hooks/` | Copy with idle / copied / failed; the code block moves onto it. Shared since web-cluster's copy controls use it too |
 
-None of it is in `@pockode/shared`: `web-cluster` does not use it.
+None of the rest is in `@pockode/shared`: `web-cluster` does not use it.
 
 ## What the UI needs to read
 

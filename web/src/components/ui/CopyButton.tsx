@@ -1,6 +1,5 @@
-import { canWriteClipboard } from "@pockode/shared";
+import { canWriteClipboard, useCopyToClipboard } from "@pockode/shared";
 import { Check, Copy, X } from "lucide-react";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 
 interface Props {
 	/**

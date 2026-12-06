@@ -1,4 +1,4 @@
-import { canWriteClipboard } from "@pockode/shared";
+import { canWriteClipboard, useCopyToClipboard } from "@pockode/shared";
 import { ChevronRight, Clock, ExternalLink } from "lucide-react";
 import {
 	type MouseEvent,
@@ -7,7 +7,6 @@ import {
 	useId,
 	useState,
 } from "react";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { CollapsibleBody } from "../ui";
 
 export const primaryButtonClass =

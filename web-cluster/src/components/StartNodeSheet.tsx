@@ -1,4 +1,9 @@
-import { canWriteClipboard, Sheet, Spinner } from "@pockode/shared";
+import {
+	canWriteClipboard,
+	Sheet,
+	Spinner,
+	useCopyToClipboard,
+} from "@pockode/shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { generateNodePassword } from "../lib/nodePassword";
 import { NEUTRAL_BUTTON, PRIMARY_BUTTON } from "./buttons";
@@ -39,9 +44,7 @@ export function StartNodeSheet({
 }: StartNodeSheetProps) {
 	const inputId = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
-	const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
-		"idle",
-	);
+	const { state: copyState, copy, reset: resetCopy } = useCopyToClipboard();
 	// With no clipboard (outside a secure context) Show takes Copy's place:
 	// browsers block copying from a password field, not from a text one.
 	const copyable = canWriteClipboard();
@@ -57,7 +60,7 @@ export function StartNodeSheet({
 
 	const handleGenerate = () => {
 		onPasswordChange(generateNodePassword());
-		setCopyState("idle");
+		resetCopy();
 		// A generated password exists nowhere else, so with no Copy to take it
 		// away it is shown at once to be written down. A typed one stays masked.
 		if (!copyable) setRevealed(true);
@@ -69,14 +72,7 @@ export function StartNodeSheet({
 	// retrieve.
 	// The API can exist and still refuse (permissions, focus), so this path is
 	// real even where Copy is offered.
-	const handleCopy = async () => {
-		try {
-			await navigator.clipboard.writeText(password);
-			setCopyState("copied");
-		} catch {
-			setCopyState("failed");
-		}
-	};
+	const handleCopy = () => copy(password);
 
 	const handleSubmit = (e: React.FormEvent) => {
 		e.preventDefault();
@@ -159,7 +155,7 @@ export function StartNodeSheet({
 						value={password}
 						onChange={(e) => {
 							onPasswordChange(e.target.value);
-							setCopyState("idle");
+							resetCopy();
 						}}
 						disabled={loading}
 						className="min-h-[44px] w-full rounded-lg border border-th-border bg-th-bg-primary px-3 py-2 font-mono text-sm text-th-text-primary placeholder:text-th-text-muted focus:border-th-border-focus focus:outline-none disabled:opacity-50"

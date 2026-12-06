@@ -1,7 +1,6 @@
-import { canWriteClipboard } from "@pockode/shared";
+import { canWriteClipboard, useCopyToClipboard } from "@pockode/shared";
 import { Check, Loader2, Sparkles, X } from "lucide-react";
 import { type Ref, useEffect } from "react";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { iconButtonClass } from "../ui/iconButtonClass";
 
 interface Props {
