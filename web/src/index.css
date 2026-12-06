@@ -240,7 +240,7 @@
 	}
 }
 
-/* A body the rows inside it sit on: a subagent's Process, a command's card. */
+/* A body the rows inside it sit on: a subagent's Process. */
 @utility row-ground-secondary {
 	--row-ground: var(--th-bg-secondary);
 }

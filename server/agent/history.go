@@ -388,9 +388,6 @@ type MessageRecord struct {
 	// Answering are the posted questions this message answers; see
 	// QuestionAnswer.
 	Answering []QuestionAnswer `json:"answering,omitempty"`
-	// Command is the Pockode command this message was expanded from; see
-	// CommandInvocation.
-	Command *CommandInvocation `json:"command,omitempty"`
 	// HTMLAction is the page action this message was written from; see
 	// MessageEvent.HTMLAction.
 	HTMLAction *htmlpage.Action `json:"html_action,omitempty"`

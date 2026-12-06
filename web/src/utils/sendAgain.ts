@@ -1,6 +1,5 @@
 import type { HistorySeq, Message, UserMessage } from "../types/message";
 import { failedOnRefusal } from "./cliRefusal";
-import { formatPockodeCommand } from "./pockodeCommand";
 
 /**
  * The failed turn a sign-in was opened from. Its bubble's id alone does not
@@ -63,14 +62,4 @@ export function sendAgainMessage(
 		return undefined;
 	}
 	return asked;
-}
-
-/** What `sendAgainMessage` gives back as text. A command comes back as typed. */
-export function sendAgainText(
-	messages: readonly Message[],
-	target: SendAgainTarget,
-): string | undefined {
-	const asked = sendAgainMessage(messages, target);
-	if (!asked) return undefined;
-	return asked.command ? formatPockodeCommand(asked.command) : asked.content;
 }

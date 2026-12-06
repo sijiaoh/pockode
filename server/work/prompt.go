@@ -100,7 +100,7 @@ type promptTemplates struct {
 	WatchedStoryQuestionSettled string `yaml:"watched_story_question_settled"`
 	StepAdvanceSection          string `yaml:"step_advance_section"`
 	CurrentStepSection          string `yaml:"current_step_section"`
-	PockodeLeadCommand          string `yaml:"pockode_lead_command"`
+	PockodeLeadSkill            string `yaml:"pockode_lead_skill"`
 }
 
 var prompts promptTemplates
@@ -575,24 +575,8 @@ func BuildReopenMessage(w Work) string {
 	return base + "\n\n" + nudge
 }
 
-// BuildPockodeLeadPrompt is what /pockode-lead expands to. It lives with the
-// work prompts because it is one: it tells an agent how to drive work through
-// Pockode, and its rules have to stay in step with the ones the engine gives
-// the stories it starts. branch is where finished stories are merged (empty
-// only for BuildPockodeLeadSkill); args is what the user added after the
-// command, empty for none.
-func BuildPockodeLeadPrompt(branch, args string) string {
-	return render(prompts.PockodeLeadCommand, map[string]string{
-		"Branch": branch,
-		"Args":   args,
-	})
-}
-
-// BuildPockodeLeadSkill is the body of the built-in pockode-lead skill: the
-// same rules as BuildPockodeLeadPrompt, rendered from the same template. A
-// skill is written once rather than per invocation, so it cannot be told the
-// branch; the template tells the agent to read it, and to stop and ask when
-// HEAD is detached. Its arguments come with the CLI's skill invocation.
+// BuildPockodeLeadSkill is the body of the built-in pockode-lead skill; why it
+// is a work prompt is beside its template, pockode_lead_skill.
 func BuildPockodeLeadSkill() string {
-	return BuildPockodeLeadPrompt("", "")
+	return render(prompts.PockodeLeadSkill, nil)
 }

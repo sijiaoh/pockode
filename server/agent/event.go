@@ -1284,9 +1284,6 @@ type MessageEvent struct {
 	// — and this is the structured copy a client draws the bubble from, so a
 	// bubble never has to parse the prose back apart.
 	Answering []QuestionAnswer
-	// Command is the Pockode command the user typed, when Content is what it
-	// expanded to rather than what they wrote. See CommandInvocation.
-	Command *CommandInvocation
 	// HTMLAction is what a page in the chat sent on the reader's press, when
 	// Content is the text the agent was written from it (htmlpage.ActionText)
 	// rather than anything the reader typed. Still the user's message: it
@@ -1303,15 +1300,6 @@ type MessageEvent struct {
 	ObservedAt time.Time
 }
 
-// CommandInvocation is a Pockode command as the user typed it: the name without
-// its slash ("pockode-lead"), and whatever followed it. It is what they sent,
-// and nothing more — the prompt the agent read is the message's Content, and
-// what the command's template says today may no longer be what it said then.
-type CommandInvocation struct {
-	Name string `json:"name"`
-	Args string `json:"args,omitempty"`
-}
-
 func (MessageEvent) EventType() EventType { return EventTypeMessage }
 func (MessageEvent) isAgentEvent()        {}
 
@@ -1323,7 +1311,6 @@ func (e MessageEvent) ToRecord() MessageRecord {
 		Meta:        e.Meta,
 		Answering:   e.Answering,
 		MessageID:   e.MessageID,
-		Command:     e.Command,
 		HTMLAction:  e.HTMLAction,
 		Attachments: e.Attachments,
 		ObservedAt:  optionalTime(e.ObservedAt),

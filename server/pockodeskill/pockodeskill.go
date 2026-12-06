@@ -1,7 +1,8 @@
 // Package pockodeskill is the source of the pockode-* skills that ship inside
 // the server binary, built in memory so a body can be rendered from a template
-// the server also uses elsewhere. One SKILL.md serves both Claude and Codex; the
-// format and why it is so are in docs/pockode-skills.md.
+// that lives beside the rules it has to stay in step with. One SKILL.md serves
+// both Claude and Codex; the format and why it is so are in
+// docs/pockode-skills.md.
 package pockodeskill
 
 import (
@@ -39,6 +40,10 @@ type Skill struct {
 	Summary string
 	// Body is the Markdown after the frontmatter.
 	Body string
+	// NeedsGit marks a skill that means nothing outside a git repository. It is
+	// not part of the SKILL.md: Pockode's chat refuses /<name> there before the
+	// agent sees it, and the command palette leaves it out.
+	NeedsGit bool
 }
 
 // Description is what the skill's frontmatter says it is for.
@@ -63,9 +68,10 @@ func (s Skill) SKILLMarkdown() []byte {
 func Skills() []Skill {
 	return []Skill{
 		{
-			Name:    "pockode-lead",
-			Summary: "Hand this agent the lead of the development agreed in this chat: it drives the work to completion through Pockode stories, merging each one, instead of implementing it itself.",
-			Body:    work.BuildPockodeLeadSkill(),
+			Name:     "pockode-lead",
+			Summary:  "Hand this agent the lead of the development agreed in this chat: it drives the work to completion through Pockode stories, merging each one, instead of implementing it itself.",
+			Body:     work.BuildPockodeLeadSkill(),
+			NeedsGit: true,
 		},
 	}
 }

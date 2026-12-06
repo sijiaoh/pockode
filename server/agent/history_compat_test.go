@@ -48,7 +48,7 @@ type legacyEventRecord struct {
 	ResolvedAt            *time.Time          `json:"resolved_at,omitempty"`
 	ObservedAt            *time.Time          `json:"observed_at,omitempty"`
 	Answering             []QuestionAnswer    `json:"answering,omitempty"`
-	Command               *CommandInvocation  `json:"command,omitempty"`
+	Command               *legacyCommand      `json:"command,omitempty"`
 	HTMLAction            *htmlpage.Action    `json:"html_action,omitempty"`
 	Attachments           []FileBlock         `json:"attachments,omitempty"`
 	Origin                MessageOrigin       `json:"origin,omitempty"`
@@ -71,6 +71,14 @@ type legacyEventRecord struct {
 	Explanation           string              `json:"explanation,omitempty"`
 	PlanID                string              `json:"plan_id,omitempty"`
 	ProviderMessageID     string              `json:"provider_message_id,omitempty"`
+}
+
+// legacyCommand is the Pockode command a message record named when the server
+// still expanded /pockode-* itself, frozen here because the type it was written
+// through is gone. See TestDecodeRecord_ReadsAMessageExpandedFromACommand.
+type legacyCommand struct {
+	Name string `json:"name"`
+	Args string `json:"args,omitempty"`
 }
 
 // wireCompatCase is one wire value with every field its type has set — so a
@@ -216,11 +224,9 @@ func wireCompatCases() []wireCompatCase {
 		},
 		{
 			name: "message",
-			wire: MessageRecord{Content: "do it", ObservedAt: &at, Answering: answering,
-				Command: &CommandInvocation{Name: "pockode-lead", Args: "x"}, HTMLAction: action,
+			wire: MessageRecord{Content: "do it", ObservedAt: &at, Answering: answering, HTMLAction: action,
 				Attachments: attachments, Origin: MessageOriginSystem, MessageID: "m1", Subtype: "kickoff", Meta: meta},
-			legacy: legacyEventRecord{Type: EventTypeMessage, Content: "do it", ObservedAt: &at, Answering: answering,
-				Command: &CommandInvocation{Name: "pockode-lead", Args: "x"}, HTMLAction: action,
+			legacy: legacyEventRecord{Type: EventTypeMessage, Content: "do it", ObservedAt: &at, Answering: answering, HTMLAction: action,
 				Attachments: attachments, Origin: MessageOriginSystem, MessageID: "m1", Subtype: "kickoff", Meta: meta},
 		},
 		{
@@ -415,6 +421,31 @@ func TestDecodeRecord_IgnoresFieldsTheTypeDoesNotHave(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, DoneRecord{}) {
 		t.Errorf("decoded %#v, want an empty DoneRecord", got)
+	}
+}
+
+// TestDecodeRecord_ReadsAMessageExpandedFromACommand: a server that still
+// expanded /pockode-* itself wrote the expanded prompt as the content and what
+// the user typed as `command`. Such a message now reads as a plain user message
+// of that content — the prompt is what the agent read — and the command is
+// dropped, since nothing draws it any more.
+func TestDecodeRecord_ReadsAMessageExpandedFromACommand(t *testing.T) {
+	line, err := json.Marshal(legacyEventRecord{
+		Type:      EventTypeMessage,
+		Content:   "You lead the development…",
+		Command:   &legacyCommand{Name: "pockode-lead", Args: "API first"},
+		MessageID: "m1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeRecord(line)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := MessageRecord{Content: "You lead the development…", MessageID: "m1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("decoded %#v, want %#v", got, want)
 	}
 }
 

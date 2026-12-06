@@ -96,3 +96,66 @@ func TestMountSkills_NoneWithoutPockodesTools(t *testing.T) {
 		t.Errorf("wrote into the data dir (%v); want nothing written", err)
 	}
 }
+
+func TestSkillMention(t *testing.T) {
+	tests := []struct {
+		name, text, want string
+	}{
+		{"bare", "/pockode-x", "$pockode-x"},
+		{"args", "/pockode-x API first\nthen UI", "$pockode-x API first\nthen UI"},
+		{"not a given skill", "/pockode-y go", "/pockode-y go"},
+		{"name run on", "/pockode-xy", "/pockode-xy"},
+		{"other slash command", "/review", "/review"},
+		{"not at the start", "run /pockode-x", "run /pockode-x"},
+		{"a path, not a name", "/pockode-x/SKILL.md", "/pockode-x/SKILL.md"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := skillMention(tt.text, testSkills); got != tt.want {
+				t.Errorf("skillMention(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+// What Codex reads is $<skill>, and only in a session that was given the
+// skills: one without them would be handed a mention of nothing.
+func TestSendMessage_InvokesAGivenSkillTheCodexWay(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		disableMCP bool
+		want       string
+	}{
+		{"given the skills", false, "$pockode-x go"},
+		{"without the skills", true, "/pockode-x go"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sess := newTestSession()
+			defer sess.cancel()
+			writer := &recordingWriteCloser{}
+			sess.stdin = writer
+			sess.opts = newThreadOpts(t)
+			sess.opts.Skills = testSkills
+			sess.opts.DisableMCP = tt.disableMCP
+			sess.stateMu.Lock()
+			sess.threadID = "thread-1"
+			sess.stateMu.Unlock()
+
+			if err := sess.SendMessage(agent.Prompt{Text: "/pockode-x go"}); err != nil {
+				t.Fatalf("SendMessage: %v", err)
+			}
+			var params struct {
+				Input []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"input"`
+			}
+			if err := json.Unmarshal(writer.waitForRequest(t, "turn/start").Params, &params); err != nil {
+				t.Fatal(err)
+			}
+			if len(params.Input) != 1 || params.Input[0].Text != tt.want {
+				t.Errorf("input = %+v, want the text %q", params.Input, tt.want)
+			}
+		})
+	}
+}

@@ -65,17 +65,6 @@ describe("restoreIntoDraft", () => {
 			"Do X instead",
 		);
 	});
-
-	it("brings a command back as the user typed it", () => {
-		expect(
-			restoreIntoDraft(draft(), [
-				message({
-					content: "expanded prompt",
-					command: { name: "pockode-lead", args: "now" },
-				}),
-			]).text,
-		).toBe("/pockode-lead now");
-	});
 });
 
 describe("isInDraft", () => {
@@ -89,7 +78,7 @@ describe("isInDraft", () => {
 });
 
 describe("commandRestoreBlocked", () => {
-	const command = message({ command: { name: "pockode-lead" } });
+	const command = message({ content: "/pockode-lead" });
 
 	it("blocks a command only behind a draft it is not already in", () => {
 		expect(commandRestoreBlocked(command, draft())).toBeUndefined();
@@ -103,10 +92,7 @@ describe("commandRestoreBlocked", () => {
 
 describe("turnRestore", () => {
 	const plain = message({ messageId: "p" });
-	const command = message({
-		messageId: "c",
-		command: { name: "pockode-lead" },
-	});
+	const command = message({ messageId: "c", content: "/pockode-lead" });
 	const answer = message({
 		messageId: "a",
 		answering: [{ request_id: "q", answers: ["Yes"], answered_at: "" }],

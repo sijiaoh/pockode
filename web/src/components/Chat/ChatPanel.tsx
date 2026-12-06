@@ -86,12 +86,11 @@ import { type CliRefusal, refusalAccounts } from "../../utils/cliRefusal";
 import { restoreIntoDraft } from "../../utils/discardedMessage";
 import { type ForkAnchor, resolveForkAnchor } from "../../utils/forkAnchor";
 import { buildForkTitle } from "../../utils/forkTitle";
-import { parsePockodeCommand } from "../../utils/pockodeCommand";
+import { invokesPockodeSkill } from "../../utils/pockodeCommand";
 import {
 	type SendAgainTarget,
 	sendAgainMessage,
 	sendAgainTarget,
-	sendAgainText,
 } from "../../utils/sendAgain";
 import CliAccountSwitchSheet from "../CliLogin/CliAccountSwitchSheet";
 import CliLoginSheet, { type SendAgainOffer } from "../CliLogin/CliLoginSheet";
@@ -549,7 +548,7 @@ function ChatPanel({
 			// files the agent cannot receive. Still the session it was sent to: this
 			// `onUpdateTitle` is the one from that render.
 			const mayBeRefused =
-				parsePockodeCommand(content) !== null || !!attachments?.length;
+				invokesPockodeSkill(content) || !!attachments?.length;
 			if (!mayBeRefused) rename?.();
 
 			setCommandError(null);
@@ -821,9 +820,7 @@ function ChatPanel({
 	const resendMessage = resendFrom
 		? sendAgainMessage(messages, resendFrom)
 		: undefined;
-	const resendText = resendFrom
-		? sendAgainText(messages, resendFrom)
-		: undefined;
+	const resendText = resendMessage?.content;
 	const handleSendAgain = useCallback(() => {
 		if (resendText === undefined) return;
 		inputActions.set(sessionId, resendText);

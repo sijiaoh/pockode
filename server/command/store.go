@@ -1,5 +1,6 @@
 // Package command manages slash command history, the builtin command
-// definitions, and Pockode's own commands (see docs/pockode-commands.md).
+// definitions, and Pockode's own commands — its built-in skills, invoked as
+// /pockode-<name> (see docs/pockode-commands.md).
 package command
 
 import (
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pockode/server/filestore"
+	"github.com/pockode/server/pockodeskill"
 )
 
 // namePattern validates slash command names per Claude Code naming conventions.
@@ -126,8 +128,9 @@ func (s *Store) List(isGitRepo bool) []Command {
 		return sorted[i].UsedAt.After(sorted[j].UsedAt)
 	})
 
+	skills := pockodeskill.Skills()
 	seen := make(map[string]bool)
-	commands := make([]Command, 0, len(sorted)+len(PockodeCommands)+len(BuiltinCommands))
+	commands := make([]Command, 0, len(sorted)+len(skills)+len(BuiltinCommands))
 	for _, rc := range sorted {
 		if strings.HasPrefix(rc.Name, PockodePrefix) && !isOfferedPockode(rc.Name, isGitRepo) {
 			// Sent before the prefix was Pockode's, a command since removed, or
@@ -139,9 +142,9 @@ func (s *Store) List(isGitRepo bool) []Command {
 		commands = append(commands, newCommand(rc.Name))
 	}
 
-	for _, cmd := range PockodeCommands {
-		if !seen[cmd.Name] && isOfferedPockode(cmd.Name, isGitRepo) {
-			commands = append(commands, newCommand(cmd.Name))
+	for _, skill := range skills {
+		if !seen[skill.Name] && offered(skill, isGitRepo) {
+			commands = append(commands, newCommand(skill.Name))
 		}
 	}
 
@@ -156,13 +159,13 @@ func (s *Store) List(isGitRepo bool) []Command {
 }
 
 func isOfferedPockode(name string, isGitRepo bool) bool {
-	cmd, ok := findPockode(name)
-	return ok && (isGitRepo || !cmd.needsGit)
+	skill, ok := findPockode(name)
+	return ok && offered(skill, isGitRepo)
 }
 
 func newCommand(name string) Command {
-	if cmd, ok := findPockode(name); ok {
-		return Command{Name: name, IsPockode: true, Description: cmd.Description}
+	if skill, ok := findPockode(name); ok {
+		return Command{Name: name, IsPockode: true, Description: skill.Summary}
 	}
 	return Command{Name: name, IsBuiltin: slices.Contains(BuiltinCommands, name)}
 }

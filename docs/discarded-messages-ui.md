@@ -35,9 +35,9 @@ send it again. Inside the bubble rather than beside it, so the row's alignment
 (the `…` slot, the avatar) is untouched, and a screen reader reads it right after
 the content.
 
-The other shapes a message takes carry the same line at their bottom, muted: a
-[Pockode command](pockode-commands.md#how-it-is-drawn) row and another agent's
-answer. A system message's collapsed line ends in `· not read`.
+The other shape a user message takes carries the same line at its bottom,
+muted: another agent's answer. A system message's collapsed line ends in
+`· not read`.
 
 ## 3. At the end of the stopped turn
 
@@ -100,8 +100,8 @@ return as chips without uploading.
   file already there by id is not either. Pressing twice repeats nothing, and
   after a reload — the draft keeps its text and loses its files — a press brings
   back only the files.
-- **A command only into an empty input.** A Pockode command is recognised only
-  as a whole message, so appended to other words it would go out as plain text.
+- **A command only into an empty input.** A Pockode command runs only when it
+  starts the message, so appended to other words it would go out as plain text.
   Behind a draft, the menu row is disabled with the reason, and the turn's button
   stays pressable and says the reason under itself when pressed (a touch screen
   has no tooltip): *Clear the input first. A command only runs as a whole

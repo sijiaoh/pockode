@@ -2178,7 +2178,7 @@ which are `1rem`:
 
 | Role | Budget | Sections |
 |---|---|---|
-| main | `clamp(8 lines, 45% of the transcript, cap)` — cap 20 lines on a coarse primary pointer, 30 otherwise | Output, Content, Change, Matches, Results, Page, Result, *Outcome · after the turn*, *Output so far*, the `ExitPlanMode` plan, a permission card's *Proposed change*, a file's diff in [the turn's changes](#the-turns-changes), a subagent's report, a thought's text and its *Full reasoning*, a command's *Sent to the agent*, the body of a system, raw, command-output or work-event message, a question record's body |
+| main | `clamp(8 lines, 45% of the transcript, cap)` — cap 20 lines on a coarse primary pointer, 30 otherwise | Output, Content, Change, Matches, Results, Page, Result, *Outcome · after the turn*, *Output so far*, the `ExitPlanMode` plan, a permission card's *Proposed change*, a file's diff in [the turn's changes](#the-turns-changes), a subagent's report, a thought's text and its *Full reasoning*, the body of a system, raw, command-output or work-event message, a question record's body |
 | supporting | 8 lines | Command, File / Files (several paths, or one folded under a result), Parameters, Request, a search's arguments, *Returned to the agent*, *Fetched output*, Error, a permission card's *Raw input*, a subagent's prompt |
 | none | never cut | the `TodoWrite` checklist, and a Codex `Plan` row's (a single file's path line on its own is not a section at all) |
 
@@ -2862,7 +2862,7 @@ key it was opened with:
 | `<run>:result` | a tool row's outcome, live or final — *Output so far* and *Output* share it, so an open viewer carries on into the result |
 | `<run>:plan` · `card:<toolUseId>:plan` · `card:<toolUseId>:change` | the row's plan; a permission card's plan and *Proposed change*, apart from the row's because both can be on screen |
 | `turn:<run>:<path>:<index>` | a diff in [the turn's changes](#the-turns-changes) — a Codex change can list one path twice |
-| `report:<run>` · `thought:<hash>` · `sent:<message>` | a subagent's report; a thought's text and its *Full reasoning*, each keyed by a hash of its opening (200 characters, or its first six lines if they end sooner) so it carries over from the turn's tail into its row; a command's *Sent to the agent* |
+| `report:<run>` · `thought:<hash>` | a subagent's report; a thought's text and its *Full reasoning*, each keyed by a hash of its opening (200 characters, or its first six lines if they end sooner) so it carries over from the turn's tail into its row |
 | `system:<part>` · `raw:<part>` · `command-output:<part>` · `event:<message>` | a system, raw or command-output message's body; a work event's message |
 | `question:<request>` | a question record — the viewer shows the question, not its options |
 
@@ -2902,8 +2902,7 @@ props for it: `subtitle`, drawn under the title, and `initialFocusRef`.
 - **Title**: the row's own summary, `Bash · pnpm test`, `Read · ToolSection.tsx`
   (`toolSummaryLine`) — a subagent's report and a permission card's blocks take
   their row's too, and the plan its row title. The rest name themselves:
-  `<tool> · <file name>` for a diff in the turn's changes, `Reasoning`,
-  `/<command> · Sent to the agent`.
+  `<tool> · <file name>` for a diff in the turn's changes, and `Reasoning`.
 - **Subject**: what the tool acted on, in full, for the tools that act on one
   thing (`fullScreenSubject`) — `Bash`'s command, a file tool's path, the
   `Grep` / `Glob` pattern, the `WebFetch` URL, the `WebSearch` query. It is
@@ -2930,7 +2929,7 @@ props for it: `subtitle`, drawn under the title, and `initialFocusRef`.
 
 | Kind | Drawn | Wrap switch | Opens at |
 |---|---|---|---|
-| output (`Bash`, plain text results, *Sent to the agent*) | by the line, virtualized; colour kept; a result with attachments as its text alone, the images left to the transcript | the viewer's own, **on** | the end if the block is read from its end, else the top |
+| output (`Bash`, plain text results) | by the line, virtualized; colour kept; a result with attachments as its text alone, the images left to the transcript | the viewer's own, **on** | the end if the block is read from its end, else the top |
 | code (`Read`, a `Write`'s content, JSON) | by the line, virtualized; shiki colours | the viewer's own, **off** | the top |
 | a diff (`Edit`, `MultiEdit`, a Codex change) | `ProposedChange`, whole | the transcript's remembered one (`diffSettingsStore`) | the top |
 | files (`Glob`, `Grep`'s file lists) | by the row, virtualized; **every** path, each with *Open* | none | the top |
@@ -3149,7 +3148,7 @@ guessing:
 
 | Container | Sets |
 |---|---|
-| a subagent's Process body, a Pockode command's card | `row-ground-secondary` (`--row-ground: var(--th-bg-secondary)`) |
+| a subagent's Process body | `row-ground-secondary` (`--row-ground: var(--th-bg-secondary)`) |
 | a pending permission card | `--row-tint` (its 10% warning wash) and `--row-frame` (its outline's colour) |
 
 The card needs the frame restated because its outline is painted under a child
@@ -5151,7 +5150,7 @@ the view.
 #### The action message
 
 What reaches the agent is a **user message with a structured page action**:
-the `message` record, origin user, with one field added, as `command` is:
+the `message` record, origin user, with one field added, as `answering` is:
 
 ```jsonc
 {

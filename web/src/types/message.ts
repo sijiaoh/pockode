@@ -734,11 +734,6 @@ export interface UserMessage {
 	 */
 	answering?: QuestionAnswerRecord[];
 	/**
-	 * The Pockode command the user typed, when `content` is the prompt it
-	 * expanded to. The row is drawn from this; `content` is what the agent read.
-	 */
-	command?: PockodeCommandInvocation;
-	/**
 	 * The files the user sent with the message, each described by its
 	 * `attachment_id` through `attachment.get` (a raster image then loads
 	 * from the description's `raw_path`). On the sender's echo these are
@@ -753,15 +748,6 @@ export interface UserMessage {
 	 * the server and empty on the sender's echo until its record arrives.
 	 */
 	htmlAction?: HtmlAction;
-}
-
-/**
- * A Pockode command as the user typed it: the name without its slash
- * ("pockode-lead") and whatever followed it, absent when nothing did.
- */
-export interface PockodeCommandInvocation {
-	name: string;
-	args?: string;
 }
 
 export interface AssistantMessage {

@@ -58,7 +58,7 @@ cliupdate/              # AI CLI 新版本检查与更新（跑 CLI 自己的 up
 cloudcred/              # 机器凭据 cloud.json（OS 用户配置目录下、本 OS 用户的所有进程共享；只对签发它的 cloud 使用，见 docs/code/cloud-account.md）
 cloudlogin/             # 关联 / 解除关联本机：RFC 8628 device flow 与吊销（flow.go）为一份实现，两个前端——`pockode login` / `pockode logout`（Linker）与运行中进程替 UI 跑 flow 的 Service（`cloud_link.*` RPC，见 docs/code/cloud-account.md）
 commitdraft/            # 为暂存内容起草提交信息：提示词 + 一次性 AI 调用，每次调用记为一个 helper session（见 docs/git.md#drafting-a-commit-message、docs/helper-sessions.md）
-command/                # 命令存储 + Pockode 命令（`/pockode-*` 的解析与展开，见 docs/pockode-commands.md）
+command/                # 命令存储 + Pockode 命令（`/pockode-*` 即内置 skill：命令面板列出它们、发送前拒绝未知名或本项目跑不了的名，消息原样交给 CLI，见 docs/pockode-commands.md）
 contents/               # 文件内容获取
 datadir/                # 数据目录的独占锁（lock.go：启动时 `datadir.Lock` 取 `<dataDir>/server.lock` 的 OS 锁，第二个服务器拒绝启动；进程退出即释放，重启前手动释放，见 docs/projects/data-model.md#atomic-persistence）；默认数据目录（<work>/.pockode）自带的 .gitignore（首行标记在时归 Pockode 管理、每次启动覆盖为当前版本的内容，用户删掉标记即接管，见 docs/projects/data-model.md）
 filestore/              # 文件存储基础设施（原子写 / 文件锁 / JSONL / 变更监听）

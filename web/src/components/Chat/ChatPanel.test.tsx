@@ -2463,8 +2463,9 @@ describe("ChatPanel", () => {
 				'Unknown Pockode command "/pockode-foo"',
 			);
 			expect(textarea).toHaveValue("/pockode-foo do it");
+			// The echo is taken back: only the input holds the text now.
 			expect(
-				screen.queryByRole("button", { name: /\/pockode-foo/ }),
+				screen.queryByText("/pockode-foo do it", { ignore: "textarea" }),
 			).not.toBeInTheDocument();
 
 			await user.click(screen.getByRole("button", { name: "Dismiss error" }));
@@ -6855,10 +6856,7 @@ describe("ChatPanel", () => {
 			const user = userEvent.setup();
 			mockState.page = stoppedWith(
 				fx.msg("Start", { message_id: "m-1" }),
-				fx.msg("expanded prompt", {
-					message_id: "m-2",
-					command: { name: "pockode-lead", args: "now" },
-				}),
+				fx.msg("/pockode-lead now", { message_id: "m-2" }),
 			);
 			render(<ChatPanel {...defaultProps} />);
 			await waitForHistoryLoad();

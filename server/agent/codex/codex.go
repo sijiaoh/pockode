@@ -339,7 +339,11 @@ func (s *appSession) SendMessage(prompt agent.Prompt) error {
 	for _, a := range images {
 		input = append(input, map[string]interface{}{"type": "localImage", "path": a.Path})
 	}
-	if text := agent.AppendNote(prompt.Text, agent.AttachedFilesNote(byPath)); text != "" {
+	text := prompt.Text
+	if s.opts.SkillsRoot() != "" {
+		text = skillMention(text, s.opts.Skills)
+	}
+	if text := agent.AppendNote(text, agent.AttachedFilesNote(byPath)); text != "" {
 		input = append(input, map[string]interface{}{"type": "text", "text": text})
 	}
 

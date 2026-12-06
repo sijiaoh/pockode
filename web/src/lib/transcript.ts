@@ -18,7 +18,6 @@ import type {
 	PermissionStatus,
 	PermissionUpdate,
 	PlanStep,
-	PockodeCommandInvocation,
 	QuestionAnswerRecord,
 	QuestionRecordStatus,
 	RecordedAccount,
@@ -156,15 +155,6 @@ function normalizeRecordedAccount(raw: unknown): RecordedAccount | undefined {
 	return typeof mark?.profile_id === "string"
 		? { agent, profileId: mark.profile_id }
 		: { agent };
-}
-
-/** A message's `command`, kept only when it names one. */
-function normalizeCommand(raw: unknown): PockodeCommandInvocation | undefined {
-	const fields = raw as Record<string, unknown> | null | undefined;
-	if (typeof fields?.name !== "string" || !fields.name) return undefined;
-	return typeof fields.args === "string" && fields.args
-		? { name: fields.name, args: fields.args }
-		: { name: fields.name };
 }
 
 /** A message's `html_action`, kept only when it names a page and an action. */
@@ -778,7 +768,6 @@ function userMessage(
 	const origin = normalizeOrigin(m.origin);
 	const anchorSeq = node.item.last_seq ?? node.item.seq;
 	const attachments = parseFileBlocks(m.attachments);
-	const command = normalizeCommand(m.command);
 	const htmlAction = normalizeHtmlAction(m.html_action);
 	const answering =
 		Array.isArray(m.answering) && m.answering.length > 0
@@ -799,7 +788,6 @@ function userMessage(
 			: {}),
 		...(origin === "agent" ? { source: origin } : {}),
 		...(answering ? { answering } : {}),
-		...(command ? { command } : {}),
 		...(attachments ? { attachments } : {}),
 		...(htmlAction ? { htmlAction } : {}),
 		...(m.discarded ? { discarded: true } : {}),

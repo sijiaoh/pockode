@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AssistantMessage, Message, UserMessage } from "../types/message";
-import { sendAgainTarget, sendAgainText } from "./sendAgain";
+import { sendAgainMessage, sendAgainTarget } from "./sendAgain";
 
 function user(overrides: Partial<UserMessage> = {}): UserMessage {
 	return {
@@ -29,21 +29,11 @@ function failed(
 	};
 }
 
-describe("sendAgainText", () => {
+describe("sendAgainMessage", () => {
 	it("gives back the message the latest turn failed on", () => {
-		expect(sendAgainText([user(), failed()], { messageId: "a1" })).toBe(
-			"fix the build",
-		);
-	});
-
-	it("gives back a command as typed, not the prompt it expanded to", () => {
-		const command = user({
-			content: "Lead the work just discussed.",
-			command: { name: "pockode-lead", args: "backend first" },
-		});
-		expect(sendAgainText([command, failed()], { messageId: "a1" })).toBe(
-			"/pockode-lead backend first",
-		);
+		expect(
+			sendAgainMessage([user(), failed()], { messageId: "a1" })?.content,
+		).toBe("fix the build");
 	});
 
 	it("offers nothing on a turn the conversation has moved past", () => {
@@ -53,18 +43,25 @@ describe("sendAgainText", () => {
 			user({ id: "u2" }),
 			failed("a2"),
 		];
-		expect(sendAgainText(messages, { messageId: "a1" })).toBeUndefined();
-		expect(sendAgainText(messages, { messageId: "a2" })).toBe("fix the build");
+		expect(
+			sendAgainMessage(messages, { messageId: "a1" })?.content,
+		).toBeUndefined();
+		expect(sendAgainMessage(messages, { messageId: "a2" })?.content).toBe(
+			"fix the build",
+		);
 	});
 
 	it("offers nothing for words the user never typed", () => {
 		for (const source of ["system", "agent"] as const) {
 			expect(
-				sendAgainText([user({ source }), failed()], { messageId: "a1" }),
+				sendAgainMessage([user({ source }), failed()], { messageId: "a1" })
+					?.content,
 			).toBeUndefined();
 		}
 		expect(
-			sendAgainText([user({ source: "user" }), failed()], { messageId: "a1" }),
+			sendAgainMessage([user({ source: "user" }), failed()], {
+				messageId: "a1",
+			})?.content,
 		).toBe("fix the build");
 		const answer = user({
 			answering: [
@@ -77,14 +74,14 @@ describe("sendAgainText", () => {
 			],
 		});
 		expect(
-			sendAgainText([answer, failed()], { messageId: "a1" }),
+			sendAgainMessage([answer, failed()], { messageId: "a1" })?.content,
 		).toBeUndefined();
 		const action = user({
 			content: 'Page action "go" from p2:\n{}',
 			htmlAction: { page: "p2", action: "go", data: {} },
 		});
 		expect(
-			sendAgainText([action, failed()], { messageId: "a1" }),
+			sendAgainMessage([action, failed()], { messageId: "a1" })?.content,
 		).toBeUndefined();
 	});
 
@@ -103,7 +100,7 @@ describe("sendAgainText", () => {
 		const target = sendAgainTarget([asked, retrying], "a1");
 
 		const replayed = [asked, failed("replayed", { anchorSeq: 9 })];
-		expect(sendAgainText(replayed, target)).toBe("fix the build");
+		expect(sendAgainMessage(replayed, target)?.content).toBe("fix the build");
 
 		const later = [
 			asked,
@@ -111,7 +108,7 @@ describe("sendAgainText", () => {
 			user({ id: "u2", anchorSeq: 10, content: "next" }),
 			failed("again"),
 		];
-		expect(sendAgainText(later, target)).toBeUndefined();
+		expect(sendAgainMessage(later, target)?.content).toBeUndefined();
 	});
 
 	// Signed in from a retry's notice: the turn may yet succeed, and sending its
@@ -123,11 +120,11 @@ describe("sendAgainText", () => {
 			authFailure: undefined,
 		});
 		expect(
-			sendAgainText([user(), running], { messageId: "a1" }),
+			sendAgainMessage([user(), running], { messageId: "a1" })?.content,
 		).toBeUndefined();
 		const otherFailure = failed("a1", { authFailure: undefined });
 		expect(
-			sendAgainText([user(), otherFailure], { messageId: "a1" }),
+			sendAgainMessage([user(), otherFailure], { messageId: "a1" })?.content,
 		).toBeUndefined();
 	});
 
@@ -146,15 +143,15 @@ describe("sendAgainText", () => {
 				},
 			],
 		});
-		expect(sendAgainText([user(), claude], { messageId: "a1" })).toBe(
-			"fix the build",
-		);
+		expect(
+			sendAgainMessage([user(), claude], { messageId: "a1" })?.content,
+		).toBe("fix the build");
 		const codex = failed("a1", {
 			authFailure: undefined,
 			usageLimit: { agent: "codex", profileId: "" },
 		});
-		expect(sendAgainText([user(), codex], { messageId: "a1" })).toBe(
-			"fix the build",
-		);
+		expect(
+			sendAgainMessage([user(), codex], { messageId: "a1" })?.content,
+		).toBe("fix the build");
 	});
 });

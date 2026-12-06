@@ -57,10 +57,10 @@ is a live fact.
 The two speakers get different entry points, because only one of them still
 has a bubble.
 
-- **The user's rows** — bubbles, Pockode command lines, another agent's answer —
-  reserve a **36px slot beside the bubble, on the inside** (left of it), 8px
-  clear, 44px of the row's width in all. In the slot stands a `MoreHorizontal`
-  `…`; pressing it opens a `Sheet` in which fork is a row.
+- **The user's rows** — bubbles and another agent's answer — reserve a
+  **36px slot beside the bubble, on the inside** (left of it), 8px clear, 44px
+  of the row's width in all. In the slot stands a `MoreHorizontal` `…`;
+  pressing it opens a `Sheet` in which fork is a row.
 - **The agent's messages** have no bubble: the text runs the full reading width,
   and a **turn-end row** under it holds Copy and Fork — no `…`, since the
   menu would hold nothing the row does not (*The agent's turn-end row*, below).
@@ -167,10 +167,9 @@ Two levels, and they are what makes the slot steady:
   and the agent's `fork_support` is not `"none"`. A session that can never fork
   should not pay 44px a row for a glyph that will never come.
 - **Message level.** Inside such a session every **user** row draws the slot:
-  settled bubbles, sending ones, the one-line
-  [Pockode command](pockode-commands.md#how-it-is-drawn) rows and another
-  agent's answer. Only what stands in the slot differs. The reason is constant
-  geometry: a message going from sending to settled does not move a pixel.
+  settled bubbles, sending ones, and another agent's answer. Only what stands
+  in the slot differs. The reason is constant geometry: a message going from
+  sending to settled does not move a pixel.
 
 The second row the menu holds, *Restore to input* on a message a Stop threw away
 ([discarded-messages-ui.md](discarded-messages-ui.md#4-in-the-menu)), needs no
@@ -309,10 +308,7 @@ files that say which is which: `utils/messageActions.ts` answers the first,
   which render as a collapsed one-line event rather than a bubble) get none.
   They are not conversation turns; they are Pockode's own annotations, and there
   is nothing a user does *to* one, and they draw no slot either (*Which rows
-  reserve a slot*). A
-  [Pockode command](pockode-commands.md) is not one of these, although it is
-  drawn as a line too: the user sent it, so its origin is theirs and it has a
-  menu like any bubble.
+  reserve a slot*).
 - A message still `sending` or `streaming` gets none either — it is not yet a
   turn. Its place is held all the same — the user's slot, the agent's turn-end
   slot with the tail line in it — which is what lets the actions arrive when the
@@ -382,11 +378,8 @@ runs before the fork sheet's effect, so the page lock is never held twice.)
    lines, prefixed by its role — `You`, or the agent's label from
    `AGENT_TYPE_INFO` (`Claude` / `Codex`). The user picked it from a scrolling
    transcript on a phone; showing it back is how they confirm they hit the
-   right one. A [Pockode command](pockode-commands.md#how-it-is-drawn) is
-   quoted as typed (`/pockode-lead …`), not as the prompt it expanded to, which
-   opens the same way every time. The preview does not say whether the quoted
-   message is the last one kept or the first one left behind; the sentence
-   under it does.
+   right one. The preview does not say whether the quoted message is the last
+   one kept or the first one left behind; the sentence under it does.
 2. **What is cut**, one line, with the real count — messages as the user sees
    them. History pages in from the bottom, so everything after the cut point is
    loaded by definition and the count is exact however far back the user has
@@ -515,10 +508,6 @@ Three things to be exact about:
   several writers; `InputBar` is still the only thing that shows it.
 - **It does not happen on an assistant anchor.** That message is kept by the
   fork, so there is nothing to hand back.
-- **A command comes back as typed.** A message that invoked a
-  [Pockode command](pockode-commands.md#how-it-is-drawn) holds the prompt the
-  command expanded to, but the draft is `/name args`: sending the prompt itself
-  would skip the command, and it is not what the user wrote.
 - **It does not focus the input on a coarse pointer.** `InputBar` focuses on a
   session change only for a fine pointer, deliberately: a software keyboard
   springing up would cover the conversation the user just opened. Restoring a

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/pockode/server/pockodeskill"
 )
 
 // useAged records a command and rewinds its timestamp, on disk as well as in
@@ -45,8 +47,8 @@ func TestList_EmptyStore(t *testing.T) {
 	commands := store.List(true)
 
 	var want []Command
-	for _, cmd := range PockodeCommands {
-		want = append(want, Command{Name: cmd.Name, IsPockode: true, Description: cmd.Description})
+	for _, skill := range pockodeskill.Skills() {
+		want = append(want, Command{Name: skill.Name, IsPockode: true, Description: skill.Summary})
 	}
 	for _, name := range BuiltinCommands {
 		want = append(want, Command{Name: name, IsBuiltin: true})
@@ -216,8 +218,8 @@ func TestUse_TrimsOldEntries(t *testing.T) {
 	store.Use("final")
 
 	commands := store.List(true)
-	if len(commands) > maxRecentCommands+len(PockodeCommands)+len(BuiltinCommands) {
-		t.Errorf("expected at most %d commands, got %d", maxRecentCommands+len(PockodeCommands)+len(BuiltinCommands), len(commands))
+	if len(commands) > maxRecentCommands+len(pockodeskill.Skills())+len(BuiltinCommands) {
+		t.Errorf("expected at most %d commands, got %d", maxRecentCommands+len(pockodeskill.Skills())+len(BuiltinCommands), len(commands))
 	}
 
 	// Verify newest entry is kept

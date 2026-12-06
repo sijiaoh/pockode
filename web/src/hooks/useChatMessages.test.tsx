@@ -351,50 +351,6 @@ describe("useChatMessages", () => {
 		expect(reply.openedAt).toBe(Date.parse("2026-01-01T00:00:01Z"));
 	});
 
-	// Drawn from what was typed until the record brings the prompt the agent
-	// was actually sent.
-	it("echoes a Pockode command as the command and fills in its prompt from the record", async () => {
-		let reply: () => void = () => {};
-		mockState.sendMessage.mockReturnValueOnce(
-			new Promise<void>((resolve) => {
-				reply = resolve;
-			}),
-		);
-
-		const { latest, send } = renderSendProbe();
-		await waitFor(() => expect(latest.messages.length).toBeGreaterThan(0));
-
-		let sending: Promise<boolean> = Promise.resolve(false);
-		act(() => {
-			sending = send.current("/pockode-lead backend first");
-		});
-
-		const echo = () =>
-			latest.messages.find((m) => m.role === "user" && m.command);
-		expect(echo()).toMatchObject({
-			content: "",
-			command: { name: "pockode-lead", args: "backend first" },
-		});
-
-		// A parse of its own, so the test can tell whose the row ends up with.
-		const [, id] = mockState.sendMessage.mock.calls[0];
-		let record = msg("");
-		await act(async () => {
-			record = broadcastRecord(id, "Lead the work…", {
-				command: { name: "pockode-lead", args: "server's parse" },
-			});
-			reply();
-			await sending;
-		});
-
-		expect(echo()).toMatchObject({
-			id,
-			content: "Lead the work…",
-			command: { name: "pockode-lead", args: "server's parse" },
-			anchorSeq: record.seq,
-		});
-	});
-
 	// The server writes an answering message's body, so the echo starts empty
 	// and takes the body from its record.
 	it("fills an answer's echo with the body the server wrote", async () => {
@@ -557,7 +513,9 @@ describe("useChatMessages", () => {
 
 		expect(ok).toBe(false);
 		expect(
-			latest.messages.find((m) => m.role === "user" && m.command),
+			latest.messages.find(
+				(m) => m.role === "user" && m.content === "/pockode-lead",
+			),
 		).toBeDefined();
 		expect(latest.messages.at(-1)).toMatchObject({
 			role: "assistant",

@@ -335,11 +335,6 @@ export interface MessageRecord {
 	 */
 	answering?: QuestionAnswer[];
 	/**
-	 * Command is the Pockode command this message was expanded from; see
-	 * CommandInvocation.
-	 */
-	command?: CommandInvocation;
-	/**
 	 * HTMLAction is the page action this message was written from; see
 	 * MessageEvent.HTMLAction.
 	 */
@@ -826,17 +821,6 @@ export interface QuestionAnswer {
 	 * Every moment that can be absent is a pointer instead (see ObserveAt).
 	 */
 	answered_at: string;
-}
-
-/**
- * CommandInvocation is a Pockode command as the user typed it: the name without
- * its slash ("pockode-lead"), and whatever followed it. It is what they sent,
- * and nothing more — the prompt the agent read is the message's Content, and
- * what the command's template says today may no longer be what it said then.
- */
-export interface CommandInvocation {
-	name: string;
-	args?: string;
 }
 
 /**

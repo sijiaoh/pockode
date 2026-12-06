@@ -165,16 +165,6 @@ func (c *Client) SendMessage(ctx context.Context, sessionID, content string, att
 	})
 }
 
-// SendCommand is SendMessage for a Pockode command: content is the prompt the
-// command expanded to, which is what the agent reads and what the record holds,
-// and cmd is what the user typed. It is still the user's message — the origin
-// is theirs, so it forks and drives a work like any other.
-func (c *Client) SendCommand(ctx context.Context, sessionID, content string, cmd agent.CommandInvocation, attachments []agent.Attachment, messageID string) (Sent, error) {
-	return c.sendOnce(ctx, sessionID, messageID, func() (Sent, error) {
-		return c.sendEvent(ctx, sessionID, agent.MessageEvent{Content: content, Command: &cmd, MessageID: messageID}, attachments)
-	})
-}
-
 // SendHTMLAction is SendMessage for something a page in the chat sent on the
 // reader's press. It is the user's message like any other — refused while a
 // permission request is open, folded into a running turn — but its content is

@@ -787,7 +787,7 @@ typed message's path — refused while a permission request is open (with
 running turn, handed to the work engine after a successful send. Its content
 is `htmlpage.ActionText` (`Page action "approve" from p3:` and the data on the
 next line), and its record carries the structured copy as `html_action
-{page, action, data}`, as a command's carries `command`; the sender reads both off that record, like
+{page, action, data}`; the sender reads both off that record, like
 every other subscriber.
 The contract and the UI around it are in
 [tool-call-ui.md](../tool-call-ui.md#sending-to-the-agent); how a page sends,
@@ -2660,7 +2660,7 @@ work_context: |
 | `watched_story_question_settled` | A watched story's question stopped waiting | `Title`, `ID`, `SessionID`, `Questions` (each: `Header`, `Question`, `RequestID`, `Outcome`) |
 | `step_advance_section` | Step advance | `PrevStep`, `TotalSteps`, `CurrentStep`, `StepPrompt`, `ID` |
 | `current_step_section` | Initial step display | `CurrentStep`, `TotalSteps`, `StepPrompt`, `ID` |
-| `pockode_lead_command` | The [`/pockode-lead`](../pockode-commands.md#pockode-lead) command, sent as the user's message; with `Branch` empty, the body of the built-in [`pockode-lead` skill](../pockode-skills.md#pockode-lead) | `Branch`, `Args` |
+| `pockode_lead_skill` | The body of the built-in [`pockode-lead` skill](../pockode-skills.md#pockode-lead), which the user invokes as [`/pockode-lead`](../pockode-commands.md#pockode-lead) | — |
 
 ### Rendering
 
