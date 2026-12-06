@@ -33,6 +33,15 @@ export interface LanAddresses {
 	port: number;
 }
 
+/**
+ * What reading a machine's LAN addresses came to, as each frontend's
+ * `useLanAddressesSubscription` follows it and `ConnectPanel` draws it.
+ */
+export type LanAddressesRead =
+	| { kind: "reading" }
+	| { kind: "addresses"; lan: LanAddresses }
+	| { kind: "failed"; error: string };
+
 /** The addresses as they are now, never a delta. */
 export interface LanAddressesChangedNotification extends LanAddresses {
 	id: string;

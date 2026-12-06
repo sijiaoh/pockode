@@ -36,7 +36,7 @@ beforeEach(() => {
 
 describe("useLanAddressesSubscription", () => {
 	it("follows the machine onto another network without asking again", async () => {
-		const { result } = renderHook(() => useLanAddressesSubscription());
+		const { result } = renderHook(() => useLanAddressesSubscription(true));
 		await waitFor(() =>
 			expect(result.current.read).toEqual({ kind: "addresses", lan: WIFI }),
 		);
@@ -50,7 +50,7 @@ describe("useLanAddressesSubscription", () => {
 	// A dropped socket says nothing about the addresses; the screen keeps
 	// showing them until the next snapshot.
 	it("keeps the addresses through a disconnect", async () => {
-		const { result } = renderHook(() => useLanAddressesSubscription());
+		const { result } = renderHook(() => useLanAddressesSubscription(true));
 		await waitFor(() =>
 			expect(result.current.read).toEqual({ kind: "addresses", lan: WIFI }),
 		);
@@ -64,7 +64,7 @@ describe("useLanAddressesSubscription", () => {
 		lanAddressesSubscribe.mockRejectedValueOnce(
 			new Error("list network interfaces: boom"),
 		);
-		const { result } = renderHook(() => useLanAddressesSubscription());
+		const { result } = renderHook(() => useLanAddressesSubscription(true));
 		await waitFor(() =>
 			expect(result.current.read).toEqual({
 				kind: "failed",
