@@ -16,7 +16,7 @@
 		"test:browser": "vitest run --config vitest.browser.config.ts"
 	},
 	"dependencies": {
-		"@git-diff-view/react": "^0.0.35",
+		"@git-diff-view/react": "^0.1.0",
 		"@git-diff-view/shiki": "^0.0.35",
 		"@pockode/shared": "workspace:*",
 		"@tailwindcss/vite": "^4.1.18",
