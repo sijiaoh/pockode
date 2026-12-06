@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/google/uuid"
 
@@ -1657,6 +1658,44 @@ func TestReviewerSettingsArgs(t *testing.T) {
 	}
 	if again, err := reviewerSettingsArgs(opts); err != nil || !slices.Equal(again, args) {
 		t.Errorf("second launch: args %v, err %v; want %v", again, err, args)
+	}
+}
+
+// A session with Pockode's tools is handed its skills in its own directory,
+// laid out where Claude looks under an --add-dir and apart from the attachment
+// store's; a reviewer and a session without the tools get none.
+func TestSkillArgs(t *testing.T) {
+	skills := fstest.MapFS{"pockode-x/SKILL.md": {Data: []byte("x"), Mode: 0o644}}
+	opts := agent.StartOptions{DataDir: t.TempDir(), SessionID: "s1", Skills: skills}
+	args, err := skillArgs(opts)
+	if err != nil {
+		t.Fatalf("skillArgs: %v", err)
+	}
+	root := opts.SkillsRoot()
+	if !slices.Equal(args, []string{"--add-dir", root}) {
+		t.Fatalf("args = %v, want --add-dir %s", args, root)
+	}
+	if root == attachmentDir(opts) {
+		t.Errorf("skills share the attachment store's directory %s", root)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, ".claude", "skills", "pockode-x", "SKILL.md")); err != nil || string(data) != "x" {
+		t.Errorf("SKILL.md = %q, %v; want the skill's", data, err)
+	}
+	// Every launch writes them again, over what the last one left.
+	if again, err := skillArgs(opts); err != nil || !slices.Equal(again, args) {
+		t.Errorf("second launch: args %v, err %v; want %v", again, err, args)
+	}
+
+	for name, opts := range map[string]agent.StartOptions{
+		"permission reviewer": {DataDir: t.TempDir(), SessionID: "r1", Skills: skills, PermissionReviewer: true},
+		"without MCP":         {DataDir: t.TempDir(), SessionID: "s1", Skills: skills, DisableMCP: true},
+	} {
+		if args, err := skillArgs(opts); err != nil || args != nil {
+			t.Errorf("%s: args %v, err %v; want none", name, args, err)
+		}
+		if _, err := os.Stat(filepath.Join(opts.DataDir, "sessions")); !os.IsNotExist(err) {
+			t.Errorf("%s: wrote into its data dir (%v); want nothing written", name, err)
+		}
 	}
 }
 

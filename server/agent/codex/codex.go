@@ -194,6 +194,10 @@ func (a *Agent) Start(ctx context.Context, opts agent.StartOptions) (agent.Sessi
 		sess.Close()
 		return nil, startupError(startCtx, "answer the app-server handshake", err)
 	}
+	if err := sess.mountSkills(startCtx); err != nil {
+		sess.Close()
+		return nil, startupError(startCtx, "load Pockode's skills", err)
+	}
 	if err := sess.openThread(startCtx); err != nil {
 		sess.Close()
 		return nil, startupError(startCtx, "open a thread", err)

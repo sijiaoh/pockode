@@ -14,6 +14,7 @@ import (
 	"github.com/pockode/server/chatstream"
 	"github.com/pockode/server/cliprofile"
 	"github.com/pockode/server/logger"
+	"github.com/pockode/server/pockodeskill"
 	"github.com/pockode/server/projection"
 	"github.com/pockode/server/session"
 )
@@ -488,6 +489,7 @@ func (m *Manager) GetOrCreateProcess(ctx context.Context, meta session.SessionMe
 		// reviewer one: the kind is fixed when the session is created.
 		PermissionReviewer: meta.IsPermissionReviewer(),
 		Profile:            cliprofile.Select(profileID),
+		Skills:             pockodeskill.FS(),
 		PlanSeed:           m.planSeed(meta),
 		OnUsage:            m.usageRecorder(sessionID),
 	}

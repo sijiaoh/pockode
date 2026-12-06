@@ -239,6 +239,30 @@ func reviewerSettingsArgs(opts agent.StartOptions) ([]string, error) {
 	return []string{"--settings", path}, nil
 }
 
+// skillsDir is where, under a directory given with --add-dir, Claude looks for
+// skills: <dir>/.claude/skills/<name>/SKILL.md (claude 2.1.337).
+var skillsDir = filepath.Join(".claude", "skills")
+
+// skillArgs installs the built-in pockode-* skills for this launch and hands
+// them to the CLI, by the session's skill root as one more --add-dir. The name
+// Claude gives a skill so loaded is its directory's, unprefixed —
+// pockode-lead, where --plugin-dir would have made it pockode:pockode-lead —
+// and it is there on --resume as on a new session. Measured on claude 2.1.337.
+//
+// A session that gets no skills (agent.StartOptions.SkillsRoot) gets no args. A
+// permission reviewer would have none anyway: its --disable-slash-commands
+// turns off every skill, an added directory's included.
+func skillArgs(opts agent.StartOptions) ([]string, error) {
+	root := opts.SkillsRoot()
+	if root == "" {
+		return nil, nil
+	}
+	if err := agent.InstallSkills(root, skillsDir, opts.Skills); err != nil {
+		return nil, fmt.Errorf("install pockode skills: %w", err)
+	}
+	return []string{"--add-dir", root}, nil
+}
+
 // buildArgs assembles every CLI flag that follows from the session's own state.
 // The MCP config flag is added by Start instead: it needs a file written to
 // disk, which this must stay free of to be worth testing.
@@ -334,6 +358,13 @@ func (a *Agent) Start(ctx context.Context, opts agent.StartOptions) (agent.Sessi
 		return nil, err
 	}
 	claudeArgs = append(claudeArgs, settingsArgs...)
+
+	skillDirArgs, err := skillArgs(opts)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	claudeArgs = append(claudeArgs, skillDirArgs...)
 
 	// Add MCP config for work management tools (unless disabled for testing).
 	// The proxy must reach the single running server, whose server.json lives in

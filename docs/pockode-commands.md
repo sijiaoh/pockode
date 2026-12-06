@@ -207,7 +207,13 @@ The template is `pockode_lead_command` in `server/work/prompts.yaml`, rendered
 by `work.BuildPockodeLeadPrompt(branch, args)`. It lives with the work prompts
 because it is one: it tells an agent how to drive work through Pockode, and its
 rules have to stay in step with those the engine gives the stories it starts.
-It is fixed in code for now. Users cannot edit it.
+It is fixed in code for now. Users cannot edit it. The built-in `pockode-lead`
+skill is rendered from the same template
+([pockode-skills.md](pockode-skills.md#pockode-lead)); with no branch, the
+template tells the agent to read the branch itself. This server-side expansion
+is kept for now and is to be removed by a later change, which leaves the
+skill as the one form of `pockode-lead`
+([pockode-skills.md](pockode-skills.md#pockode-lead-is-still-expanded-by-the-server-for-now)).
 
 What the agent is told, in short: split the agreed work into stories sized as
 single units; create each with a role from `agent_role_list` filtered to
