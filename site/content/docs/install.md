@@ -1,6 +1,6 @@
 ---
 title: Install options and platforms
-description: Supported systems, installing to another directory or a pinned version, upgrading, uninstalling, and what Windows needs.
+description: Supported systems and browsers, installing to another directory or a pinned version, upgrading, uninstalling, and what Windows needs.
 linkTitle: Install options
 weight: 40
 ---
@@ -16,6 +16,10 @@ weight: 40
 | Windows | x64 (also Windows 11 on Arm) | `pockode-windows-amd64.exe` |
 
 Windows 10 on Arm cannot run x64 programs and is not supported. Each file is the whole program, web app included. Pockode also needs `git` for its Git and worktree features, and the `claude` or `codex` CLI, which it can install from the app if the machine has `npm`.
+
+## Browsers
+
+The app opens in {{< browsers >}}, or anything newer. On an iPhone or iPad, Safari's version is the iOS version, and on an iOS older than the one above every other browser runs on Safari's engine too: update iOS first.
 
 ## macOS and Linux
 
