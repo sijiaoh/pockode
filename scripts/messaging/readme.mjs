@@ -15,11 +15,11 @@ const ROOT = join(import.meta.dirname, "../..");
 const SOURCE = join(ROOT, "site/data/messaging.yaml");
 const README = join(ROOT, "README.md");
 
-/** "A, B and C" — the README's list style, no serial comma. */
-const joinAnd = (items) =>
+/** "A, B and C" (or "A, B or C") — the README's list style, no serial comma. */
+const joinWith = (items, word = "and") =>
 	items.length < 2
 		? items.join("")
-		: `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+		: `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`;
 
 /** A value as an HTML attribute's text, for the README's `<img>` tags. */
 const attr = (text) =>
@@ -60,7 +60,13 @@ const BLOCKS = {
 		m.quickstart.next,
 	],
 	platforms: (m) => [
-		`Runs on ${joinAnd(m.platforms.map((p) => `${p.name} (${p.arch})`))}.`,
+		`Runs on ${joinWith(m.platforms.map((p) => `${p.name} (${p.arch})`))}.`,
+	],
+	browsers: (m) => [
+		`The app opens in ${joinWith(
+			m.browsers.map((b) => `${b.name} ${b.version}`),
+			"or",
+		)}, or anything newer.`,
 	],
 	pillars: (m) => m.pillars.map((p) => `- **${p.title}** — ${p.description}`),
 	screenshots: (m) => [

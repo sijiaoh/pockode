@@ -3,6 +3,8 @@ name: Frontend
 # Every frontend project shares one pnpm workspace, so a change to the shared
 # package or to the root lockfile can break any of them: the filters below
 # cover the whole workspace rather than a single project's directory.
+# site/data/messaging.yaml is watched too: web's tests hold its `browsers`
+# (the documented browser floor) to the Vite and Tailwind floors.
 # (The list is repeated because GitHub Actions does not support YAML anchors.)
 on:
   push:
@@ -17,6 +19,7 @@ on:
       - "pnpm-lock.yaml"
       - ".node-version"
       - "scripts/notices/**"
+      - "site/data/messaging.yaml"
       - ".github/workflows/frontend.yml"
   pull_request:
     branches: [main]
@@ -30,6 +33,7 @@ on:
       - "pnpm-lock.yaml"
       - ".node-version"
       - "scripts/notices/**"
+      - "site/data/messaging.yaml"
       - ".github/workflows/frontend.yml"
   workflow_dispatch:
 

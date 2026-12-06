@@ -33,3 +33,9 @@ jsdom 完全没有这个实现。它一律返回不匹配，也就是每个 shee
 
 `web` 的 `vitest.setup.ts`（替换 jsdom 的 `Blob`）这里没有对应物：本项目不碰
 `Blob`，也没有 Node 类型的测试入口。
+
+## 浏览器底线
+
+与 `web` 共用一份：版本只写在 `site/data/messaging.yaml` 的 `browsers` 里，
+`web/tests/browserFloor.test.ts` 也拿本项目的 Vite / Tailwind 比对它。比底线新的
+运行时 API 先做特性检测，规则见 [web/AGENTS.md](../web/AGENTS.md#浏览器底线)。

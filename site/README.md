@@ -146,7 +146,9 @@ creates; protection rules on it are optional.
   height (the logo is an SVG). `hugo.yaml` mounts
   `static/marketing` as assets for it, beside the default `static` mount.
 - Shortcodes for content: `{{</* install */>}}` (the install box, at most one
-  per page), `{{</* shot "phone-story" */>}}` (a screenshot; its alt text is
+  per page), `{{</* browsers */>}}` (the supported browser floor as an inline
+  list, from `browsers` in the messaging source),
+  `{{</* shot "phone-story" */>}}` (a screenshot; its alt text is
   `images.screenshots` in the messaging source), `{{</* architecture */>}}` and
   `{{</* callout title="…" */>}}`. Write a screenshot with `shot`, never as a
   markdown image, which gets no WebP and no dimensions.
@@ -181,10 +183,12 @@ live — and that run checks and [deploys](#deploying) like any other.
 
 The site's messaging comes from [`data/messaging.yaml`](data/messaging.yaml):
 the site-wide description, the tagline, the pillars, the install commands, the
-license line and the alt texts of the pictures (`images`). The README and the
-marketing assets read the same file, and its header comment gives the rules for
-writing it. On the site it reaches every page, not just the home page: the
-shell (`head.html`, `header.html`, `footer.html`) takes the name, tagline,
+license line, the supported browser floor (`browsers`, which web's tests hold
+to what the frontends' toolchain targets) and the alt texts of the pictures
+(`images`). The README and the marketing assets read the same file, and its
+header comment gives the rules for writing it. On the site it reaches every
+page, not just the home page: the shell (`head.html`, `header.html`,
+`footer.html`) takes the name, tagline,
 subtitle, repository, cloud sign-in address (`cloud`) and license from it, the
 `install` shortcode puts the same install box in the docs as on the home page,
 and the changelog builds its GitHub links from `repo`. To change the copy, edit
@@ -222,7 +226,8 @@ the privacy policy — are written in their own Markdown, and each fact in them
 has one page: the trust model is `/security/`'s, so `SECURITY.md` and any docs
 page that touches the password or the relay link there instead of restating
 it. Where a page needs words the source already holds, it uses a shortcode
-rather than copying them (`install` for the commands).
+rather than copying them (`install` for the commands, `browsers` for the
+browser floor).
 
 CI also checks the site's copy: `pnpm run check:messaging` (the *Messaging*
 workflow) holds the home page to its word budget and scans everything under

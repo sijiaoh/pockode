@@ -129,6 +129,12 @@ describe("MyComponent", () => {
 });
 ```
 
+## 浏览器底线
+
+支持的最低浏览器版本只写在 `site/data/messaging.yaml` 的 `browsers` 里（README 与 pockode.com 的 install 页从那里读），**别在任何别处复述版本号**。底线由 Vite 与 Tailwind 决定、不是我们选的（来历与 iOS 的情况见 [docs/platforms.md](../docs/platforms.md#browsers)）：升级 Vite / Tailwind，或在 `vite.config.ts` 里钉 `build.target` / `build.cssTarget`，都可能移动它；`tests/browserFloor.test.ts` 对 web 与 web-cluster 各自比对，不一致就红，按它的提示改那份列表。
+
+build target 只管语法：比底线新的**运行时 API** 不会被转译或 polyfill，用之前先做特性检测并留退路（如 `scrollend`、`navigator.userActivation`）。
+
 ## 边界
 
 ✅ **Always**: `pnpm -w run lint` + `pnpm run build` + `pnpm run test` · 函数组件 · Props 定义类型 · 直接调 HTTP API 时用 `lib/api.ts` 的 `apiUrl()` / `authHeaders()` / `fetchWithAuth()`，401 走 `logoutIfUnauthorized()`（凭证拼装与登出规则全站只有这一处） · 显示日期/时间一律用 `utils/dateTime.ts`（时长与「几分钟前」用 `utils/relativeTime.ts`），按设备时区显示（schedule 自己的时间除外）、没有时区设置；别处自己格式化日期会被 `tests/dateFormatting.test.ts` 拦下（形状与理由见 [docs/time-display-ui.md](../docs/time-display-ui.md)） · 从聊天之外把一段文字交给 agent（Git 工作区等）一律用 `hooks/usePrefillComposer.ts`：只写草稿、永不发送、永不覆盖（`prefill` 追加整条消息；`insert` 把引用的代码插在用户放置的光标处），输入框已在页面上（Git 详情层，以及 sidebar Git 列表旁（`expanded`）或抽屉下的聊天；`overlayKeepsComposer(mainAreaOverlay(…))`）时原地写入、不跳转，hook 放在能活过这次按下的 surface（页面或 bar）上，不放在选中即关闭的菜单行里；不要自己写 `inputStore`（契约见 [docs/agent-handoff-ui.md §1](../docs/agent-handoff-ui.md#1-prefill-handoff)）

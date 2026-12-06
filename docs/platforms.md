@@ -45,6 +45,22 @@ obstacle — `windows/arm64` is a first-class Go target and GitHub has offered
 a choice to the download page and a variable to every bug report, in exchange for
 something emulation already provides.
 
+## Browsers
+
+The oldest browser versions the app runs in are listed once, as `browsers` in
+[`site/data/messaging.yaml`](../site/data/messaging.yaml); the README and
+[pockode.com/docs/install](https://pockode.com/docs/install/#browsers) show
+that list, and nothing here repeats the numbers. On an iPhone or iPad, Safari's
+version is the iOS version, and on an iOS older than the listed one every other
+browser runs on Safari's engine too, so no browser there can open the app: the
+fix is an iOS update.
+
+The floor is not chosen here. It is, per browser, the newest of Vite's default
+build target and the versions Tailwind compiles its CSS for, so upgrading
+either can raise it; `web/tests/browserFloor.test.ts` fails until the list
+matches the toolchain again. It covers syntax only: a browser API newer than the
+floor is feature-detected before use ([web/AGENTS.md](../web/AGENTS.md#浏览器底线)).
+
 ## Verifying the Download
 
 Both install scripts check the file they downloaded against the `checksums.txt`

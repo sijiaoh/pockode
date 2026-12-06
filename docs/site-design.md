@@ -457,7 +457,7 @@ it.
 | 10 | `/docs/getting-started/` | Get started | `{{< install >}}` | `quickstart` in the messaging source, `docs/concept.md` |
 | 20 | `/docs/stories/` | Stories and roles | `{{< shot "phone-story" >}}` | `docs/code/work-system.md`, `docs/agent-roles-ui.md` |
 | 30 | `/docs/port-preview/` | Port Preview | `{{< shot "phone-preview" >}}` | `docs/port-preview.md` |
-| 40 | `/docs/install/` | Install options | `{{< install >}}` | `docs/platforms.md` |
+| 40 | `/docs/install/` | Install options | `{{< install >}}` | `docs/platforms.md`, `browsers` in the messaging source |
 | 50 | `/docs/cluster/` | Cluster mode | `pockode cluster -password YOUR_PASSWORD` | `docs/cluster.md` |
 | 60 | `/docs/flags/` | Command-line flags | `pockode -h` | `server/main.go`, `docs/cluster.md` |
 | 70 | `/docs/troubleshooting/` | Troubleshooting | `pockode -password YOUR_PASSWORD -log-level debug` | `docs/platforms.md`, `docs/port-preview.md` |

@@ -55,6 +55,9 @@ Scan the QR code with your phone.
 <!-- messaging:platforms -->
 Runs on macOS (Intel and Apple silicon), Linux (amd64 and arm64) and Windows (x64, also on Windows 11 on Arm).
 <!-- /messaging:platforms -->
+<!-- messaging:browsers -->
+The app opens in Chrome 111, Edge 111, Firefox 128, Safari 16.4 or Safari on iOS 16.4, or anything newer.
+<!-- /messaging:browsers -->
 Install options, verifying the download and upgrading: [platform support](docs/platforms.md). Several projects on one machine: [cluster mode](docs/cluster.md). Pre-1.0 and released often: read the [release notes](https://github.com/sijiaoh/pockode/releases) before upgrading.
 
 ## Features

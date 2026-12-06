@@ -413,8 +413,8 @@ the cluster-mode stack instead of the normal one.
 
 ## `messaging/` — README generation and copy checks
 
-The README's logo, tagline, demo GIF, quick start, platforms, features,
-screenshots and license line are generated from
+The README's logo, tagline, demo GIF, quick start, platforms, supported
+browsers, features, screenshots and license line are generated from
 [`site/data/messaging.yaml`](../site/data/messaging.yaml), the one source the
 site and the marketing assets read too. Each generated block sits between
 `<!-- messaging:NAME -->` and `<!-- /messaging:NAME -->`; everything outside

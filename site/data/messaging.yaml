@@ -81,6 +81,30 @@ platforms:
   - name: Windows
     arch: x64, also on Windows 11 on Arm
 
+# The oldest browser versions the app supports. Not a choice of ours: per
+# browser, the newest of the toolchain's floors — Vite's default build target
+# (neither frontend pins one) and the versions Tailwind compiles its CSS for —
+# so an upgrade of either can move it. `id` is the target name Vite gives the
+# browser. web/tests/browserFloor.test.ts fails when this list and the
+# toolchain disagree. Shown by the README's browsers block and the
+# {{< browsers >}} shortcode (/docs/install/).
+browsers:
+  - id: chrome
+    name: Chrome
+    version: "111"
+  - id: edge
+    name: Edge
+    version: "111"
+  - id: firefox
+    name: Firefox
+    version: "128"
+  - id: safari
+    name: Safari
+    version: "16.4"
+  - id: ios
+    name: Safari on iOS
+    version: "16.4"
+
 license:
   label: Source available
   name: O'Saasy License

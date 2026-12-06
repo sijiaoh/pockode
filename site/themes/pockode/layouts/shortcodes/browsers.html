@@ -1,0 +1,6 @@
+{{- /* {{< browsers >}}: the supported browser floor from the messaging source,
+as "Chrome 111, …, Safari 16.4 or Safari on iOS 16.4". The README's browsers
+block lists the same entries the same way. */ -}}
+{{- $list := slice -}}
+{{- range hugo.Data.messaging.browsers }}{{ $list = $list | append (printf "%s %s" .name .version) }}{{ end -}}
+{{- delimit $list ", " " or " -}}

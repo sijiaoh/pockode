@@ -1037,7 +1037,9 @@ evidence.
   runs the citation scan on `docs/**`, and its header says why it is a workflow
   of its own rather than a wider filter on `frontend.yml`. The register
   comparison is still only reached when `web/` changes; nobody has closed that
-  one.
+  one. `web/tests/browserFloor.test.ts` reads outside `web/` too — the
+  `browsers` floor in `site/data/messaging.yaml` — so that file is among
+  `frontend.yml`'s paths, and an edit to the floor alone runs the check.
 - **`--` before a vitest argument runs the whole suite instead of your file.**
   pnpm passes `--` through verbatim, and vitest's CLI parser collects everything
   after it into a bucket the CLI never reads, so those arguments are dropped in
