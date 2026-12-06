@@ -25,7 +25,7 @@
 		"@tanstack/react-virtual": "3.14.32",
 		"ansi_up": "^6.0.6",
 		"diff": "^9.0.0",
-		"highlight.js": "11.11.1",
+		"highlight.js": "11.11.2",
 		"json-rpc-2.0": "^1.7.1",
 		"lowlight": "3.3.0",
 		"lucide-react": "^1.88.0",
