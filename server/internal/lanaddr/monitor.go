@@ -66,9 +66,19 @@ func (m *Monitor) poll(ctx context.Context) {
 	defer close(m.done)
 	ticker := time.NewTicker(m.interval)
 	defer ticker.Stop()
+	// Said once when reads start failing and once when they recover, not on
+	// every poll: a lasting failure would otherwise write a warning every
+	// interval for the life of the process.
+	failing := false
 	for {
 		if _, err := m.Addresses(); err != nil {
-			slog.Warn("failed to read LAN addresses; keeping the last ones", "error", err)
+			if !failing {
+				slog.Warn("failed to read LAN addresses; keeping the last ones until a read succeeds", "error", err)
+			}
+			failing = true
+		} else if failing {
+			slog.Info("reading LAN addresses works again")
+			failing = false
 		}
 		select {
 		case <-ctx.Done():
