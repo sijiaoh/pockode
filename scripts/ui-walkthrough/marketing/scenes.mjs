@@ -83,15 +83,29 @@ async function detail(rpc, sessionId) {
 	return session;
 }
 
-/** A session's transcript records as the server holds them now. */
-async function history(rpc, sessionId) {
+/**
+ * A session's transcript items as the server holds them now, oldest first, a
+ * tool's nested items right after it: the order its records were written in.
+ */
+async function transcript(rpc, sessionId) {
 	const id = `marketing-${++watch}`;
-	const result = await rpc.call("chat.messages.subscribe", {
+	let page = await rpc.call("chat.messages.subscribe", {
 		id,
 		session_id: sessionId,
 	});
 	await rpc.call("chat.messages.unsubscribe", { id });
-	return result.history;
+	const pages = [page];
+	while (page.has_more) {
+		page = await rpc.call("chat.messages.history", {
+			session_id: sessionId,
+			before_seq: page.next_before_seq,
+		});
+		pages.unshift(page);
+	}
+	const flat = (item) => [item, ...(item.tool?.children ?? []).flatMap(flat)];
+	return pages.flatMap((p) =>
+		p.turns.flatMap((turn) => turn.items.flatMap(flat)),
+	);
 }
 
 /** A work item's detail: the item, its comments, children and questions. */
@@ -128,8 +142,8 @@ async function untilParked(rpc, sessionId, name) {
 	await until(`an agent to reach ${name}`, () => existsSync(parked));
 	const pending = readFileSync(parked, "utf8");
 	await until(`${name}'s running call to reach the server`, async () => {
-		const last = (await history(rpc, sessionId)).at(-1);
-		return last?.type === "tool_call" && last.tool_use_id === pending;
+		const last = (await transcript(rpc, sessionId)).at(-1);
+		return last?.kind === "tool" && last.tool.tool_use_id === pending;
 	});
 }
 
@@ -141,14 +155,14 @@ async function untilParked(rpc, sessionId, name) {
  * shots would differ from the last run's without a word.
  */
 async function expectOneQuestionCard(rpc, sessionId) {
-	const types = (await history(rpc, sessionId)).map((record) =>
-		record.type === "tool_call" && record.tool_name.endsWith("question_post")
+	const kinds = (await transcript(rpc, sessionId)).map((item) =>
+		item.kind === "tool" && item.tool.tool_name.endsWith("question_post")
 			? "call"
-			: record.type,
+			: item.kind,
 	);
-	if (!types.includes("question_posted"))
-		throw new Error("the sort chat's history has no question_posted record");
-	if (types.indexOf("question_posted") < types.indexOf("call"))
+	if (!kinds.includes("question"))
+		throw new Error("the sort chat's transcript has no posted question");
+	if (kinds.indexOf("question") < kinds.indexOf("call"))
 		throw new Error(
 			"the sort chat's question was recorded before its question_post call; run again",
 		);
@@ -163,13 +177,16 @@ const git = (...args) =>
  * Every server timestamp a page is sent, as the run's clock, and every
  * duration the server measured, as DURATION_MS. The server stamps sessions,
  * questions and turns with the time it really is; the page shows them as
- * times of day and ages, against a clock pinned to the same instant. An empty
- * or zero time is left alone: it means "never", which the clock would not.
- * With `remoteUrl`, the auth reply also carries it, as a server with a relay
- * would send it.
+ * times of day and ages, against a clock pinned to the same instant — and
+ * reads a running call's age against the reply's `server_time`, so that is
+ * pinned too, or every age would be how far the run is from the instant. An
+ * empty or zero time is left alone: it means "never", which the clock would
+ * not.
+ * With `remoteUrl`, every frame naming the remote URL carries it, as a server
+ * with a relay would send it.
  */
 const isTime = (key, value) =>
-	(key.endsWith("_at") || key === "since") &&
+	(key.endsWith("_at") || key === "since" || key === "server_time") &&
 	typeof value === "string" &&
 	Date.parse(value) > 0;
 
@@ -196,8 +213,12 @@ function pinFrame(message, remoteUrl) {
 		);
 	};
 	const pinned = walk(frame);
-	if (remoteUrl && typeof pinned.result?.remote_url === "string")
-		pinned.result.remote_url = remoteUrl;
+	// The auth reply, remote_url.subscribe's, and the remote_url.changed that
+	// follows the subscribe with the URL as it is then: one left at the
+	// server's "" takes the address back off the page.
+	for (const carrier of [pinned.result, pinned.params])
+		if (remoteUrl && typeof carrier?.remote_url === "string")
+			carrier.remote_url = remoteUrl;
 	return JSON.stringify(pinned);
 }
 
@@ -377,10 +398,12 @@ const SCENES = [
 			await openChat(page, shared.sort, /\d+ files changed/);
 			await scrollIntoView(shown(page, "I'll read the current ordering"));
 			await shot("chat-question");
-			// One group open, so the calls themselves are on screen.
+			// One group open, so the calls themselves are on screen: the one
+			// that edits and runs the tests. By its verbs, which every form of
+			// its summary keeps, not its file names, which a narrower one drops.
 			await page
 				.locator("button[aria-expanded]")
-				.filter({ hasText: /^Edited 2 files/ })
+				.filter({ hasText: /^Edited\b.*\bRan\b/ })
 				.first()
 				.click();
 			await settle(page);
@@ -463,12 +486,16 @@ const SCENES = [
 			try {
 				await openChat(page, shared.sort, /\d+ files changed/);
 				await openGitPanel(page);
-				const stageAll = page.getByRole("button", { name: "Stage all files" });
+				const stageAll = page.getByRole("button", {
+					name: /^Stage all \d+ unstaged files?$/,
+				});
 				await stageAll.waitFor();
 				await settle(page);
 				await shot("git-changes");
 				await stageAll.click();
-				const commit = page.getByRole("button", { name: /^Commit \(\d+\)$/ });
+				const commit = page.getByRole("button", {
+					name: /^Commit \d+ files?$/,
+				});
 				await commit.waitFor();
 				await commit.click();
 				// On a phone the sidebar it was opened from is a dialog too.
@@ -484,6 +511,11 @@ const SCENES = [
 				await shot("commit-sheet", { tap: commitButton });
 				await commitButton.click();
 				await sheet.waitFor({ state: "detached" });
+				// The log is the panel's History, beside the Changes the commit
+				// left with nothing in it.
+				await page
+					.getByRole("button", { name: "History", exact: true })
+					.click();
 				await shown(page, COMMIT_MESSAGE).waitFor();
 				await settle(page);
 				await shot("committed");
@@ -571,8 +603,8 @@ async function setup({ rpc }) {
 	/** Until the story has heard of `n` closed tasks, and acted on it. */
 	const untilStoryHeard = (n) =>
 		until(`the story to hear of ${n} closed tasks`, async () => {
-			const closed = (await history(rpc, shared.storySession)).filter(
-				(r) => r.subtype === "child_done",
+			const closed = (await transcript(rpc, shared.storySession)).filter(
+				(item) => item.message?.subtype === "child_done",
 			);
 			return (
 				closed.length === n &&
