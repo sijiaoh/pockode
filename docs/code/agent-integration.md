@@ -3255,8 +3255,9 @@ one is in the integration suite. A command approval is asked *before* the comman
 runs, so it needs nothing working from the sandbox. A file change does:
 `apply_patch` verifies its target through Codex's sandbox helper — bubblewrap on
 Linux — so on a host that restricts unprivileged user namespaces
-(`kernel.apparmor_restrict_unprivileged_userns=1`, the Ubuntu 24.04 default) the
-patch fails while merely *reading* the file, long before an approval is needed. No
+(`kernel.apparmor_restrict_unprivileged_userns=1`, the default since Ubuntu
+24.04) the patch fails while merely *reading* the file, long before an approval
+is needed. No
 prompt works around that, so the file-change path is pinned by unit tests against
 captured payloads and reproducing it live means a privileged container.
 
