@@ -85,7 +85,7 @@ jobs:
 
       # Taken by the deploy job only after every check above has passed.
       - name: Upload the site
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: site
           path: site/public
@@ -94,7 +94,7 @@ jobs:
 
       - name: Upload the Lighthouse reports
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lighthouse
           path: site/.lighthouseci/reports
@@ -124,7 +124,7 @@ jobs:
           node-version-file: .node-version
 
       - name: Download the site
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: site
           path: public
