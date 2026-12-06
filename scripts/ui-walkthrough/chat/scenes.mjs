@@ -64,6 +64,14 @@ const ATTACHMENTS = [
 
 // --- browser side -----------------------------------------------------------
 
+// A group's summary takes the richest form its width fits, giving up the
+// names of what it did for their counts (`summaryForms`), so a group is found
+// by the verbs every form keeps. The long turn's opening group is the one
+// with searches in it; the read in it whose content is longer than a body's
+// budget is found by its path, since the summary may name the file too.
+const READS_GROUP = "Searched";
+const HANDLERS_READ = /queue\/\s*handlers\.ts/;
+
 /** A disclosure — tool row, group summary, Process, file row — by its text. */
 const disclosure = (page, text) =>
 	page.locator("button[aria-expanded]").filter({ hasText: text }).first();
@@ -163,9 +171,9 @@ async function close(target) {
 /** The transcript, as the console of a run reads it: every open row's bar. */
 async function logBars(page, label) {
 	const bars = await page.evaluate(() => {
-		const scroller = document.querySelector("[data-message-id]")?.closest(
-			".overflow-y-auto",
-		);
+		const scroller = document
+			.querySelector("[data-message-id]")
+			?.closest(".overflow-y-auto");
 		const edge = scroller?.getBoundingClientRect().top ?? 0;
 		return [...document.querySelectorAll(".row-bar")].map((bar) => ({
 			text: bar.textContent?.slice(0, 40),
@@ -190,7 +198,9 @@ async function scrollRowAbove(target, by) {
 		while (!/(auto|scroll)/.test(getComputedStyle(scroller).overflowY))
 			scroller = scroller.parentElement;
 		scroller.scrollTop +=
-			row.getBoundingClientRect().top - scroller.getBoundingClientRect().top + by;
+			row.getBoundingClientRect().top -
+			scroller.getBoundingClientRect().top +
+			by;
 	}, by);
 	await target.page().waitForTimeout(200);
 }
@@ -339,9 +349,7 @@ async function placeAt(locator, y) {
 	await locator.evaluate((el, y) => {
 		const scroller = el.closest(".overflow-y-auto");
 		scroller.scrollTop +=
-			el.getBoundingClientRect().top -
-			scroller.getBoundingClientRect().top -
-			y;
+			el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - y;
 	}, y);
 	await locator.page().waitForTimeout(200);
 }
@@ -397,13 +405,13 @@ const SCENES = [
 			const reads = await expandAndShoot(
 				page,
 				shot,
-				"Read 2 files",
+				READS_GROUP,
 				"expanded-group-reads",
 			);
 			const read = await expandAndShoot(
 				page,
 				shot,
-				"handlers.ts",
+				HANDLERS_READ,
 				"expanded-read-long",
 			);
 			// Opened in place and put back: the button turns into Show less, and
@@ -504,11 +512,11 @@ const SCENES = [
 			// A control scrolled up into view from inside a long body lands below
 			// the bar, not under it. `nearest` is how Safari and Firefox bring a
 			// focused control in; Chrome's focus() centres it, which hides this.
-			const reads = disclosure(page, "Read 2 files");
+			const reads = disclosure(page, READS_GROUP);
 			await scrollIntoView(reads);
 			await reads.click();
 			await settle(page);
-			const read = disclosure(page, "handlers.ts");
+			const read = disclosure(page, HANDLERS_READ);
 			await scrollIntoView(read);
 			await read.click();
 			await settle(page);
@@ -520,9 +528,7 @@ const SCENES = [
 			await scrollRowAbove(read, 1200);
 			const landed = await read.evaluate((button) => {
 				const bar = button.closest(".row-bar");
-				const control = bar.parentElement.querySelector(
-					".row-bar ~ * button",
-				);
+				const control = bar.parentElement.querySelector(".row-bar ~ * button");
 				control.scrollIntoView({ block: "nearest" });
 				return {
 					stuck: bar.hasAttribute("data-stuck"),
@@ -638,11 +644,11 @@ const SCENES = [
 
 			// A row kept open while its group was closed goes back into the group
 			// as it folds: the group's summary is what lands.
-			const reads = disclosure(page, "Read 2 files");
+			const reads = disclosure(page, READS_GROUP);
 			await scrollIntoView(reads);
 			await reads.click();
 			await settle(page);
-			const read = disclosure(page, "handlers.ts");
+			const read = disclosure(page, HANDLERS_READ);
 			await read.click();
 			await settle(page);
 			await page
@@ -661,7 +667,7 @@ const SCENES = [
 						button.closest(".overflow-y-auto").getBoundingClientRect().top,
 				),
 				readShown: [...document.querySelectorAll("button")].some(
-					(b) => b.textContent.includes("handlers.ts") && b.checkVisibility(),
+					(b) => b.textContent.includes("jobs/queue/") && b.checkVisibility(),
 				),
 			}));
 			console.log("fold-into-group", JSON.stringify(group));
@@ -846,7 +852,9 @@ const SCENES = [
 		name: "changes",
 		run: async ({ page, shared, shot }) => {
 			await openLongTurn(page, shared);
-			const card = page.getByText("8 files changed");
+			// The card's group, named by its spoken figures: the figures are
+			// also drawn as seen, and the turn-end row speaks them too.
+			const card = page.getByRole("group", { name: /8 files changed$/ });
 			await scrollIntoView(card);
 			await shot("changes-card");
 			await page.getByRole("button", { name: /Show \d+ more files/ }).click();
@@ -915,13 +923,20 @@ const SCENES = [
 
 			// A settled reply cannot hold a pending permission (an open turn
 			// keeps its reply streaming), so the blocked Fork a real chat can
-			// reach is `no-anchor-seq`: history records the server never
-			// addressed. Staged by taking the seqs off this chat's history.
+			// reach is `no-anchor-seq`: history the server never addressed.
+			// Staged by taking every seq — an item's, its turn's end — off the
+			// turns of the pages it sends.
+			const unaddress = (value) => {
+				if (!value || typeof value !== "object") return;
+				for (const key of Object.keys(value))
+					if (key === "seq" || key.endsWith("_seq")) delete value[key];
+					else unaddress(value[key]);
+			};
 			await page.routeWebSocket(/./, (ws) => {
 				const server = ws.connectToServer();
 				server.onMessage((message) => {
 					const data = typeof message === "string" && JSON.parse(message);
-					for (const record of data?.result?.history ?? []) delete record.seq;
+					unaddress(data?.result?.turns);
 					ws.send(data ? JSON.stringify(data) : message);
 				});
 			});
@@ -1049,7 +1064,9 @@ const SCENES = [
 			await composer(page).fill(CHAT.toolRunning.prompt);
 			sending();
 			await page.getByRole("button", { name: "Send" }).click();
-			const group = disclosure(page, "3 steps");
+			// Its summary's form depends on the width (READS_GROUP); every form
+			// leads with the call still running.
+			const group = disclosure(page, "Running");
 			await group.waitFor();
 			// The clock on the current step, which is not drawn under 3s.
 			await group.getByText(/^(\d+m )?\d+s$/).waitFor();
