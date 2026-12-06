@@ -9,11 +9,12 @@ import { STYLESHEETS } from "./sourceScan";
 // from `@pockode/shared/fonts.css`, so every stylesheet imports it and keeps no
 // stack of its own that could drift from what is actually loaded.
 describe("font stacks", () => {
-	it.each(
-		Object.entries(STYLESHEETS),
-	)("%s loads the shared fonts", (_, path) => {
-		const css = readFileSync(resolve(process.cwd(), path), "utf8");
-		expect(css).toMatch(/@import\s+"@pockode\/shared\/fonts\.css"/);
-		expect(css).not.toMatch(/--font-(sans|mono)\s*:/);
-	});
+	it.each(Object.entries(STYLESHEETS))(
+		"%s loads the shared fonts",
+		(_, path) => {
+			const css = readFileSync(resolve(process.cwd(), path), "utf8");
+			expect(css).toMatch(/@import\s+"@pockode\/shared\/fonts\.css"/);
+			expect(css).not.toMatch(/--font-(sans|mono)\s*:/);
+		},
+	);
 });

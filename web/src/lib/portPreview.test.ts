@@ -12,18 +12,12 @@ describe("parsePort", () => {
 		expect(parsePort(input)).toBe(port);
 	});
 
-	it.each([
-		"",
-		"0",
-		"00000",
-		"65536",
-		"51a3",
-		"-1",
-		"1e3",
-		"5173.0",
-	])("rejects %j", (input) => {
-		expect(parsePort(input)).toBeNull();
-	});
+	it.each(["", "0", "00000", "65536", "51a3", "-1", "1e3", "5173.0"])(
+		"rejects %j",
+		(input) => {
+			expect(parsePort(input)).toBeNull();
+		},
+	);
 });
 
 describe("previewUrl", () => {

@@ -149,22 +149,22 @@ beforeEach(() => {
 
 describe("GitWorkspace", () => {
 	// Every way back goes up from the detail on screen, at every width.
-	it.each([
-		false,
-		true,
-	])("goes up from each detail (expanded: %s)", async (expanded) => {
-		const user = userEvent.setup();
-		layout.expanded = expanded;
-		const { rerender, ...props } = renderWorkspace(TOPIC);
-		for (const [detail, name] of [
-			[TOPIC, "branch"],
-			[COMMIT, "commit"],
-		] as const) {
-			rerender(<GitWorkspace detail={detail} {...props} />);
-			await user.click(screen.getByRole("button", { name: `${name} back` }));
-			expect(goToParent).toHaveBeenLastCalledWith(upFrom(detail));
-		}
-	});
+	it.each([false, true])(
+		"goes up from each detail (expanded: %s)",
+		async (expanded) => {
+			const user = userEvent.setup();
+			layout.expanded = expanded;
+			const { rerender, ...props } = renderWorkspace(TOPIC);
+			for (const [detail, name] of [
+				[TOPIC, "branch"],
+				[COMMIT, "commit"],
+			] as const) {
+				rerender(<GitWorkspace detail={detail} {...props} />);
+				await user.click(screen.getByRole("button", { name: `${name} back` }));
+				expect(goToParent).toHaveBeenLastCalledWith(upFrom(detail));
+			}
+		},
+	);
 
 	// A detail has no room for the whole banner over its content; the whole
 	// banner, and its actions, are the sidebar's.

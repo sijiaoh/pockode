@@ -317,12 +317,16 @@ describe("date formatting", () => {
 				? [{ path, scope }]
 				: scope.map((name) => ({ path, scope: name })),
 		),
-	)("$path $scope still needs its exception", ({ path, scope }) => {
-		const hits = dateFormatting(appProgram(), appFile(path));
-		expect(
-			hits.filter((hit) => scope === "whole file" || hit.fn === scope),
-		).not.toEqual([]);
-	}, 60_000);
+	)(
+		"$path $scope still needs its exception",
+		({ path, scope }) => {
+			const hits = dateFormatting(appProgram(), appFile(path));
+			expect(
+				hits.filter((hit) => scope === "whole file" || hit.fn === scope),
+			).not.toEqual([]);
+		},
+		60_000,
+	);
 
 	it.each(CATCHES)("catches %s", (name, _source, what) => {
 		expect(cases.errors(name)).toEqual([]);

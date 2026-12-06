@@ -1333,14 +1333,13 @@ describe("ToolCallItem", () => {
 		});
 
 		// A failed edit changed nothing, and one interrupted may or may not have.
-		it.each([
-			"error",
-			"interrupted",
-			"running",
-		] as const)("shows none on a row that is %s", (status) => {
-			draw({ name: "Edit", input: edit, status });
-			expect(within(row()).queryByText(/\+2/)).toBeNull();
-		});
+		it.each(["error", "interrupted", "running"] as const)(
+			"shows none on a row that is %s",
+			(status) => {
+				draw({ name: "Edit", input: edit, status });
+				expect(within(row()).queryByText(/\+2/)).toBeNull();
+			},
+		);
 
 		it("shows nothing for an edit that changes no line", () => {
 			draw({

@@ -43,13 +43,12 @@ describe("deriveActivity", () => {
 describe("sessionActivity", () => {
 	// A row reading "Stopped" or "Closed" would be reporting the work list's
 	// business in a list that cannot act on it.
-	it.each<WorkStatus>([
-		"open",
-		"stopped",
-		"closed",
-	])("never shows a %s work's status on a session row", (status) => {
-		expect(sessionActivity(turn("idle"), work(status), 0)).toBe("idle");
-	});
+	it.each<WorkStatus>(["open", "stopped", "closed"])(
+		"never shows a %s work's status on a session row",
+		(status) => {
+			expect(sessionActivity(turn("idle"), work(status), 0)).toBe("idle");
+		},
+	);
 
 	// The other half of the same call: the wait *is* a fact about this
 	// conversation, and it is what tells the user a session they are not looking

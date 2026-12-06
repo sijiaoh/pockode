@@ -133,15 +133,14 @@ describe("what a session row says it is waiting for", () => {
 
 	// A row reading "Stopped" or "Closed" would be reporting the work list's
 	// business in a list that cannot act on it.
-	it.each<WorkStatus>([
-		"stopped",
-		"closed",
-		"open",
-	])("says nothing about a %s work", (status) => {
-		seedWork(status);
-		renderRow({ turn: turn("idle"), unread: true });
-		expect(screen.queryByLabelText(/Waiting|Stopped|Closed|Open/)).toBeNull();
-	});
+	it.each<WorkStatus>(["stopped", "closed", "open"])(
+		"says nothing about a %s work",
+		(status) => {
+			seedWork(status);
+			renderRow({ turn: turn("idle"), unread: true });
+			expect(screen.queryByLabelText(/Waiting|Stopped|Closed|Open/)).toBeNull();
+		},
+	);
 
 	// Which sessions belong to work is the server's answer, carried on the row.
 	// A plain chat session reads nothing off the work list even when an item in

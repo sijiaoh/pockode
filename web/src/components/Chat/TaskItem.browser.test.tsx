@@ -38,19 +38,20 @@ const onTheLine = (element: Element) => {
 // docs/tool-call-ui.md: on a settled row the tokens go first, whole; then the
 // report truncates; the count never yields.
 describe("a settled subagent row's figures", () => {
-	it.each([
-		360, 390,
-	])("gives the report the line at %ipx, dropping the tokens", async (width) => {
-		render(<SettledRow width={width} result={REPORT} />);
-		await act(nextFrame);
-		const count = screen.getByText("15 tool uses");
-		const report = screen.getByText(REPORT);
-		expect(onTheLine(count)).toBe(true);
-		expect(count.scrollWidth).toBeLessThanOrEqual(count.clientWidth);
-		expect(onTheLine(report)).toBe(true);
-		expect(report.getBoundingClientRect().width).toBeGreaterThan(100);
-		expect(onTheLine(screen.getByText("45.6K tokens"))).toBe(false);
-	});
+	it.each([360, 390])(
+		"gives the report the line at %ipx, dropping the tokens",
+		async (width) => {
+			render(<SettledRow width={width} result={REPORT} />);
+			await act(nextFrame);
+			const count = screen.getByText("15 tool uses");
+			const report = screen.getByText(REPORT);
+			expect(onTheLine(count)).toBe(true);
+			expect(count.scrollWidth).toBeLessThanOrEqual(count.clientWidth);
+			expect(onTheLine(report)).toBe(true);
+			expect(report.getBoundingClientRect().width).toBeGreaterThan(100);
+			expect(onTheLine(screen.getByText("45.6K tokens"))).toBe(false);
+		},
+	);
 
 	it("keeps the tokens at the right end where there is room", async () => {
 		render(<SettledRow width={900} result={REPORT} />);

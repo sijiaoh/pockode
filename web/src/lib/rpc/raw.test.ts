@@ -49,19 +49,19 @@ describe("rawCapability", () => {
 				worktree: "feature-x",
 			},
 		},
-	] as const)("sends a $target.origin.kind $target.scope origin under the server's names", async ({
-		target,
-		params,
-	}) => {
-		const capability = await actions.rawCapability(target);
+	] as const)(
+		"sends a $target.origin.kind $target.scope origin under the server's names",
+		async ({ target, params }) => {
+			const capability = await actions.rawCapability(target);
 
-		expect(request).toHaveBeenCalledWith("raw.capability", params);
-		expect(capability).toEqual({
-			path: "/api/raw/cap/clip.mp4",
-			expiresAt: Date.UTC(2026, 0, 2, 3, 4, 5),
-			worktree: "feature",
-		});
-	});
+			expect(request).toHaveBeenCalledWith("raw.capability", params);
+			expect(capability).toEqual({
+				path: "/api/raw/cap/clip.mp4",
+				expiresAt: Date.UTC(2026, 0, 2, 3, 4, 5),
+				worktree: "feature",
+			});
+		},
+	);
 });
 
 describe("pageRawTarget", () => {

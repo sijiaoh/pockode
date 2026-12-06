@@ -25,9 +25,12 @@ describe("isHtmlRenderCard", () => {
 		// A read draws nothing.
 		["pockode:html_get", "success", undefined, false],
 		["mcp__other__html_render", "success", undefined, false],
-	] as const)("%s %s with page %s is a card: %s", (name, status, page, card) => {
-		expect(isHtmlRenderCard(part(name, status, page))).toBe(card);
-	});
+	] as const)(
+		"%s %s with page %s is a card: %s",
+		(name, status, page, card) => {
+			expect(isHtmlRenderCard(part(name, status, page))).toBe(card);
+		},
+	);
 });
 
 describe("projectRelativeHtml", () => {

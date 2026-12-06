@@ -21,12 +21,10 @@ describe("parsePockodeCommand", () => {
 		expect(parsePockodeCommand(content)).toEqual(expected);
 	});
 
-	it.each([
-		"/compact",
-		"hello /pockode-lead",
-		" /pockode-lead",
-		"/pockode",
-	])("leaves %j alone", (content) => {
-		expect(parsePockodeCommand(content)).toBeNull();
-	});
+	it.each(["/compact", "hello /pockode-lead", " /pockode-lead", "/pockode"])(
+		"leaves %j alone",
+		(content) => {
+			expect(parsePockodeCommand(content)).toBeNull();
+		},
+	);
 });

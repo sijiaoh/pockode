@@ -91,14 +91,17 @@ describe("useDocumentTitle", () => {
 			"push of the same URL with new state",
 			(h: History) => h.push("/", { fullScreen: true }),
 		],
-	])("assigns a new title that reads the same after a %s", async (_, navigate) => {
-		const history = await titled();
-		const before = document.title;
+	])(
+		"assigns a new title that reads the same after a %s",
+		async (_, navigate) => {
+			const history = await titled();
+			const before = document.title;
 
-		await navigateAndWait(() => navigate(history));
-		expect(document.title).not.toBe(before);
-		expect(visibleTitle()).toBe(TITLE);
-	});
+			await navigateAndWait(() => navigate(history));
+			expect(document.title).not.toBe(before);
+			expect(visibleTitle()).toBe(TITLE);
+		},
+	);
 
 	it("assigns a new title that reads the same after going back", async () => {
 		const history = await titled();

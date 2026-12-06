@@ -134,14 +134,12 @@ describe("resolveMarkdownLink", () => {
 		expect(link(href)).toEqual({ kind: "file", path: "src/a.ts", line });
 	});
 
-	it.each([
-		"src/a.ts#intro",
-		"src/a.ts#L0",
-		"src/a.ts#l10",
-		"src/a.ts#L10x",
-	])("opens %s at the top", (href) => {
-		expect(link(href)).toEqual({ kind: "file", path: "src/a.ts" });
-	});
+	it.each(["src/a.ts#intro", "src/a.ts#L0", "src/a.ts#l10", "src/a.ts#L10x"])(
+		"opens %s at the top",
+		(href) => {
+			expect(link(href)).toEqual({ kind: "file", path: "src/a.ts" });
+		},
+	);
 
 	it("navigates to an app page on its own origin", () => {
 		expect(link(`${ORIGIN}/w/feat/files/src/a.ts?line=4#x`)).toEqual({

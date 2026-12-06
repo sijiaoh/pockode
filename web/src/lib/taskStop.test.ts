@@ -38,14 +38,12 @@ describe("parseStopResult", () => {
 		).toEqual({ message: "Successfully killed shell: b1" });
 	});
 
-	it.each([
-		"Stopped.",
-		"{not json",
-		'{"task_id":"b1"}',
-		"[]",
-	])("leaves %s to be drawn as it came", (result) => {
-		expect(parseStopResult(result)).toBeNull();
-	});
+	it.each(["Stopped.", "{not json", '{"task_id":"b1"}', "[]"])(
+		"leaves %s to be drawn as it came",
+		(result) => {
+			expect(parseStopResult(result)).toBeNull();
+		},
+	);
 });
 
 describe("loadedStopTargets", () => {

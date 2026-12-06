@@ -447,19 +447,22 @@ describe("a Markdown image", () => {
 				(src: string) => `| a |\n| - |\n| ![badge](${src}) |`,
 			],
 			["in a heading", (src: string) => `# ![badge](${src}) Title`],
-		])("is inline %s, its failure a label with no Retry", async (_, content) => {
-			const host = freshHost();
-			const src = `https://${host}/a.png`;
-			renderMarkdown(content(src));
-			await allow("badge", host);
+		])(
+			"is inline %s, its failure a label with no Retry",
+			async (_, content) => {
+				const host = freshHost();
+				const src = `https://${host}/a.png`;
+				renderMarkdown(content(src));
+				await allow("badge", host);
 
-			fireEvent.error(screen.getByRole("img", { name: "badge" }));
-			expect(screen.getByText("badge")).toHaveAttribute(
-				"title",
-				`${src}\nCouldn't load image · ${host}`,
-			);
-			expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-		});
+				fireEvent.error(screen.getByRole("img", { name: "badge" }));
+				expect(screen.getByText("badge")).toHaveAttribute(
+					"title",
+					`${src}\nCouldn't load image · ${host}`,
+				);
+				expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+			},
+		);
 	});
 
 	it("follows its link rather than opening the viewer", async () => {

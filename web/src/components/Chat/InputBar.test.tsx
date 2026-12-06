@@ -126,21 +126,24 @@ describe("InputBar", () => {
 	it.each([
 		[false, "Allow or deny to send"],
 		[true, /^Type a message/],
-	])("puts the refusal reason in the placeholder only while refused (canSend: %s)", (canSend, placeholder) => {
-		render(
-			<InputBar
-				sessionId={TEST_SESSION_ID}
-				onSend={sendAccepted}
-				canSend={canSend}
-				sendBlockedReason="Allow or deny to send"
-			/>,
-		);
+	])(
+		"puts the refusal reason in the placeholder only while refused (canSend: %s)",
+		(canSend, placeholder) => {
+			render(
+				<InputBar
+					sessionId={TEST_SESSION_ID}
+					onSend={sendAccepted}
+					canSend={canSend}
+					sendBlockedReason="Allow or deny to send"
+				/>,
+			);
 
-		expect(screen.getByRole("textbox")).toHaveAttribute(
-			"placeholder",
-			expect.stringMatching(placeholder),
-		);
-	});
+			expect(screen.getByRole("textbox")).toHaveAttribute(
+				"placeholder",
+				expect.stringMatching(placeholder),
+			);
+		},
+	);
 
 	it("does not send on Enter when canSend is false", () => {
 		const onSend = vi.fn(sendAccepted);
@@ -835,28 +838,31 @@ describe("InputBar", () => {
 		it.each([
 			[false, true],
 			[true, false],
-		])("answers a focus request when coarse is %s: focused %s", (coarse, focused) => {
-			vi.mocked(useHasCoarsePointer).mockReturnValue(coarse);
-			const { rerender } = render(
-				<InputBar
-					sessionId={TEST_SESSION_ID}
-					onSend={sendAccepted}
-					focusRequest={0}
-				/>,
-			);
-			screen.getByRole("textbox").blur();
+		])(
+			"answers a focus request when coarse is %s: focused %s",
+			(coarse, focused) => {
+				vi.mocked(useHasCoarsePointer).mockReturnValue(coarse);
+				const { rerender } = render(
+					<InputBar
+						sessionId={TEST_SESSION_ID}
+						onSend={sendAccepted}
+						focusRequest={0}
+					/>,
+				);
+				screen.getByRole("textbox").blur();
 
-			rerender(
-				<InputBar
-					sessionId={TEST_SESSION_ID}
-					onSend={sendAccepted}
-					focusRequest={1}
-				/>,
-			);
+				rerender(
+					<InputBar
+						sessionId={TEST_SESSION_ID}
+						onSend={sendAccepted}
+						focusRequest={1}
+					/>,
+				);
 
-			if (focused) expect(screen.getByRole("textbox")).toHaveFocus();
-			else expect(screen.getByRole("textbox")).not.toHaveFocus();
-		});
+				if (focused) expect(screen.getByRole("textbox")).toHaveFocus();
+				else expect(screen.getByRole("textbox")).not.toHaveFocus();
+			},
+		);
 
 		// Under a page the user came to read: opening takes nothing, but the
 		// host asking still does.

@@ -887,33 +887,29 @@ describe("CliSignInSection", () => {
 					body: "Pockode can't find the claude command.",
 					tryAgain: false,
 				},
-			])("explains $reason", async ({
-				reason,
-				detail,
-				to_version,
-				title,
-				body,
-				tryAgain,
-			}) => {
-				server.setLatestUpdate(
-					"claude",
-					makeUpdate({
-						phase: "failed",
-						to_version,
-						failure: { reason, detail },
-					}),
-				);
-				renderChecked();
+			])(
+				"explains $reason",
+				async ({ reason, detail, to_version, title, body, tryAgain }) => {
+					server.setLatestUpdate(
+						"claude",
+						makeUpdate({
+							phase: "failed",
+							to_version,
+							failure: { reason, detail },
+						}),
+					);
+					renderChecked();
 
-				const claude = await card("Claude");
-				const heading = await claude.findByText(title, { selector: "p" });
-				const item = heading.closest("li");
-				if (!item) throw new Error("no card");
-				expect(item).toHaveTextContent(body);
-				expect(
-					claude.queryByRole("button", { name: "Try again" }) !== null,
-				).toBe(tryAgain);
-			});
+					const claude = await card("Claude");
+					const heading = await claude.findByText(title, { selector: "p" });
+					const item = heading.closest("li");
+					if (!item) throw new Error("no card");
+					expect(item).toHaveTextContent(body);
+					expect(
+						claude.queryByRole("button", { name: "Try again" }) !== null,
+					).toBe(tryAgain);
+				},
+			);
 
 			it("shows where the CLI said why, and opens it for not applied", async () => {
 				server.setLatestUpdate(
@@ -1269,35 +1265,32 @@ describe("CliSignInSection", () => {
 					tryAgain: true,
 					instructions: true,
 				},
-			])("explains $reason", async ({
-				reason,
-				detail,
-				title,
-				body,
-				tryAgain,
-				instructions,
-			}) => {
-				server.setLatestUpdate(
-					"claude",
-					makeInstall({ phase: "failed", failure: { reason, detail } }),
-				);
-				renderMissing();
+			])(
+				"explains $reason",
+				async ({ reason, detail, title, body, tryAgain, instructions }) => {
+					server.setLatestUpdate(
+						"claude",
+						makeInstall({ phase: "failed", failure: { reason, detail } }),
+					);
+					renderMissing();
 
-				const claude = await card("Claude");
-				await findRow(claude, title, "Not installed");
-				const item = screen
-					.getByRole("heading", { name: "Claude" })
-					.closest("li");
-				expect(item).toHaveTextContent(body);
-				expect(claude.getByRole("status")).toHaveTextContent(title);
-				expect(
-					claude.queryByRole("button", { name: "Try again" }) !== null,
-				).toBe(tryAgain);
-				expect(
-					claude.queryByRole("link", { name: /Install instructions/ }) !== null,
-				).toBe(instructions);
-				expect(claude.getByRole("button", { name: "Dismiss" })).toBeEnabled();
-			});
+					const claude = await card("Claude");
+					await findRow(claude, title, "Not installed");
+					const item = screen
+						.getByRole("heading", { name: "Claude" })
+						.closest("li");
+					expect(item).toHaveTextContent(body);
+					expect(claude.getByRole("status")).toHaveTextContent(title);
+					expect(
+						claude.queryByRole("button", { name: "Try again" }) !== null,
+					).toBe(tryAgain);
+					expect(
+						claude.queryByRole("link", { name: /Install instructions/ }) !==
+							null,
+					).toBe(instructions);
+					expect(claude.getByRole("button", { name: "Dismiss" })).toBeEnabled();
+				},
+			);
 
 			it("leaves the server's heading out of a silent installer's failure", async () => {
 				server.setLatestUpdate(

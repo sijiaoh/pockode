@@ -198,12 +198,15 @@ describe("CloudLinkSection", () => {
 			],
 			["guest", "This Pockode isn't listed", "The server log says why"],
 			["disabled", "This Pockode isn't listed", "Remote access is off"],
-		] as const)("draws relay %s on the instance row", async (relay, title, subtitle) => {
-			server.snapshot = status({ credential: "linked", relay });
-			render(<CloudLinkSection />);
-			await findRow("Linked", MACHINE);
-			await findRow(title, subtitle);
-		});
+		] as const)(
+			"draws relay %s on the instance row",
+			async (relay, title, subtitle) => {
+				server.snapshot = status({ credential: "linked", relay });
+				render(<CloudLinkSection />);
+				await findRow("Linked", MACHINE);
+				await findRow(title, subtitle);
+			},
+		);
 
 		it("offers to link again when the cloud refuses the link, with no instance row", async () => {
 			server.snapshot = status({ credential: "linked", relay: "link_invalid" });
@@ -649,29 +652,34 @@ describe("CloudLinkSection", () => {
 			["expired", "This code expired", "Start again"],
 			["declined", "Linking was declined", "Start again"],
 			["other", "Linking failed", "Try again"],
-		] as const)("tells failure %s with its own action", async (reason, title, retry) => {
-			const user = userEvent.setup();
-			server.start = () =>
-				Promise.resolve(
-					flow({
-						phase: "failed",
-						failure: { reason, detail: "HTTP 500" },
-						left_behind: true,
-					}),
-				);
-			render(<CloudLinkSection />);
-			await user.click(await screen.findByRole("button", { name: "Link" }));
+		] as const)(
+			"tells failure %s with its own action",
+			async (reason, title, retry) => {
+				const user = userEvent.setup();
+				server.start = () =>
+					Promise.resolve(
+						flow({
+							phase: "failed",
+							failure: { reason, detail: "HTTP 500" },
+							left_behind: true,
+						}),
+					);
+				render(<CloudLinkSection />);
+				await user.click(await screen.findByRole("button", { name: "Link" }));
 
-			const sheet = screen.getByRole("dialog", { name: /Link this machine/ });
-			expect(
-				await within(sheet).findByRole("heading", { name: title }),
-			).toBeInTheDocument();
-			expect(within(sheet).getByRole("button", { name: retry })).toBeEnabled();
-			expect(
-				within(sheet).queryByRole("button", { name: "Details" }) !== null,
-			).toBe(reason === "other");
-			expect(sheet).toHaveTextContent(/extra entry for this machine/);
-		});
+				const sheet = screen.getByRole("dialog", { name: /Link this machine/ });
+				expect(
+					await within(sheet).findByRole("heading", { name: title }),
+				).toBeInTheDocument();
+				expect(
+					within(sheet).getByRole("button", { name: retry }),
+				).toBeEnabled();
+				expect(
+					within(sheet).queryByRole("button", { name: "Details" }) !== null,
+				).toBe(reason === "other");
+				expect(sheet).toHaveTextContent(/extra entry for this machine/);
+			},
+		);
 	});
 
 	describe("last attempt", () => {

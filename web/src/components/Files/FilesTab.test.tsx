@@ -2151,28 +2151,26 @@ describe("FilesTab moving by dragging", () => {
 			listings: { "": [entry("main.tsx", "file")] },
 			reason: "Project root already has main.tsx",
 		},
-	])("turns away $name and says why", ({
-		source,
-		target,
-		listings,
-		reason,
-	}) => {
-		vi.useFakeTimers();
-		renderFilesTab(listings);
+	])(
+		"turns away $name and says why",
+		({ source, target, listings, reason }) => {
+			vi.useFakeTimers();
+			renderFilesTab(listings);
 
-		const dataTransfer = dragRow(source(), target());
+			const dataTransfer = dragRow(source(), target());
 
-		expect(screen.getByText(reason)).toBeInTheDocument();
-		expect(dataTransfer.dropEffect).toBe("none");
-		expect(screen.getByText("drop target: none")).toBeInTheDocument();
-		// Hovering does not open anything that would turn the drop away, which
-		// for a moved folder is the folder itself.
-		act(() => vi.advanceTimersByTime(700));
-		expect(screen.getByText("spring open: none")).toBeInTheDocument();
+			expect(screen.getByText(reason)).toBeInTheDocument();
+			expect(dataTransfer.dropEffect).toBe("none");
+			expect(screen.getByText("drop target: none")).toBeInTheDocument();
+			// Hovering does not open anything that would turn the drop away, which
+			// for a moved folder is the folder itself.
+			act(() => vi.advanceTimersByTime(700));
+			expect(screen.getByText("spring open: none")).toBeInTheDocument();
 
-		fireEvent.drop(target(), { dataTransfer });
-		expect(moveFile).not.toHaveBeenCalled();
-	});
+			fireEvent.drop(target(), { dataTransfer });
+			expect(moveFile).not.toHaveBeenCalled();
+		},
+	);
 
 	it("turns away a move of the file being edited, wherever it is aimed", () => {
 		renderFilesTab(

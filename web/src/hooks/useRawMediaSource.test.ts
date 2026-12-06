@@ -279,17 +279,20 @@ describe("saveRawFolder", () => {
 			),
 			"Server error: failed to open assets/key: permission denied",
 		],
-	])("reports %s instead of handing it to the browser", async (_, body, message) => {
-		rawFolderCapability.mockResolvedValue(archive);
-		vi.mocked(fetch)
-			.mockResolvedValueOnce(new Response(null, { status: body.status }))
-			.mockResolvedValueOnce(body);
+	])(
+		"reports %s instead of handing it to the browser",
+		async (_, body, message) => {
+			rawFolderCapability.mockResolvedValue(archive);
+			vi.mocked(fetch)
+				.mockResolvedValueOnce(new Response(null, { status: body.status }))
+				.mockResolvedValueOnce(body);
 
-		await expect(
-			saveRawFolder("assets", new AbortController().signal),
-		).rejects.toThrow(message);
-		expect(saveUrl).not.toHaveBeenCalled();
-	});
+			await expect(
+				saveRawFolder("assets", new AbortController().signal),
+			).rejects.toThrow(message);
+			expect(saveUrl).not.toHaveBeenCalled();
+		},
+	);
 
 	it("saves nothing from a capability bound to the worktree being left", async () => {
 		useWorktreeStore.setState({ current: "feature" });

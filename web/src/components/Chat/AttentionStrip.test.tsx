@@ -1026,21 +1026,24 @@ describe("AttentionStrip", () => {
 				"Watching 2 stories.",
 				"This chat wakes when one closes, stops, or asks.",
 			],
-		])("says how many it watches (%i), and when it wakes behind Details", async (n, line, wake) => {
-			const user = userEvent.setup();
-			render(
-				<AttentionStrip
-					turn={turn("idle")}
-					onJumpToRequest={vi.fn()}
-					watchedStories={stories.slice(0, n)}
-				/>,
-			);
-			expect(screen.getByText(line)).toBeInTheDocument();
-			expect(screen.queryByText(wake)).toBeNull();
+		])(
+			"says how many it watches (%i), and when it wakes behind Details",
+			async (n, line, wake) => {
+				const user = userEvent.setup();
+				render(
+					<AttentionStrip
+						turn={turn("idle")}
+						onJumpToRequest={vi.fn()}
+						watchedStories={stories.slice(0, n)}
+					/>,
+				);
+				expect(screen.getByText(line)).toBeInTheDocument();
+				expect(screen.queryByText(wake)).toBeNull();
 
-			await user.click(screen.getByRole("button", { name: "Details" }));
-			expect(screen.getByText(wake)).toBeInTheDocument();
-		});
+				await user.click(screen.getByRole("button", { name: "Details" }));
+				expect(screen.getByText(wake)).toBeInTheDocument();
+			},
+		);
 
 		it("lists them behind Details, each a way to its page", async () => {
 			const user = userEvent.setup();

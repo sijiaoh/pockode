@@ -75,17 +75,18 @@ describe("guarded pairs", () => {
 	// A pair whose tokens were renamed or misspelled finds nothing in any
 	// stylesheet, and a per-stylesheet check cannot tell that from a pair a
 	// stylesheet legitimately does not use — web-cluster has no chat bubbles.
-	it.each(
-		GUARDED_PAIRS.map((pair) => [pairName(pair), pair] as const),
-	)("%s is declared by some stylesheet", (_name, pair) => {
-		const found = Object.values(STYLESHEETS).map(
-			(path) => themeVariants(read(path), pair).length,
-		);
-		expect(
-			Math.max(...found),
-			`no stylesheet declares --${pair.background}: renamed, removed, or misspelled in GUARDED_PAIRS`,
-		).toBeGreaterThan(0);
-	});
+	it.each(GUARDED_PAIRS.map((pair) => [pairName(pair), pair] as const))(
+		"%s is declared by some stylesheet",
+		(_name, pair) => {
+			const found = Object.values(STYLESHEETS).map(
+				(path) => themeVariants(read(path), pair).length,
+			);
+			expect(
+				Math.max(...found),
+				`no stylesheet declares --${pair.background}: renamed, removed, or misspelled in GUARDED_PAIRS`,
+			).toBeGreaterThan(0);
+		},
+	);
 });
 
 // A fill and its foreground used to be declared by the same set of rules, so
@@ -99,29 +100,30 @@ describe("guarded pairs", () => {
 // stricter than the count it replaces, because it compares selectors rather
 // than totals, and it is what stops a surface being added to the stylesheet
 // while one theme quietly goes unguarded on it.
-describe.each(
-	Object.entries(STYLESHEETS),
-)("%s guards every declared foreground", (_name, path) => {
-	const css = read(path);
+describe.each(Object.entries(STYLESHEETS))(
+	"%s guards every declared foreground",
+	(_name, path) => {
+		const css = read(path);
 
-	it.each(FOREGROUNDS)("--%s", (foreground) => {
-		const declared = themeRules(css, foreground, []).map((r) => r.selector);
-		expect(
-			declared.length,
-			"either a variant the rule walk did not find, or one rule declaring the token twice",
-		).toBe(declarationCount(css, foreground));
+		it.each(FOREGROUNDS)("--%s", (foreground) => {
+			const declared = themeRules(css, foreground, []).map((r) => r.selector);
+			expect(
+				declared.length,
+				"either a variant the rule walk did not find, or one rule declaring the token twice",
+			).toBe(declarationCount(css, foreground));
 
-		const checked = new Set(
-			GUARDED_PAIRS.filter((p) => p.foreground === foreground).flatMap((p) =>
-				themeVariants(css, p).map((v) => v.selector),
-			),
-		);
-		expect(
-			[...checked].sort(),
-			`a variant declares --${foreground} but no guarded fill under it, so its ratio is never computed`,
-		).toEqual([...new Set(declared)].sort());
-	});
-});
+			const checked = new Set(
+				GUARDED_PAIRS.filter((p) => p.foreground === foreground).flatMap((p) =>
+					themeVariants(css, p).map((v) => v.selector),
+				),
+			);
+			expect(
+				[...checked].sort(),
+				`a variant declares --${foreground} but no guarded fill under it, so its ratio is never computed`,
+			).toEqual([...new Set(declared)].sort());
+		});
+	},
+);
 
 // Losing a whole pair is the one edit the checks above cannot see. Every
 // variant stays covered by a sibling pair, so the table simply gets shorter and
@@ -136,28 +138,29 @@ describe.each(
 // because "which surfaces a foreground lands on" is not something the
 // stylesheet knows — but those are the pairs with margin to spare, and none of
 // them is the one a red suite would point at.
-describe.each(
-	Object.entries(STYLESHEETS),
-)("%s guards every overlay it declares", (_name, path) => {
-	const fills = new Set(GUARDED_PAIRS.map((p) => p.background));
-	const overlays = declaredNames(read(path), "th-overlay-");
+describe.each(Object.entries(STYLESHEETS))(
+	"%s guards every overlay it declares",
+	(_name, path) => {
+		const fills = new Set(GUARDED_PAIRS.map((p) => p.background));
+		const overlays = declaredNames(read(path), "th-overlay-");
 
-	it("has overlays to check", () => {
-		expect(
-			overlays.length,
-			"no --th-overlay-* token found, so the table below is empty and this guards nothing",
-		).toBeGreaterThan(0);
-	});
+		it("has overlays to check", () => {
+			expect(
+				overlays.length,
+				"no --th-overlay-* token found, so the table below is empty and this guards nothing",
+			).toBeGreaterThan(0);
+		});
 
-	it.each(overlays)("--%s", (overlay) => {
-		expect(
-			fills.has(overlay),
-			`--${overlay} is painted over a surface the app reads text on, but no ` +
-				"pair in GUARDED_PAIRS names it as a fill — add one under the " +
-				"foreground read on it, or say here what is read on it instead",
-		).toBe(true);
-	});
-});
+		it.each(overlays)("--%s", (overlay) => {
+			expect(
+				fills.has(overlay),
+				`--${overlay} is painted over a surface the app reads text on, but no ` +
+					"pair in GUARDED_PAIRS names it as a fill — add one under the " +
+					"foreground read on it, or say here what is read on it instead",
+			).toBe(true);
+		});
+	},
+);
 
 describe.each(CASES)("%s contrast", (_name, path, pair: TokenPair) => {
 	const css = read(path);
@@ -180,36 +183,37 @@ describe.each(CASES)("%s contrast", (_name, path, pair: TokenPair) => {
 			expect(variants.length, mismatch).toBe(declarationCount(css, pair.onto));
 	});
 
-	it.each(
-		variants.map((v) => [v.selector, v] as const),
-	)("%s clears AA", (selector, variant) => {
-		// What the fill actually paints: the value itself, or — for a translucent
-		// token — the composite it makes over the surface the pair names.
-		const background = backdrop(variant);
-		const foreground = parseColor(variant.foreground);
-		// Every half declared by the same rule, all of them readable: the ratio
-		// cannot be computed otherwise, and a variant whose ratio cannot be
-		// computed is not a variant that passed.
-		expect(
-			background,
-			`${selector}: --${pair.background} is "${variant.background}"` +
-				(pair.onto ? ` over --${pair.onto} "${variant.onto}"` : "") +
-				", which does not resolve to a colour",
-		).toBeDefined();
-		expect(
-			foreground,
-			`${selector}: --${pair.foreground} is "${variant.foreground}", not a hex colour`,
-		).toBeDefined();
-		if (!background || !foreground) return;
+	it.each(variants.map((v) => [v.selector, v] as const))(
+		"%s clears AA",
+		(selector, variant) => {
+			// What the fill actually paints: the value itself, or — for a translucent
+			// token — the composite it makes over the surface the pair names.
+			const background = backdrop(variant);
+			const foreground = parseColor(variant.foreground);
+			// Every half declared by the same rule, all of them readable: the ratio
+			// cannot be computed otherwise, and a variant whose ratio cannot be
+			// computed is not a variant that passed.
+			expect(
+				background,
+				`${selector}: --${pair.background} is "${variant.background}"` +
+					(pair.onto ? ` over --${pair.onto} "${variant.onto}"` : "") +
+					", which does not resolve to a colour",
+			).toBeDefined();
+			expect(
+				foreground,
+				`${selector}: --${pair.foreground} is "${variant.foreground}", not a hex colour`,
+			).toBeDefined();
+			if (!background || !foreground) return;
 
-		const ratio = contrastRatio(background, foreground);
-		expect(
-			ratio,
-			`${selector}: --${pair.foreground} ${variant.foreground} on --${pair.background} ${variant.background}` +
-				(pair.onto ? ` over --${pair.onto} ${variant.onto}` : "") +
-				` is ${ratio.toFixed(2)}:1, short of ${AA_FLOOR}:1 by ${(AA_FLOOR - ratio).toFixed(2)}`,
-		).toBeGreaterThanOrEqual(AA_FLOOR);
-	});
+			const ratio = contrastRatio(background, foreground);
+			expect(
+				ratio,
+				`${selector}: --${pair.foreground} ${variant.foreground} on --${pair.background} ${variant.background}` +
+					(pair.onto ? ` over --${pair.onto} ${variant.onto}` : "") +
+					` is ${ratio.toFixed(2)}:1, short of ${AA_FLOOR}:1 by ${(AA_FLOOR - ratio).toFixed(2)}`,
+			).toBeGreaterThanOrEqual(AA_FLOOR);
+		},
+	);
 });
 
 // The ratios above say the text tokens are readable. They cannot say there are
@@ -229,66 +233,67 @@ const TIERS = [
 	["th-text-secondary", "th-text-primary"],
 ] as const;
 
-describe.each(
-	Object.entries(STYLESHEETS),
-)("%s keeps its text tiers apart", (_name, path) => {
-	const css = read(path);
-	// Anchored on muted, so a variant is found by the token the story is about
-	// and both rungs are read off that same rule.
-	const variants = themeRules(css, "th-text-muted", [
-		"th-text-muted",
-		"th-text-secondary",
-		"th-text-primary",
-	]);
+describe.each(Object.entries(STYLESHEETS))(
+	"%s keeps its text tiers apart",
+	(_name, path) => {
+		const css = read(path);
+		// Anchored on muted, so a variant is found by the token the story is about
+		// and both rungs are read off that same rule.
+		const variants = themeRules(css, "th-text-muted", [
+			"th-text-muted",
+			"th-text-secondary",
+			"th-text-primary",
+		]);
 
-	it("finds every variant that declares --th-text-muted", () => {
-		expect(
-			variants.length,
-			"either a variant the rule walk did not find, or one rule declaring the token twice",
-		).toBe(declarationCount(css, "th-text-muted"));
-		expect(
-			variants.length,
-			"no variant found, so the table below is empty and this guards nothing",
-		).toBeGreaterThan(0);
-	});
+		it("finds every variant that declares --th-text-muted", () => {
+			expect(
+				variants.length,
+				"either a variant the rule walk did not find, or one rule declaring the token twice",
+			).toBe(declarationCount(css, "th-text-muted"));
+			expect(
+				variants.length,
+				"no variant found, so the table below is empty and this guards nothing",
+			).toBeGreaterThan(0);
+		});
 
-	const CASES = variants.flatMap((v) =>
-		TIERS.map(
-			([dimmer, brighter]) =>
-				[
-					`${v.selector}: --${dimmer} vs --${brighter}`,
-					v.values,
-					dimmer,
-					brighter,
-				] as const,
-		),
-	);
+		const CASES = variants.flatMap((v) =>
+			TIERS.map(
+				([dimmer, brighter]) =>
+					[
+						`${v.selector}: --${dimmer} vs --${brighter}`,
+						v.values,
+						dimmer,
+						brighter,
+					] as const,
+			),
+		);
 
-	it.each(CASES)("%s", (label, values, dimmer, brighter) => {
-		const a = parseColor(values[dimmer] ?? "");
-		const b = parseColor(values[brighter] ?? "");
-		// Every tier read off the same rule, all of them hex: a step cannot be
-		// measured otherwise, and a step that cannot be measured is not one that
-		// held.
-		expect(
-			a,
-			`${label}: --${dimmer} is "${values[dimmer]}", not a hex colour`,
-		).toBeDefined();
-		expect(
-			b,
-			`${label}: --${brighter} is "${values[brighter]}", not a hex colour`,
-		).toBeDefined();
-		if (!a || !b) return;
+		it.each(CASES)("%s", (label, values, dimmer, brighter) => {
+			const a = parseColor(values[dimmer] ?? "");
+			const b = parseColor(values[brighter] ?? "");
+			// Every tier read off the same rule, all of them hex: a step cannot be
+			// measured otherwise, and a step that cannot be measured is not one that
+			// held.
+			expect(
+				a,
+				`${label}: --${dimmer} is "${values[dimmer]}", not a hex colour`,
+			).toBeDefined();
+			expect(
+				b,
+				`${label}: --${brighter} is "${values[brighter]}", not a hex colour`,
+			).toBeDefined();
+			if (!a || !b) return;
 
-		const step = Math.abs(lightness(a) - lightness(b));
-		expect(
-			step,
-			`${label}: ${values[dimmer]} is ΔL* ${step.toFixed(1)} from ${values[brighter]}, ` +
-				`under ${TEXT_TIER_STEP} — move the brighter tier too rather than closing the gap, ` +
-				"or the two read as one",
-		).toBeGreaterThanOrEqual(TEXT_TIER_STEP);
-	});
-});
+			const step = Math.abs(lightness(a) - lightness(b));
+			expect(
+				step,
+				`${label}: ${values[dimmer]} is ΔL* ${step.toFixed(1)} from ${values[brighter]}, ` +
+					`under ${TEXT_TIER_STEP} — move the brighter tier too rather than closing the gap, ` +
+					"or the two read as one",
+			).toBeGreaterThanOrEqual(TEXT_TIER_STEP);
+		});
+	},
+);
 
 // The assertions above are only worth their green as far as three things hold:
 // that the walk finds a variant wherever one can be written, that the formula

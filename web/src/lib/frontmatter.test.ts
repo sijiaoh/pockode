@@ -68,18 +68,14 @@ describe("readMarkdownFile", () => {
 		]);
 	});
 
-	it.each([
-		"~",
-		"null",
-		'""',
-		"[]",
-		"{}",
-		"",
-	])("marks %j as empty", (written) => {
-		expect(properties(`---\nkey: ${written}\n---\n`)).toEqual([
-			{ key: "key", value: { kind: "empty" } },
-		]);
-	});
+	it.each(["~", "null", '""', "[]", "{}", ""])(
+		"marks %j as empty",
+		(written) => {
+			expect(properties(`---\nkey: ${written}\n---\n`)).toEqual([
+				{ key: "key", value: { kind: "empty" } },
+			]);
+		},
+	);
 
 	it("draws a list of scalars as chips and anything else as nested blocks", () => {
 		expect(
