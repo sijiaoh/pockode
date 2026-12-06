@@ -1,4 +1,4 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { observeElementOffset, useVirtualizer } from "@tanstack/react-virtual";
 import {
 	type ReactNode,
 	type Ref,
@@ -135,6 +135,13 @@ export function VirtualLines({
 	 * holding it, which would pull the view back against the gesture.
 	 */
 	const movingRef = useRef(false);
+	/** That movement is a finger's: a drag, or the fling it leaves. */
+	const touchRef = useRef(false);
+	/**
+	 * Takes in a scroll of the scroller, and says whether it was the reader's,
+	 * whose place is then read.
+	 */
+	const onScrollRef = useRef<() => boolean>(() => false);
 
 	// A row's measured height belongs to its line, which while output arrives
 	// moves to a lower index each time the head is dropped.
@@ -152,26 +159,97 @@ export function VirtualLines({
 		// The virtualizer reads the scroller's offset only on a scroll event:
 		// until the first, it has to be told the lines open at the end.
 		initialOffset: () => (atEndRef.current ? count * estimateRowHeight : 0),
+		// Each scroll is taken in on both sides of the virtualizer's own
+		// reading of it, which can render: before, so that render no longer
+		// pins a reader who has left the end; after, so the place is read in
+		// the layout that reading brought up to date (`viewTop`). A listener
+		// of the scroller's own would run in whichever order the two happened
+		// to be added — the virtualizer finds the scroller only once its
+		// parent is mounted. Not on the reading it makes once the scrolling
+		// has stopped, which is no movement.
+		observeElementOffset: (instance, report) =>
+			observeElementOffset(instance, (offset, isScrolling) => {
+				const moved = isScrolling && onScrollRef.current();
+				report(offset, isScrolling);
+				const scroller = scrollerRef.current;
+				if (moved && scroller) latestRef.current.readPlace(scroller);
+			}),
 	});
 
+	/**
+	 * Where the view is in the rows' layout, which every place here is read
+	 * and written in. The scroller is not always there: the virtualizer can
+	 * hold a correction back from it (in WebKit while a wheel turns, on iOS
+	 * while a finger or a fling owns the scroll, in a bounce past either
+	 * edge) and draws the rows shifted to match meanwhile.
+	 */
+	const viewTop = (scroller: HTMLElement) =>
+		virtualizer.scrollOffset ?? scroller.scrollTop;
+
+	/**
+	 * The list's height, brought up to the rows measured since it was
+	 * rendered: they are measured while React commits, after it has written
+	 * the height, and the browser clamps a write to the scroll range the
+	 * height leaves. Also what brings the measurements up to date before a
+	 * row's start is read: the virtualizer takes every `getTotalSize` for the
+	 * height drawn, so it is not asked for one that is not.
+	 */
+	const fitList = () => {
+		const total = virtualizer.getTotalSize();
+		const list = listRef.current;
+		if (list) list.style.height = `${total}px`;
+		return total;
+	};
+
+	/** Moves the view to `top`, a place in the rows' layout (`viewTop`). */
 	const write = (scroller: HTMLElement, top: number) => {
-		scroller.scrollTop = top;
+		const drawn = fitList();
+		// How far the scroller is behind the layout: what the virtualizer is
+		// holding back, which is what the height it has the list drawn at
+		// falls short of the rows' end by. Not `viewTop` less `scrollTop`:
+		// until the first scroll event `viewTop` is only the opening
+		// estimate.
+		let behind = 0;
+		if (movingRef.current && touchRef.current) {
+			// Under a finger's fling the virtualizer would stop the fling
+			// before writing (Android, iOS 27). Written straight to the
+			// scroller, Chrome carries the fling on from there — the reader's
+			// gesture is not to be pulled back. A correction held for the touch
+			// stays held, and the place is written that far short of the
+			// layout, under rows drawn shifted by the same.
+			const last = virtualizer.measurementsCache.at(-1);
+			if (last) behind = last.end - virtualizer.options.scrollMargin - drawn;
+			scroller.scrollTop = top - behind;
+		} else {
+			// Through the virtualizer, which writes a correction it is holding
+			// back first, then `top` in the scroller's own terms.
+			virtualizer.scrollToOffset(top);
+		}
 		wroteRef.current = scroller.scrollTop;
-		// The virtualizer learns of an offset from the scroll event, a frame
-		// late; until then it would draw the rows of the old one. Corrections
-		// it has made for rows measured at the old one are void as well: the
-		// offset written is where the reader is. Both fields are public but
-		// their meaning is the library's (its core, which each release pins
-		// exactly), which is why web/package.json pins the version too.
-		virtualizer.scrollOffset = scroller.scrollTop;
-		virtualizer.scrollAdjustments = 0;
+		// The virtualizer learns where the scroller went from the scroll
+		// event, a frame late, and until then would draw the rows of the old
+		// place. Told now, unless the write did not land where it was meant
+		// to: still waiting for a fling to stop, clamped, or short of a
+		// correction held back. `scrollOffset` is public, but what writing it
+		// means is the library's, as is how it holds corrections back and
+		// what it clamps to — all of it in its core, which each release pins
+		// exactly and which has changed it within a minor version. So
+		// web/package.json pins the version too, and
+		// `VirtualLines.browser.test.tsx` is what a bump has to pass.
+		if (Math.abs(scroller.scrollTop + behind - top) < 1) {
+			virtualizer.scrollOffset = top;
+		}
 	};
 
 	const pinToEnd = () => {
 		const scroller = scrollerRef.current;
 		if (!scroller || !atEndRef.current) return;
+		fitList();
 		const end = scroller.scrollHeight - scroller.clientHeight;
-		if (Math.abs(scroller.scrollTop - end) > 0.5) write(scroller, end);
+		if (Math.abs(scroller.scrollTop - end) <= 0.5) return;
+		// The end in the layout's terms: the scroller's own, plus whatever
+		// the virtualizer holds back (its clamp for an offset past the end).
+		write(scroller, virtualizer.getOffsetForAlignment(Infinity, "start"));
 	};
 
 	const holdPlace = () => {
@@ -179,27 +257,30 @@ export function VirtualLines({
 		const place = placeRef.current;
 		if (!scroller || !place || !heldRef.current || atEndRef.current) return;
 		const index = place.line - (firstLine ?? 0);
-		// `getOffsetForIndex` reads the rows' layout as last computed; this
-		// computes it anew, past rows just measured or lines just changed.
-		virtualizer.getTotalSize();
-		const [start] = virtualizer.getOffsetForIndex(index, "start") ?? [0];
+		// The row's own start, not `getOffsetForIndex`'s, which is held to the
+		// furthest the view can scroll: a line on the last screen would land
+		// short of where it was.
+		fitList();
+		const start = virtualizer.measurementsCache[index]?.start ?? 0;
 		const top = start + place.within;
-		if (Math.abs(scroller.scrollTop - top) > 0.5) write(scroller, top);
+		if (Math.abs(viewTop(scroller) - top) > 0.5) write(scroller, top);
 	};
 
 	const readPlace = (scroller: HTMLElement) => {
-		const item = virtualizer.getVirtualItemForOffset(scroller.scrollTop);
+		const top = viewTop(scroller);
+		const item = virtualizer.getVirtualItemForOffset(top);
 		if (!item) return;
 		placeRef.current = {
 			line: (firstLine ?? 0) + item.index,
 			fromEnd: count - item.index,
-			within: scroller.scrollTop - item.start,
+			within: top - item.start,
 		};
 	};
 
 	// Every render follows a change that can move the end or the place: lines
 	// arriving, rows measured, the wrap switched.
 	useLayoutEffect(() => {
+		fitList();
 		pinToEnd();
 		holdPlace();
 	});
@@ -269,28 +350,33 @@ export function VirtualLines({
 				if (!down) movingRef.current = false;
 			}, SETTLE_MS);
 		};
-		const onScroll = () => {
+		onScrollRef.current = () => {
 			if (movingRef.current) settleLater();
 			const wrote = wroteRef.current;
 			wroteRef.current = null;
-			if (wrote !== null && Math.abs(scroller.scrollTop - wrote) < 1) return;
-			if (heldRef.current) return;
+			if (wrote !== null && Math.abs(scroller.scrollTop - wrote) < 1) {
+				return false;
+			}
+			if (heldRef.current) return false;
 			if (latestRef.current.fromEnd) {
 				atEndRef.current =
 					scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
 					2;
 			}
-			latestRef.current.readPlace(scroller);
+			return true;
 		};
 		// What the reader does to move, which lets go of a held place.
 		const move = () => {
 			heldRef.current = false;
 			movingRef.current = true;
+			touchRef.current = false;
 			settleLater();
 		};
-		const press = () => {
+		const press = (event: Event) => {
 			heldRef.current = false;
 			movingRef.current = true;
+			touchRef.current =
+				!("pointerType" in event) || event.pointerType === "touch";
 			down = true;
 		};
 		const lift = () => {
@@ -311,7 +397,6 @@ export function VirtualLines({
 			latestRef.current.holdPlace();
 		});
 		observer.observe(scroller);
-		scroller.addEventListener("scroll", onScroll, { passive: true });
 		for (const [type, listener] of listeners) {
 			scroller.addEventListener(type, listener, { passive: true });
 		}
@@ -319,7 +404,7 @@ export function VirtualLines({
 		return () => {
 			clearTimeout(settle);
 			observer.disconnect();
-			scroller.removeEventListener("scroll", onScroll);
+			onScrollRef.current = () => false;
 			for (const [type, listener] of listeners) {
 				scroller.removeEventListener(type, listener);
 			}
@@ -348,22 +433,19 @@ export function VirtualLines({
 		topLine: () => {
 			const scroller = scrollerRef.current;
 			if (!scroller) return 0;
-			return (
-				virtualizer.getVirtualItemForOffset(scroller.scrollTop)?.index ?? 0
-			);
+			return virtualizer.getVirtualItemForOffset(viewTop(scroller))?.index ?? 0;
 		},
 		revealLine: (index, offset) => {
 			// The row's own start, not `getOffsetForIndex`'s, which is held to
 			// the furthest the view can scroll: a line on the last screen would
 			// land `offset` below where it was meant to.
-			// `getTotalSize` brings the measurements up to date first.
-			virtualizer.getTotalSize();
+			fitList();
 			const start = virtualizer.measurementsCache[index]?.start ?? 0;
 			goTo(start - offset);
 		},
 		scrollBy: (delta) => {
 			const scroller = scrollerRef.current;
-			if (scroller) goTo(scroller.scrollTop + delta);
+			if (scroller) goTo(viewTop(scroller) + delta);
 		},
 	}));
 

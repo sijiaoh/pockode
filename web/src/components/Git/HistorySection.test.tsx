@@ -65,12 +65,12 @@ vi.mock("./CommitActions", () => ({
 function layOut() {
 	const isScroller = (el: HTMLElement) =>
 		el.classList.contains("overflow-y-auto");
-	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
 		function (this: HTMLElement) {
 			return isScroller(this) ? 600 : 0;
 		},
 	);
-	vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(
 		function (this: HTMLElement) {
 			return isScroller(this) ? 300 : 0;
 		},

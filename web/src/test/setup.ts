@@ -72,6 +72,22 @@ Object.defineProperty(HTMLElement.prototype, "scrollTop", {
 });
 
 /**
+ * jsdom has no `Element.scrollTo` at all, and `@tanstack/react-virtual` scrolls
+ * through it (optionally chained, so without it a write silently does
+ * nothing). Written through the `scrollTop` above, so it clamps the same way.
+ */
+Element.prototype.scrollTo = function scrollTo(
+	this: Element,
+	options?: ScrollToOptions | number,
+	y?: number,
+) {
+	const top = typeof options === "number" ? y : options?.top;
+	const left = typeof options === "number" ? options : options?.left;
+	if (top !== undefined) this.scrollTop = top;
+	if (left !== undefined) this.scrollLeft = left;
+};
+
+/**
  * jsdom implements `inert` as an attribute and nothing else: a button inside an
  * inert subtree still takes focus there, while a browser drops the `focus()`
  * call silently, per the spec. Left alone, every test about what a keyboard user
