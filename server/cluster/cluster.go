@@ -180,22 +180,19 @@ func Run(cfg Config) error {
 
 	// Display startup banner
 	localURL := fmt.Sprintf("http://localhost:%d", port)
-	startup.PrintBanner(startup.BannerOptions{
+	banner := startup.BannerOptions{
 		Version:          cfg.Version,
 		LocalURL:         localURL,
 		RemoteURL:        remote,
+		LAN:              startup.ReadLANURLs(cfg.DevMode, lanMonitor.Addresses, port),
 		CloudEmail:       account.Email,
 		CloudLinkInvalid: account.LinkInvalid(),
 		CloudNotAttached: account.NotAttached(),
 		Announcement:     announcement,
 		Agents:           agentStatuses,
-	})
-
-	// Print QR code if relay is enabled
-	if remote != "" {
-		startup.PrintQRCode(remote)
-		fmt.Println()
 	}
+	startup.PrintBanner(banner)
+	startup.PrintScanQRCode(banner)
 
 	startup.PrintFooter()
 

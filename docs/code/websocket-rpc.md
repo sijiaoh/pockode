@@ -361,7 +361,9 @@ portable interface-change event, so a `lanaddr.Monitor` per process polls every
 5 s and wakes the watcher (`watch/latest.go`, as for the remote URL, including
 the resend after the reply); a subscribe reads the interfaces afresh, so a
 screen that opens is current even between polls. A change of order alone is a
-change: the first address is the one a client offers.
+change: the first address is the one a client offers. The startup banner
+reads the same monitor once and lists the URLs in that order
+([connect-ui.md → The terminal banner](../connect-ui.md#the-terminal-banner)).
 
 A frontend follows it only while a screen needs it
 (`useLanAddressesSubscription` in each, which holds the read locally rather
