@@ -29,7 +29,7 @@ jobs:
         shell: pwsh
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Setup Go
         uses: actions/setup-go@v6
@@ -400,7 +400,7 @@ jobs:
     timeout-minutes: 5
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: install.sh points Git Bash, MSYS and Cygwin at install.ps1
         run: |
@@ -447,7 +447,7 @@ jobs:
         shell: [dash, bash, busybox ash]
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # busybox is not on the runner, and $SH is used unquoted below because
       # `busybox ash` is two words.
@@ -612,7 +612,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Setup Go
         uses: actions/setup-go@v6
