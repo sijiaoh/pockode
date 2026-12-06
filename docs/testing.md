@@ -420,6 +420,15 @@ imports from something else the file mocks: it then fails to link on a
 different name. `web/src/components/Git/DiffView.browser.test.tsx` mocks
 `useGoToParent` for this reason.
 
+**Scroll with the wheel one notch at a time.** `userEvent.wheel` scrolls the
+way a reader's wheel does, and WebKit on Linux, where CI runs it, glides each
+notch instead of jumping, so a burst of them goes about one notch's distance.
+Send one, wait for the scroller to come to rest, then the next; why, and how to
+reproduce it on macOS, is under [Red on one platform
+only](#red-on-one-platform-only). A `WheelEvent` dispatched by hand scrolls
+nothing natively, so a handler that takes the wheel itself (the media viewer's
+zoom and pan) is not affected.
+
 **A local-only red: Vite reloading mid-run.** With a warm Vite cache
 (`web/node_modules/.vite`), a dependency imported for the first time is only
 found at runtime. Vite re-optimizes and reloads the page, and the run reports
@@ -643,6 +652,21 @@ asks: if the user can write to a directory root creates there, the step fails
 and prints `ls -ld`, rather than a later step failing with a misleading diff.
 Before you change the script, look at the state on the runner itself: an
 `ls -ld` and a `getfacl` in a `workflow_dispatch` run on a scratch branch.
+
+**Red in Linux WebKit alone, after a wheel: the wheel glided.** macOS WebKit
+and Chromium move a wheel event's whole distance at once. Linux WebKit — CI's
+— glides it over a few hundred milliseconds, and a wheel event that arrives
+mid-glide starts a new glide from wherever the last had got to, so a burst of
+wheel events moves the view about as far as the last one alone. A plain
+scroller with nothing virtualised in it went 1600px for four 400px events on
+macOS and 423px on Linux. The precondition after the burst ("the view has moved
+past here") then fails, and so does anything read before the glide stops.
+Send one event at a time, each left to come to rest, as `wheel()` in
+`web/src/components/Chat/VirtualLines.browser.test.tsx` does. To reproduce it,
+run the file in the Playwright image of the version the lockfile pins
+(`mcr.microsoft.com/playwright:v<version>-noble`), on a copy of the tracked
+files with its own `pnpm install` — the host's `node_modules` holds macOS
+binaries.
 
 ## Shell: a suite neither entry point runs
 

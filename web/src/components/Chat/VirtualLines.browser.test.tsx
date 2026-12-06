@@ -52,11 +52,23 @@ const nextFrame = () =>
 
 /**
  * Frames enough for rows to be measured, corrections written and their scroll
- * events delivered — and for WebKit's wheel hold (150ms) to have passed.
+ * events delivered — and for WebKit's wheel hold (150ms) to have passed, and
+ * any scroll still animating to have stopped: Linux WebKit glides a wheel's
+ * distance over a few hundred milliseconds.
  */
 async function settle() {
 	await new Promise((resolve) => setTimeout(resolve, 300));
-	for (let i = 0; i < 5; i++) await nextFrame();
+	let still = 0;
+	let last = scroller().scrollTop;
+	// A glide lasts a few hundred milliseconds; one still going after two
+	// seconds is the view being pulled back and forth, not coming to rest.
+	for (let frames = 0; still < 5; frames++) {
+		if (frames > 120) throw new Error("the scroller never came to rest");
+		await nextFrame();
+		const top = scroller().scrollTop;
+		still = top === last ? still + 1 : 0;
+		last = top;
+	}
 }
 
 function scroller(): HTMLElement {
@@ -99,12 +111,16 @@ function fromBottom(): number {
 	return el.scrollHeight - el.scrollTop - el.clientHeight;
 }
 
-/** Scrolls as a reader does, with the wheel, and lets it come to rest. */
+/**
+ * Scrolls as a reader does, with the wheel, one notch at a time, each left to
+ * come to rest: Linux WebKit glides a notch, and one sent mid-glide restarts
+ * it from where the last had got to (docs/testing.md#red-on-one-platform-only).
+ */
 async function wheel(y: number, times = 1) {
 	for (let i = 0; i < times; i++) {
 		await userEvent.wheel(scroller(), { delta: { y } });
+		await settle();
 	}
-	await settle();
 }
 
 // A pixel of tolerance: the browsers round scroll offsets to whole (WebKit)
@@ -169,6 +185,11 @@ describe("VirtualLines keeps the reader's place", () => {
 		const lines = makeLines(400);
 		const { rerender } = render(<View lines={lines} fromEnd />);
 		await settle();
+		// Away from the end first, at rest, so the view is off the end however
+		// little of the burst below Linux WebKit has glided by the time the
+		// lines change.
+		await wheel(-300, 2);
+		expect(fromBottom()).toBeGreaterThan(300);
 
 		// Up into rows not measured yet, with no pause: each one measured above
 		// the view moves the rows, and in WebKit the virtualizer holds those
@@ -181,7 +202,6 @@ describe("VirtualLines keeps the reader's place", () => {
 		}
 		await nextFrame();
 		await nextFrame();
-		expect(fromBottom()).toBeGreaterThan(300);
 		const line = lineAtTop();
 		const before = topOf(line);
 
