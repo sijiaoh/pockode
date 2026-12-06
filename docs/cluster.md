@@ -588,6 +588,11 @@ network the phone is not on. This is also what a node's **Open** needs on a
 page opened over the LAN with no relay: `local_url` is `localhost`, which on
 the phone is the phone.
 
+The cluster's own addresses are meant for the same `ConnectPanel` as `web`'s
+Settings → Connect, which needs the cluster's remote URL as well;
+[connect-ui.md → The cluster panel](connect-ui.md#the-cluster-panel) says what
+the cluster has to serve first.
+
 ## Startup Output
 
 When cluster mode starts, it displays the same CLI startup interface as normal mode:
