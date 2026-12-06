@@ -31,7 +31,7 @@
 		"lucide-react": "^0.562.0",
 		"mdast-util-from-markdown": "^2.1.0",
 		"mdast-util-frontmatter": "^2.0.1",
-		"mermaid": "^11.12.2",
+		"mermaid": "^12.0.0",
 		"micromark-extension-frontmatter": "^2.0.0",
 		"react": "^19.2.0",
 		"react-dom": "^19.2.0",
