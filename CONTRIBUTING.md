@@ -29,6 +29,8 @@ The project layout and conventions are in [AGENTS.md](AGENTS.md). Commands live 
 | Why a test is red | [docs/testing.md](docs/testing.md) |
 | Third-party notices (a dependency's license failing CI) | [scripts/README.md](scripts/README.md#notices--third-party-notices) |
 
+The toolchain versions are pinned in the repository rather than written here: Node in `.node-version` (which CI reads, and which Renovate moves together with the Docker image's Node), pnpm in `package.json`'s `packageManager`, which a pnpm 10 or later of your own switches to by itself. Corepack is not needed, and Node 25 and later no longer ship it. pnpm refuses a package published less than a day ago, so an install right after a dependency release can fail with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`; wait the day out rather than overriding it — Renovate holds its npm updates back for the same day.
+
 Run `pnpm install` once, then `POCKODE_PASSWORD=<any-password> pnpm run dev` starts the server and the web frontend together (the server refuses to start without a password). On Windows, develop under WSL — see [docs/platforms.md](docs/platforms.md#developing-pockode-on-windows).
 
 Before opening a pull request, make sure lint, format and the tests for the code you touched pass. CI runs the same checks.

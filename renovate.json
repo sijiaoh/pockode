@@ -33,6 +33,13 @@
   ],
   "packageRules": [
     {
+      "description": "pnpm refuses to install, or keep in the lockfile, an npm package published less than its minimumReleaseAge ago (1 day by default), so an npm update younger than that would only produce a PR whose install fails",
+      "matchDatasources": [
+        "npm"
+      ],
+      "minimumReleaseAge": "1 day"
+    },
+    {
       "description": "One PR moves every place the Go version is written, so a released image is never built by a toolchain CI did not test",
       "matchDatasources": [
         "docker",

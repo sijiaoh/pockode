@@ -12,7 +12,7 @@ import { ROOTS, repoPath, sourceFiles } from "./sourceScan";
 // importing highlight.js whole. Checked by hand with `pnpm run build` when
 // adding one that highlights code.
 
-// Read as text: importing a config here would start esbuild under jsdom.
+// Read as text: importing a config here would load Vite and its native bundler (Rolldown) under jsdom.
 // That the alias resolves to the right module is held where it takes effect,
 // in src/lib/diffFallbackHighlighter.test.ts.
 describe("the diff highlighter alias", () => {
