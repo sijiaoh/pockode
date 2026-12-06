@@ -169,7 +169,7 @@ with reduced motion, so a live row shows its still dot, not a spinner.
 | `running` | `running`, `running-bash-open` |
 | `parked` | `parked` — opened mid-wait, so the reply's turn-end slot is the one settled on load |
 | `thinking` | `thinking-draft-keyboard`, `streaming` (rows arriving, `Working`), `thinking-live` |
-| `tool-running` | `tool-running-group` (the group's `3 steps · <current call>` and its clock), `tool-running-group-motion` (the same with motion allowed: a spinner where every other shot has a still dot), `tool-running-row` (the group open: the running row's own clock) |
+| `tool-running` | `tool-running-group` (the group's `Running …` summary and its clock), `tool-running-group-motion` (the same with motion allowed: a spinner where every other shot has a still dot), `tool-running-row` (the group open: the running row's own clock) |
 
 ## The question suite
 
@@ -237,11 +237,11 @@ between write the same bytes, because every source of difference is pinned:
 
 - **Time.** The page's clock is fixed at `WALKTHROUGH_CLOCK` (in `run.sh`,
   §1.4's instant), in UTC and `en-US`, and every timestamp the server sends
-  (`*_at`, `since`) is rewritten to that instant on its way to the page, and
-  every duration it measured (`duration_ms`, `open_elapsed_ms`) to four
-  seconds — the suite routes the WebSocket through Playwright to do it. The
-  server's own clock is not touched; what reaches the page is the same as if
-  it had been.
+  (`*_at`, `since`, `server_time`) is rewritten to that instant on its way
+  to the page, and every duration it measured (`duration_ms`,
+  `open_elapsed_ms`) to four seconds — the suite routes the WebSocket through
+  Playwright to do it. The server's own clock is not touched; what reaches
+  the page is the same as if it had been.
 - **Git.** The seeded history is dated before the clock and committed as
   `Pockode Demo <demo@example.com>`; the server runs with `GIT_AUTHOR_DATE`
   and `GIT_COMMITTER_DATE` at the clock, so a commit made in the panel has
@@ -272,7 +272,8 @@ between write the same bytes, because every source of difference is pinned:
   before and after.
 - **Port Preview.** The app offers it only with a relay address, and there is
   no relay: for the `preview` scene alone (its `remoteUrl`), the `auth` reply
-  carries `https://your-pc.cloud.pockode.com`, so no other shot gains the
+  and the `remote_url.*` subscription's frames carry
+  `https://your-pc.cloud.pockode.com`, so no other shot gains the
   header button. The server issues a preview ticket only with a relay up, so
   the suite answers `port_preview.ticket` itself, and a route plays the
   preview host's ticket login, sending the tab on to the root as the host's

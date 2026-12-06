@@ -356,7 +356,7 @@ tap with it.
 | 4 | 14.4–18.6 | 4.2 | P | An agent asks — **answer from your phone.** | a) task 3's chat with the question panel up (§8.3); tap the recommended option; b) the option picked — tap *Send*; c) the answered question, the turn continuing |
 | 5 | 18.6–22.4 | 3.8 | P | **Review every change.** | a) task 3's turn, its answer and under it the changes card (3 files) headed by the turn's work figures, above Copy and Fork — tap `TodoItem.tsx`; b) its diff view |
 | 6 | 22.4–25.6 | 3.2 | P | **Preview** your dev server, live. | a) Port Preview sheet, `5173` entered — tap *Open*; b) the Tidy page (§8.4) in the phone with the address bar (§3.2) |
-| 7 | 25.6–28.6 | 3.0 | P | **Commit** when it's right. | a) the Git commit sheet with message `Add due dates to todos` — tap *Commit*; b) the Git screen after it: the new commit at the top of the log, nothing left to commit |
+| 7 | 25.6–28.6 | 3.0 | P | **Commit** when it's right. | a) the Git commit sheet with message `Add due dates to todos` — tap *Commit*; b) the Git screen's History after it: the new commit at the top of the log |
 | 8 | 28.6–31.0 | 2.4 | — | *(end card, §4.5)* | — |
 
 Each keyframe holds for an even share of its shot after the transitions.
@@ -605,9 +605,10 @@ has `5173` typed, but the dev server listens on the walkthrough's own
 5173; the tab *Open* makes at `your-pc-5173.cloud.pockode.com`, ticket login
 included, is routed to it inside the browser, so nothing leaves the machine and
 no capture shows the real port. The walkthrough runs without a relay, and the
-app only offers Port Preview when the `auth` reply carries a `remote_url`
+app only offers Port Preview when the server reports a `remote_url`
 ([port-preview.md](port-preview.md#opening-a-preview-from-the-app)); the suite
-supplies `https://your-pc.cloud.pockode.com` there for shot 6a alone, and
+supplies `https://your-pc.cloud.pockode.com` in every frame that carries one —
+the `auth` reply and the `remote_url.*` subscription's — for shot 6a alone, and
 captures 6b by opening the page from the dev server directly at 390×760. It is deliberately **light and neutral**, unlike
 Pockode, so the viewer sees it is the user's app and not ours.
 
