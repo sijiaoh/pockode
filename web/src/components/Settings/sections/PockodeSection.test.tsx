@@ -680,24 +680,27 @@ describe("PockodeSection", () => {
 						},
 					},
 				],
-			])("shows %s's check as out, even when it answers at once", async (button, row, extra) => {
-				offers([], extra);
-				render(<PockodeSection />);
-				const user = userEvent.setup();
+			])(
+				"shows %s's check as out, even when it answers at once",
+				async (button, row, extra) => {
+					offers([], extra);
+					render(<PockodeSection />);
+					const user = userEvent.setup();
 
-				await screen.findByText(row);
-				await user.click(screen.getByRole("button", { name: button }));
-				await findRow(row, "Checking...");
-				expect(screen.getByRole("button", { name: button })).toHaveAttribute(
-					"aria-disabled",
-					"true",
-				);
-				await waitFor(() =>
-					expect(
-						screen.getByRole("button", { name: button }),
-					).not.toHaveAttribute("aria-disabled"),
-				);
-			});
+					await screen.findByText(row);
+					await user.click(screen.getByRole("button", { name: button }));
+					await findRow(row, "Checking...");
+					expect(screen.getByRole("button", { name: button })).toHaveAttribute(
+						"aria-disabled",
+						"true",
+					);
+					await waitFor(() =>
+						expect(
+							screen.getByRole("button", { name: button }),
+						).not.toHaveAttribute("aria-disabled"),
+					);
+				},
+			);
 
 			it("offers nothing to a development build", async () => {
 				offers([], {

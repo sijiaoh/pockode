@@ -358,42 +358,47 @@ describe("CliLoginSheet", () => {
 				null,
 			],
 			["other", "Sign-in failed", "socket closed", "Try again"],
-		])("%s: says what happened and what to do", async (reason, title, body, retry) => {
-			server.setStatuses([
-				{ agent: "codex", state: "signing_in", login_id: "codex-1" },
-			]);
-			server.setLatest(
-				codexWaiting({
-					phase: "failed",
-					version: "0.153.0",
-					url: undefined,
-					user_code: undefined,
-					failure: { reason, detail: "socket closed" },
-				}),
-			);
-			// Status names the sign-in as running, but by the time the sheet
-			// subscribes it has already failed.
-			render(<CliLoginSheet agent="codex" onClose={vi.fn()} />);
+		])(
+			"%s: says what happened and what to do",
+			async (reason, title, body, retry) => {
+				server.setStatuses([
+					{ agent: "codex", state: "signing_in", login_id: "codex-1" },
+				]);
+				server.setLatest(
+					codexWaiting({
+						phase: "failed",
+						version: "0.153.0",
+						url: undefined,
+						user_code: undefined,
+						failure: { reason, detail: "socket closed" },
+					}),
+				);
+				// Status names the sign-in as running, but by the time the sheet
+				// subscribes it has already failed.
+				render(<CliLoginSheet agent="codex" onClose={vi.fn()} />);
 
-			expect(
-				await screen.findByRole("heading", { name: title }),
-			).toBeInTheDocument();
-			expect(screen.getByText(new RegExp(body))).toBeInTheDocument();
-			// No way forward is offered that the failure cannot take.
-			for (const offer of ["Start again", "Try again"]) {
-				if (offer === retry) {
-					expect(
-						screen.getByRole("button", { name: offer }),
-					).toBeInTheDocument();
-				} else {
-					expect(
-						screen.queryByRole("button", { name: offer }),
-					).not.toBeInTheDocument();
+				expect(
+					await screen.findByRole("heading", { name: title }),
+				).toBeInTheDocument();
+				expect(screen.getByText(new RegExp(body))).toBeInTheDocument();
+				// No way forward is offered that the failure cannot take.
+				for (const offer of ["Start again", "Try again"]) {
+					if (offer === retry) {
+						expect(
+							screen.getByRole("button", { name: offer }),
+						).toBeInTheDocument();
+					} else {
+						expect(
+							screen.queryByRole("button", { name: offer }),
+						).not.toBeInTheDocument();
+					}
 				}
-			}
-			// Beside the header's own close button.
-			expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(2);
-		});
+				// Beside the header's own close button.
+				expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(
+					2,
+				);
+			},
+		);
 
 		// Readable weeks later: the details are open without asking.
 		it("opens the CLI's own message when the flow broke", async () => {

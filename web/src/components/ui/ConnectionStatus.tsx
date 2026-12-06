@@ -56,7 +56,6 @@ function ConnectionStatus() {
 	// backoff instead of falling through to the terminal "error" state, so the
 	// page recovers without the user reaching for the retry button.
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: status indicator is not a form output
 		<div
 			className="flex items-center gap-1 text-xs text-th-text-muted"
 			role="status"

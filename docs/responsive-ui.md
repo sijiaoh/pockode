@@ -356,7 +356,7 @@ nothing at all.
 > Any "hide with condition A, bring back on hover" pair is **permanent hiding**
 > wherever hovering does not exist.
 
-This is not a probabilistic claim. Tailwind 4.1.18 compiles `hover:` and
+This is not a probabilistic claim. Tailwind 4 (4.1.18 through 4.3.5) compiles `hover:` and
 `group-hover:` inside `@media (hover: hover)` — confirmed repeatedly against
 built CSS, not from documentation — so on a touch screen the restoring half is
 not merely never triggered, it is **absent from the stylesheet**. And even

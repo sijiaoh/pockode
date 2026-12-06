@@ -13,9 +13,12 @@ describe("followsTheme", () => {
 		'<p style="color:var(--pk-text-muted)">x</p>',
 		"<style>a{color:var(--pk-text,#000)}</style>",
 		"--pk-code-text",
-	])("follows the theme when the page names one of its variables: %s", (html) => {
-		expect(followsTheme(html)).toBe(true);
-	});
+	])(
+		"follows the theme when the page names one of its variables: %s",
+		(html) => {
+			expect(followsTheme(html)).toBe(true);
+		},
+	);
 
 	it.each([
 		"<p>plain</p>",

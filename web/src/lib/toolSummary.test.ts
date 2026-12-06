@@ -170,11 +170,14 @@ describe("toolSummary", () => {
 	it.each([
 		["mcp__fs__read_file", "read_file", "fs"],
 		["fs:read_file", "read_file", "fs"],
-	])("titles MCP tool %s by its split name even with a path", (name, title, chip) => {
-		expect(
-			toolSummary(name, { path: `${WORK_DIR}/README.md` }, WORK_DIR),
-		).toMatchObject({ title, chip, detail: `${WORK_DIR}/README.md` });
-	});
+	])(
+		"titles MCP tool %s by its split name even with a path",
+		(name, title, chip) => {
+			expect(
+				toolSummary(name, { path: `${WORK_DIR}/README.md` }, WORK_DIR),
+			).toMatchObject({ title, chip, detail: `${WORK_DIR}/README.md` });
+		},
+	);
 
 	it("does not draw an unknown tool with a file_path as a file tool", () => {
 		expect(

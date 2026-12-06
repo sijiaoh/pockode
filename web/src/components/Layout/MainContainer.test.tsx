@@ -67,17 +67,20 @@ describe("MainContainer", () => {
 	it.each([
 		["drawer", "Open sidebar", "dialog", null],
 		["column", "Expand sidebar", null, "false"],
-	] as const)("names the %s's button for what it brings on screen", (sidebarKind, name, haspopup, expanded) => {
-		render(
-			<MainContainer onOpenSidebar={() => {}} sidebarKind={sidebarKind}>
-				<div />
-			</MainContainer>,
-		);
+	] as const)(
+		"names the %s's button for what it brings on screen",
+		(sidebarKind, name, haspopup, expanded) => {
+			render(
+				<MainContainer onOpenSidebar={() => {}} sidebarKind={sidebarKind}>
+					<div />
+				</MainContainer>,
+			);
 
-		const button = screen.getByRole("button", { name });
-		expect(button.getAttribute("aria-haspopup")).toBe(haspopup);
-		expect(button.getAttribute("aria-expanded")).toBe(expanded);
-	});
+			const button = screen.getByRole("button", { name });
+			expect(button.getAttribute("aria-haspopup")).toBe(haspopup);
+			expect(button.getAttribute("aria-expanded")).toBe(expanded);
+		},
+	);
 
 	it("hands a custom HeaderContent the sidebar's kind and the button's ref", () => {
 		const ref = { current: null as HTMLButtonElement | null };
@@ -152,21 +155,21 @@ describe("MainContainer", () => {
 			return sidebarKind === "drawer" ? "Open sidebar" : "Expand sidebar";
 		}
 
-		it.each([
-			"drawer",
-			"column",
-		] as const)("is off on the %s's button while no tab has a badge", (kind) => {
-			expect(dotOn(renderButton(kind))).toBeNull();
-		});
+		it.each(["drawer", "column"] as const)(
+			"is off on the %s's button while no tab has a badge",
+			(kind) => {
+				expect(dotOn(renderButton(kind))).toBeNull();
+			},
+		);
 
-		it.each([
-			"drawer",
-			"column",
-		] as const)("lights as news on the %s's button for an unread session", (kind) => {
-			useSessionStore.setState({ hasUnread: true });
-			const dot = dotOn(renderButton(kind));
-			expect(dot).toHaveClass("bg-th-accent");
-		});
+		it.each(["drawer", "column"] as const)(
+			"lights as news on the %s's button for an unread session",
+			(kind) => {
+				useSessionStore.setState({ hasUnread: true });
+				const dot = dotOn(renderButton(kind));
+				expect(dot).toHaveClass("bg-th-accent");
+			},
+		);
 
 		it("lights as news for an upload the Files tab is holding", () => {
 			useUploadStore.setState({ items: [failedUpload()] });

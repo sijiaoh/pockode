@@ -10,17 +10,16 @@ describe("invocationView", () => {
 
 	// Everything the row truncates has to be in the body verbatim; a tool that
 	// merely takes a `path` would otherwise lose every other argument.
-	it.each([
-		"mcp__fs__write_file",
-		"fs:write_file",
-		"Frobnicate",
-	])("shows every argument of %s, path included", (name) => {
-		expect(invocationView(name, { path: "/w/a.ts", content: "hi" })).toEqual({
-			kind: "params",
-			entries: [
-				["path", "/w/a.ts"],
-				["content", "hi"],
-			],
-		});
-	});
+	it.each(["mcp__fs__write_file", "fs:write_file", "Frobnicate"])(
+		"shows every argument of %s, path included",
+		(name) => {
+			expect(invocationView(name, { path: "/w/a.ts", content: "hi" })).toEqual({
+				kind: "params",
+				entries: [
+					["path", "/w/a.ts"],
+					["content", "hi"],
+				],
+			});
+		},
+	);
 });

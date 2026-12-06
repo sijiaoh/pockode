@@ -255,7 +255,9 @@ describe("MediaPreview", () => {
 			await userEvent.click(
 				screen.getByRole("button", { name: "View full screen" }),
 			);
-			const { handoff } = viewerProps.mock.lastCall?.[0].item as {
+			const lastCall = viewerProps.mock.lastCall;
+			if (!lastCall) throw new Error("the viewer was never drawn");
+			const { handoff } = lastCall[0].item as {
 				handoff: { time: number; playing: boolean };
 			};
 			handoff.time = 31;

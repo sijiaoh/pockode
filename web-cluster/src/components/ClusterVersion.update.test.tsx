@@ -616,25 +616,28 @@ describe("confirming in the sheet", () => {
 		["download_failed", "Couldn't download 0.25.0", true],
 		["timeout", "The update took too long", true],
 		["not_runnable", "0.25.0 didn't run on this machine", false],
-	])("says a %s under the candidate, the file unchanged", async (reason, title, retry) => {
-		actions.serverUpdate.mockRejectedValue(updateFailed(reason, "boom"));
-		render(<Harness />);
-		const { user, press } = await openConfirm("0.25.0 (latest)");
-		await user.click(press);
+	])(
+		"says a %s under the candidate, the file unchanged",
+		async (reason, title, retry) => {
+			actions.serverUpdate.mockRejectedValue(updateFailed(reason, "boom"));
+			render(<Harness />);
+			const { user, press } = await openConfirm("0.25.0 (latest)");
+			await user.click(press);
 
-		const sheet = await screen.findByRole("dialog", {
-			name: "Pockode cluster",
-		});
-		const alert = await within(sheet).findByRole("alert");
-		expect(alert).toHaveTextContent(title);
-		expect(alert).toHaveTextContent(new RegExp(`${PATH} is unchanged\\.$`));
-		expect(actions.restartServer).not.toHaveBeenCalled();
-		const update = within(sheet).queryByRole("button", {
-			name: "Update to 0.25.0 (latest)",
-		});
-		if (retry) expect(update).toBeInTheDocument();
-		else expect(update).not.toBeInTheDocument();
-	});
+			const sheet = await screen.findByRole("dialog", {
+				name: "Pockode cluster",
+			});
+			const alert = await within(sheet).findByRole("alert");
+			expect(alert).toHaveTextContent(title);
+			expect(alert).toHaveTextContent(new RegExp(`${PATH} is unchanged\\.$`));
+			expect(actions.restartServer).not.toHaveBeenCalled();
+			const update = within(sheet).queryByRole("button", {
+				name: "Update to 0.25.0 (latest)",
+			});
+			if (retry) expect(update).toBeInTheDocument();
+			else expect(update).not.toBeInTheDocument();
+		},
+	);
 
 	// The one failure that does leave the file changed.
 	it("does not promise an unchanged file after restore_failed", async () => {

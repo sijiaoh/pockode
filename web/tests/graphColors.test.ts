@@ -68,21 +68,22 @@ describe(`${STYLESHEET} graph line colours`, () => {
 	});
 
 	describe.each(THEMES)("$selector", ({ mode, values }) => {
-		it.each(
-			TOKENS,
-		)(`--%s clears ${NON_TEXT_FLOOR}:1 on every row background`, (token) => {
-			const value = declaration(PALETTES[mode][0] ?? "", token);
-			const line = value === undefined ? undefined : parseColor(value);
-			expect(line, `--${token} (${mode}) is not a hex colour`).toBeDefined();
-			for (const background of BACKGROUNDS) {
-				const fill = parseColor(values[background] ?? "");
-				expect(fill, `--${background} is not a hex colour`).toBeDefined();
-				if (!line || !fill) continue;
-				expect(
-					contrastRatio(line, fill),
-					`--${token} ${value} on --${background} ${values[background]}`,
-				).toBeGreaterThanOrEqual(NON_TEXT_FLOOR);
-			}
-		});
+		it.each(TOKENS)(
+			`--%s clears ${NON_TEXT_FLOOR}:1 on every row background`,
+			(token) => {
+				const value = declaration(PALETTES[mode][0] ?? "", token);
+				const line = value === undefined ? undefined : parseColor(value);
+				expect(line, `--${token} (${mode}) is not a hex colour`).toBeDefined();
+				for (const background of BACKGROUNDS) {
+					const fill = parseColor(values[background] ?? "");
+					expect(fill, `--${background} is not a hex colour`).toBeDefined();
+					if (!line || !fill) continue;
+					expect(
+						contrastRatio(line, fill),
+						`--${token} ${value} on --${background} ${values[background]}`,
+					).toBeGreaterThanOrEqual(NON_TEXT_FLOOR);
+				}
+			},
+		);
 	});
 });

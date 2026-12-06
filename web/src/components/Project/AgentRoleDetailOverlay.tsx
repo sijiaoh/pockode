@@ -617,6 +617,7 @@ function StepsEditor({ role }: { role: AgentRole }) {
 			<ol className="space-y-1 rounded-lg bg-th-bg-secondary px-3 py-2">
 				{displaySteps.map((step, index) => (
 					<li
+						// biome-ignore lint/suspicious/noArrayIndexKey: a read-only list whose position is the step's identity
 						key={`display-${index}-${step.slice(0, 20)}`}
 						className="flex items-start gap-2 text-sm text-th-text-primary"
 					>

@@ -193,21 +193,24 @@ describe("NodeCard: Open logs in with a ticket", () => {
 	it.each([
 		["Open", "https://my-app.example/#login_ticket=tkt"],
 		["Local network ↗", "http://192.168.1.5:9870/#login_ticket=tkt"],
-	])("a plain click on %s sends a new tab to the address with the ticket in its fragment", async (name, expected) => {
-		const { tab, open } = openTab();
-		const { onLoginTicket } = renderCard(both(), { page: RELAY_PAGE });
-		const link = screen.getByRole("link", { name });
+	])(
+		"a plain click on %s sends a new tab to the address with the ticket in its fragment",
+		async (name, expected) => {
+			const { tab, open } = openTab();
+			const { onLoginTicket } = renderCard(both(), { page: RELAY_PAGE });
+			const link = screen.getByRole("link", { name });
 
-		// false: the click's default was prevented, so the link itself opened nothing.
-		expect(fireEvent.click(link)).toBe(false);
-		expect(open).toHaveBeenCalledWith("", "_blank");
-		expect(onLoginTicket).toHaveBeenCalledWith("n1");
-		await waitFor(() =>
-			expect(tab.location.replace).toHaveBeenCalledWith(expected),
-		);
-		// The plain address stays the link's: copying it is never a login.
-		expect(link.getAttribute("href")).not.toContain("login_ticket");
-	});
+			// false: the click's default was prevented, so the link itself opened nothing.
+			expect(fireEvent.click(link)).toBe(false);
+			expect(open).toHaveBeenCalledWith("", "_blank");
+			expect(onLoginTicket).toHaveBeenCalledWith("n1");
+			await waitFor(() =>
+				expect(tab.location.replace).toHaveBeenCalledWith(expected),
+			);
+			// The plain address stays the link's: copying it is never a login.
+			expect(link.getAttribute("href")).not.toContain("login_ticket");
+		},
+	);
 
 	it.each([
 		["middle", { button: 1 }],
@@ -215,16 +218,19 @@ describe("NodeCard: Open logs in with a ticket", () => {
 		["Ctrl", { ctrlKey: true }],
 		["Shift", { shiftKey: true }],
 		["Alt", { altKey: true }],
-	])("a %s click is left to the plain link and asks for no ticket", (_, init) => {
-		const { open } = openTab();
-		const { onLoginTicket } = renderCard(both(), { page: RELAY_PAGE });
+	])(
+		"a %s click is left to the plain link and asks for no ticket",
+		(_, init) => {
+			const { open } = openTab();
+			const { onLoginTicket } = renderCard(both(), { page: RELAY_PAGE });
 
-		expect(
-			fireEvent.click(screen.getByRole("link", { name: "Open" }), init),
-		).toBe(true);
-		expect(open).not.toHaveBeenCalled();
-		expect(onLoginTicket).not.toHaveBeenCalled();
-	});
+			expect(
+				fireEvent.click(screen.getByRole("link", { name: "Open" }), init),
+			).toBe(true);
+			expect(open).not.toHaveBeenCalled();
+			expect(onLoginTicket).not.toHaveBeenCalled();
+		},
+	);
 
 	it("sends the tab to the plain address when no ticket can be had, an older node's unsupported included", async () => {
 		const { tab } = openTab();
@@ -642,27 +648,30 @@ describe("NodeCard: Restart", () => {
 		],
 		["dev", "0.17.0", "restarts with the same password and options"],
 		["0.16.0", undefined, "restarts into the installed version"],
-	])("says what happens: running %s, installed %s", async (version, target, copy) => {
-		const user = userEvent.setup();
-		renderCard(running(version), {
-			installedState:
-				target === undefined
-					? {
-							read: { kind: "failed", message: "x" },
-							last: null,
-							landed: 0,
-							forcing: false,
-							refresh: () => 0,
-						}
-					: installedState(target),
-		});
+	])(
+		"says what happens: running %s, installed %s",
+		async (version, target, copy) => {
+			const user = userEvent.setup();
+			renderCard(running(version), {
+				installedState:
+					target === undefined
+						? {
+								read: { kind: "failed", message: "x" },
+								last: null,
+								landed: 0,
+								forcing: false,
+								refresh: () => 0,
+							}
+						: installedState(target),
+			});
 
-		const sheet = await openFromMenu(user);
-		expect(sheet).toHaveTextContent(copy);
-		expect(sheet).toHaveTextContent(
-			"Any AI turn running in it is stopped — its session and history are kept",
-		);
-	});
+			const sheet = await openFromMenu(user);
+			expect(sheet).toHaveTextContent(copy);
+			expect(sheet).toHaveTextContent(
+				"Any AI turn running in it is stopped — its session and history are kept",
+			);
+		},
+	);
 
 	it("goes Back to the menu it came from", async () => {
 		const user = userEvent.setup();

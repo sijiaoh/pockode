@@ -73,20 +73,21 @@ describe("the diff library's highlight.js fallback", () => {
 
 	// Each in a module of its own: one shared with other loads would have the
 	// grammars they brought in, and hide one this load left out.
-	it.each(
-		hljs.listLanguages().filter(isHljsLanguage),
-	)("loads every language %s embeds along with it", async (language) => {
-		vi.resetModules();
-		const fresh = await import("./diffFallbackHighlighter");
-		await fresh.loadHljsLanguage(language);
+	it.each(hljs.listLanguages().filter(isHljsLanguage))(
+		"loads every language %s embeds along with it",
+		async (language) => {
+			vi.resetModules();
+			const fresh = await import("./diffFallbackHighlighter");
+			await fresh.loadHljsLanguage(language);
 
-		for (const embedded of embeddedLanguages(language)) {
-			expect(
-				fresh.highlighter.hasRegisteredCurrentLang(embedded),
-				`${embedded}, embedded in ${language}`,
-			).toBe(true);
-		}
-	});
+			for (const embedded of embeddedLanguages(language)) {
+				expect(
+					fresh.highlighter.hasRegisteredCurrentLang(embedded),
+					`${embedded}, embedded in ${language}`,
+				).toBe(true);
+			}
+		},
+	);
 
 	// The package it replaces guessed at a language it did not know.
 	it("draws a language it has not loaded as plain text", () => {

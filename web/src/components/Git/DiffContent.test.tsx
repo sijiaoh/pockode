@@ -84,16 +84,19 @@ describe("DiffContent", () => {
 				"a rename with no edit",
 				"diff --git a/a.txt b/b.txt\nsimilarity index 100%\nrename from a.txt\nrename to b.txt\n",
 			],
-		])("says there is no content change for %s, whose diff has no hunk", (_, diff) => {
-			render(
-				<DiffContent
-					fileName="run.sh"
-					data={{ diff, old_content: "echo\n", new_content: "echo\n" }}
-				/>,
-			);
+		])(
+			"says there is no content change for %s, whose diff has no hunk",
+			(_, diff) => {
+				render(
+					<DiffContent
+						fileName="run.sh"
+						data={{ diff, old_content: "echo\n", new_content: "echo\n" }}
+					/>,
+				);
 
-			expect(screen.getByText("No content changes")).toBeTruthy();
-		});
+				expect(screen.getByText("No content changes")).toBeTruthy();
+			},
+		);
 	});
 
 	describe("a symlink", () => {

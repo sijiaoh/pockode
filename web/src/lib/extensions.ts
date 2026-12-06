@@ -21,8 +21,8 @@ import {
 } from "./registries/sidebarUIRegistry";
 import { registerTheme, type ThemeInfo } from "./registries/themeRegistry";
 
-export { DEFAULT_PRIORITY };
 export type { SettingsSectionConfig, SettingsSectionVisibility };
+export { DEFAULT_PRIORITY };
 
 export interface ExtensionContext {
 	readonly id: string;

@@ -85,15 +85,18 @@ describe("DiffView actions in the toolbar", () => {
 	it.each([
 		["Discard file", "Stage & next", { path: PATH, status: "M" }],
 		["Delete file", "Stage & next", { path: PATH, status: "?" }],
-	] as const)("fits %s and %s at the narrowest detail", (secondary, primary, file) => {
-		const toolbar = renderAt(PATH, {
-			staged: [],
-			unstaged: [file, { path: "z.ts", status: "M" }],
-		});
+	] as const)(
+		"fits %s and %s at the narrowest detail",
+		(secondary, primary, file) => {
+			const toolbar = renderAt(PATH, {
+				staged: [],
+				unstaged: [file, { path: "z.ts", status: "M" }],
+			});
 
-		expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth);
-		for (const name of [secondary, primary, "Previous file", /wrap lines/i]) {
-			expectWithin(toolbar, screen.getByRole("button", { name }));
-		}
-	});
+			expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth);
+			for (const name of [secondary, primary, "Previous file", /wrap lines/i]) {
+				expectWithin(toolbar, screen.getByRole("button", { name }));
+			}
+		},
+	);
 });

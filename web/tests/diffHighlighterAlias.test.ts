@@ -16,20 +16,19 @@ import { ROOTS, repoPath, sourceFiles } from "./sourceScan";
 // That the alias resolves to the right module is held where it takes effect,
 // in src/lib/diffFallbackHighlighter.test.ts.
 describe("the diff highlighter alias", () => {
-	it.each([
-		"vite.config.ts",
-		"vitest.config.ts",
-		"vitest.browser.config.ts",
-	])("is spread into %s", (file) => {
-		const source = readFileSync(file, "utf8");
+	it.each(["vite.config.ts", "vitest.config.ts", "vitest.browser.config.ts"])(
+		"is spread into %s",
+		(file) => {
+			const source = readFileSync(file, "utf8");
 
-		expect(source).toMatch(
-			/export default defineConfig\(\{\s*\.\.\.diffHighlighterAlias,/,
-		);
-		// A key of the config's own after the spread would replace the alias's
-		// object whole, not add to it.
-		expect(source).not.toMatch(/^\t(resolve|optimizeDeps):/m);
-	});
+			expect(source).toMatch(
+				/export default defineConfig\(\{\s*\.\.\.diffHighlighterAlias,/,
+			);
+			// A key of the config's own after the spread would replace the alias's
+			// object whole, not add to it.
+			expect(source).not.toMatch(/^\t(resolve|optimizeDeps):/m);
+		},
+	);
 });
 
 // A module, not type-only, that loads more than one grammar when imported.

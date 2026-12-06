@@ -29,13 +29,10 @@ describe("isAppPath", () => {
 		expect(isAppPath(path)).toBe(true);
 	});
 
-	it.each([
-		"/api/ping",
-		"/ws",
-		"/health",
-		"/works/a/b",
-		"/w/x/api/ping",
-	])("takes %s for something else the server answers", (path) => {
-		expect(isAppPath(path)).toBe(false);
-	});
+	it.each(["/api/ping", "/ws", "/health", "/works/a/b", "/w/x/api/ping"])(
+		"takes %s for something else the server answers",
+		(path) => {
+			expect(isAppPath(path)).toBe(false);
+		},
+	);
 });

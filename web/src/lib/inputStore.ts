@@ -160,7 +160,7 @@ function reportProgress(sessionId: string, key: string, fraction: number) {
 	const item = useInputStore
 		.getState()
 		.attachments[sessionId]?.find((i) => i.key === key);
-	if (!item || item.status !== "uploading") return;
+	if (item?.status !== "uploading") return;
 	if (Math.round((item.progress ?? 0) * 100) === Math.round(fraction * 100)) {
 		return;
 	}

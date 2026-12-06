@@ -760,23 +760,26 @@ describe("AppShell sidebar form and its switch", () => {
 	it.each([
 		["a drawer", false],
 		["a persistent column", true],
-	])("gives the header an opener only while the sidebar is %s", async (_form, expanded) => {
-		setExpanded(expanded);
-		renderAppShell("/w/A/s/a1");
+	])(
+		"gives the header an opener only while the sidebar is %s",
+		async (_form, expanded) => {
+			setExpanded(expanded);
+			renderAppShell("/w/A/s/a1");
 
-		await waitFor(() => {
-			expect(screen.getByTestId("chat-panel")).toHaveTextContent("a1");
-		});
+			await waitFor(() => {
+				expect(screen.getByTestId("chat-panel")).toHaveTextContent("a1");
+			});
 
-		expect(screen.getByTestId("session-sidebar")).toHaveAttribute(
-			"data-expanded",
-			String(expanded),
-		);
-		expect(screen.getByTestId("chat-panel")).toHaveAttribute(
-			"data-can-open-sidebar",
-			String(!expanded),
-		);
-	});
+			expect(screen.getByTestId("session-sidebar")).toHaveAttribute(
+				"data-expanded",
+				String(expanded),
+			);
+			expect(screen.getByTestId("chat-panel")).toHaveAttribute(
+				"data-can-open-sidebar",
+				String(!expanded),
+			);
+		},
+	);
 
 	// The drawer is modal: what it is drawn over cannot be reached while it is
 	// up, and closing it puts the user back on the button that opened it.
@@ -900,19 +903,19 @@ describe("AppShell sidebar form and its switch", () => {
 
 	// docs/git-ui.md: a Git list is the sidebar's Git tab at every width, so
 	// its URL leaves the main area to the chat.
-	it.each([
-		true,
-		false,
-	])("leaves the main area to the chat under a Git list (expanded: %s)", async (expanded) => {
-		setExpanded(expanded);
-		renderAppShell("/w/A/git?session=a1");
-		await waitFor(() => {
-			expect(screen.getByTestId("chat-panel")).toHaveTextContent("a1");
-		});
-		expect(screen.getByTestId("chat-panel")).not.toHaveAttribute(
-			"data-overlay",
-		);
-	});
+	it.each([true, false])(
+		"leaves the main area to the chat under a Git list (expanded: %s)",
+		async (expanded) => {
+			setExpanded(expanded);
+			renderAppShell("/w/A/git?session=a1");
+			await waitFor(() => {
+				expect(screen.getByTestId("chat-panel")).toHaveTextContent("a1");
+			});
+			expect(screen.getByTestId("chat-panel")).not.toHaveAttribute(
+				"data-overlay",
+			);
+		},
+	);
 
 	// Below `expanded` the list is in the drawer, so a list URL arriving opens
 	// it — on the arrival only: closing it leaves the reader on the chat.
@@ -1067,29 +1070,32 @@ describe("AppShell Git workspace", () => {
 	it.each([
 		["unstaged", "/w/A/unstaged/src/a.ts"],
 		["staged", "/w/A/staged/src/a.ts"],
-	])("moves a discarded file's review on to the next file, from the %s side", async (_, from) => {
-		const user = userEvent.setup();
-		const router = renderAppShell("/w/A/s/a1");
-		await waitFor(() => expect(panel()).toHaveTextContent("a1"));
-		await act(() => router.navigate({ to: from, search: { session: "a1" } }));
+	])(
+		"moves a discarded file's review on to the next file, from the %s side",
+		async (_, from) => {
+			const user = userEvent.setup();
+			const router = renderAppShell("/w/A/s/a1");
+			await waitFor(() => expect(panel()).toHaveTextContent("a1"));
+			await act(() => router.navigate({ to: from, search: { session: "a1" } }));
 
-		await user.click(
-			screen.getByRole("button", {
-				name: "Discarded src/a.ts before src/b.ts",
-			}),
-		);
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/staged/src/b.ts"),
-		);
-		expect(search(router)).toEqual({ session: "a1" });
-		// Another page, so not scrolled to where the emptied one was left.
-		expect(router.history.location.state).toMatchObject(FRESH_VISIT_STATE);
+			await user.click(
+				screen.getByRole("button", {
+					name: "Discarded src/a.ts before src/b.ts",
+				}),
+			);
+			await waitFor(() =>
+				expect(router.state.location.pathname).toBe("/w/A/staged/src/b.ts"),
+			);
+			expect(search(router)).toEqual({ session: "a1" });
+			// Another page, so not scrolled to where the emptied one was left.
+			expect(router.history.location.state).toMatchObject(FRESH_VISIT_STATE);
 
-		router.history.back();
-		await waitFor(() =>
-			expect(router.state.location.pathname).toBe("/w/A/s/a1"),
-		);
-	});
+			router.history.back();
+			await waitFor(() =>
+				expect(router.state.location.pathname).toBe("/w/A/s/a1"),
+			);
+		},
+	);
 
 	// Each file reviewed is a step of its own, also one opened from a row
 	// tapped beside a review already open: Back retraces the files one at a

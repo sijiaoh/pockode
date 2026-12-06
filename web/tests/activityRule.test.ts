@@ -49,19 +49,20 @@ describe("the shared activity rule", () => {
 		expect(cases.length).toBeGreaterThan(0);
 	});
 
-	it.each(
-		cases.map((c): [string, ActivityCase] => [c.name, c]),
-	)("reads %s", (_name, c) => {
-		const turn: SessionTurn | undefined = c.turn && {
-			phase: c.turn.phase,
-			open: c.turn.phase !== "idle",
-			since: "2026-01-01T00:00:00Z",
-			blockers: c.turn.blockers?.map((blocker) => ({
-				...(typeof blocker === "string" ? { kind: blocker } : blocker),
-				raised_at: "2026-01-01T00:00:00Z",
-			})),
-		};
+	it.each(cases.map((c): [string, ActivityCase] => [c.name, c]))(
+		"reads %s",
+		(_name, c) => {
+			const turn: SessionTurn | undefined = c.turn && {
+				phase: c.turn.phase,
+				open: c.turn.phase !== "idle",
+				since: "2026-01-01T00:00:00Z",
+				blockers: c.turn.blockers?.map((blocker) => ({
+					...(typeof blocker === "string" ? { kind: blocker } : blocker),
+					raised_at: "2026-01-01T00:00:00Z",
+				})),
+			};
 
-		expect(deriveActivity(c.work, turn, c.watching)).toBe(c.want);
-	});
+			expect(deriveActivity(c.work, turn, c.watching)).toBe(c.want);
+		},
+	);
 });

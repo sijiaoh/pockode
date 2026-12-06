@@ -287,31 +287,34 @@ describe("the Runs field", () => {
 	it.each([
 		["Tasks", "task"],
 		["Jobs", "job"],
-	])("asks before making the default story role %s-only", async (label, workType) => {
-		const user = userEvent.setup();
-		useSettingsStore.setState({ settings: { default_agent_role_id: "r1" } });
-		renderOverlay();
+	])(
+		"asks before making the default story role %s-only",
+		async (label, workType) => {
+			const user = userEvent.setup();
+			useSettingsStore.setState({ settings: { default_agent_role_id: "r1" } });
+			renderOverlay();
 
-		await user.click(segment(label));
-		expect(updateAgentRole).not.toHaveBeenCalled();
-		expect(
-			screen.getByText(
-				`Reviewer is the default story role. Making it ${workType}-only clears that default.`,
-			),
-		).toBeInTheDocument();
+			await user.click(segment(label));
+			expect(updateAgentRole).not.toHaveBeenCalled();
+			expect(
+				screen.getByText(
+					`Reviewer is the default story role. Making it ${workType}-only clears that default.`,
+				),
+			).toBeInTheDocument();
 
-		await user.click(screen.getByRole("button", { name: "Cancel" }));
-		expect(updateAgentRole).not.toHaveBeenCalled();
+			await user.click(screen.getByRole("button", { name: "Cancel" }));
+			expect(updateAgentRole).not.toHaveBeenCalled();
 
-		await user.click(segment(label));
-		await user.click(
-			screen.getByRole("button", { name: `Make ${workType}-only` }),
-		);
-		expect(updateAgentRole).toHaveBeenCalledWith({
-			id: "r1",
-			work_type: workType,
-		});
-	});
+			await user.click(segment(label));
+			await user.click(
+				screen.getByRole("button", { name: `Make ${workType}-only` }),
+			);
+			expect(updateAgentRole).toHaveBeenCalledWith({
+				id: "r1",
+				work_type: workType,
+			});
+		},
+	);
 
 	// The server checks only when an assignment changes, so a restriction never
 	// takes the role off work that has it — said only where there is such work.

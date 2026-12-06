@@ -61,21 +61,24 @@ describe.each(Object.entries(STYLESHEETS))("%s ladder", (_name, path) => {
 // read the class as the rule being met either way. packages/shared is compiled
 // into both stylesheets, so that component would be right in one and wrong in
 // the other.
-describe.each(
-	Object.entries(STYLESHEETS),
-)("%s pointer gates", (_name, path) => {
-	const css = read(path);
+describe.each(Object.entries(STYLESHEETS))(
+	"%s pointer gates",
+	(_name, path) => {
+		const css = read(path);
 
-	it("mirrors the fine-pointer gate", () => {
-		expect(customVariant(css, "pointer-fine")).toBe(MEDIA_QUERIES.finePointer);
-	});
+		it("mirrors the fine-pointer gate", () => {
+			expect(customVariant(css, "pointer-fine")).toBe(
+				MEDIA_QUERIES.finePointer,
+			);
+		});
 
-	it("mirrors the coarse-pointer gate", () => {
-		expect(customVariant(css, "pointer-coarse")).toBe(
-			MEDIA_QUERIES.anyCoarsePointer,
-		);
-	});
-});
+		it("mirrors the coarse-pointer gate", () => {
+			expect(customVariant(css, "pointer-coarse")).toBe(
+				MEDIA_QUERIES.anyCoarsePointer,
+			);
+		});
+	},
+);
 
 // The two assertions above only cover the source trees that are actually
 // compiled by one of these two stylesheets. This is what says every scanned

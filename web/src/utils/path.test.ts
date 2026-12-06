@@ -192,11 +192,10 @@ describe("splitExtension", () => {
 
 	// A dot file is a name, a long tail is likely part of one, and neither is
 	// worth keeping whole at the stem's expense.
-	it.each([
-		".gitignore",
-		"Makefile",
-		"notes.verylongtail",
-	])("leaves %s whole", (name) => {
-		expect(splitExtension(name)).toEqual({ stem: name, extension: "" });
-	});
+	it.each([".gitignore", "Makefile", "notes.verylongtail"])(
+		"leaves %s whole",
+		(name) => {
+			expect(splitExtension(name)).toEqual({ stem: name, extension: "" });
+		},
+	);
 });

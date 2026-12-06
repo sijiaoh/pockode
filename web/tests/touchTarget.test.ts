@@ -101,13 +101,12 @@ describe("implied height", () => {
 		});
 	});
 
-	it.each([
-		"h-9 text-sm",
-		"self-stretch text-sm",
-		"touch-target text-sm",
-	])("says nothing about %s, which the floor already holds to a number", (classes) => {
-		expect(impliedHeight(classes)).toBeNull();
-	});
+	it.each(["h-9 text-sm", "self-stretch text-sm", "touch-target text-sm"])(
+		"says nothing about %s, which the floor already holds to a number",
+		(classes) => {
+			expect(impliedHeight(classes)).toBeNull();
+		},
+	);
 
 	// Not "no font size stated": reading it as that would hand the control the
 	// 16px default and quietly publish a height nobody computed.

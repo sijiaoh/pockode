@@ -110,21 +110,22 @@ describe("tint discovery", () => {
 	// producing nothing — which reads exactly like a file with no tint in it.
 	// The raw text says which files write one, and a file the walk cannot read
 	// has to fail here rather than drop quietly out of the tables below.
-	it.each(
-		SCANNED.map(({ root, alphas }) => [root, alphas] as const),
-	)("%s: reads every file that writes a tint", (root, alphas) => {
-		const pattern = new RegExp(`bg-(?:${TINTED_BACKGROUNDS.join("|")})/\\d`);
-		const written = sourceFiles(root)
-			.filter((file) => pattern.test(readFileSync(file, "utf8")))
-			.map(repoPath);
-		const seen = new Set(
-			alphas.flatMap(({ sites }) => sites.map((s) => s.replace(/:\d+$/, ""))),
-		);
-		expect(
-			written.filter((file) => !seen.has(file)),
-			"these files write a tint the class scan did not read: a className shape it cannot follow",
-		).toEqual([]);
-	});
+	it.each(SCANNED.map(({ root, alphas }) => [root, alphas] as const))(
+		"%s: reads every file that writes a tint",
+		(root, alphas) => {
+			const pattern = new RegExp(`bg-(?:${TINTED_BACKGROUNDS.join("|")})/\\d`);
+			const written = sourceFiles(root)
+				.filter((file) => pattern.test(readFileSync(file, "utf8")))
+				.map(repoPath);
+			const seen = new Set(
+				alphas.flatMap(({ sites }) => sites.map((s) => s.replace(/:\d+$/, ""))),
+			);
+			expect(
+				written.filter((file) => !seen.has(file)),
+				"these files write a tint the class scan did not read: a className shape it cannot follow",
+			).toEqual([]);
+		},
+	);
 
 	// R4, the half of the rule the arithmetic cannot state. A tint's foreground
 	// is the body colour, and `text-th-accent-hover` clears AA on a /15 tint by a
@@ -260,22 +261,25 @@ describe.each(
 				(base) => [variant.selector, base, variant] as const,
 			),
 		),
-	)("%s over --%s keeps a full-strength fill legible on its own tint", (selector, base, variant) => {
-		const fill = parseColor(variant.values[background] ?? "");
-		const backdrop = parseColor(variant.values[base] ?? "");
-		expect(
-			fill && backdrop,
-			`${selector}: --${background} or --${base} is missing or not a hex colour`,
-		).toBeTruthy();
-		if (!fill || !backdrop) return;
+	)(
+		"%s over --%s keeps a full-strength fill legible on its own tint",
+		(selector, base, variant) => {
+			const fill = parseColor(variant.values[background] ?? "");
+			const backdrop = parseColor(variant.values[base] ?? "");
+			expect(
+				fill && backdrop,
+				`${selector}: --${background} or --${base} is missing or not a hex colour`,
+			).toBeTruthy();
+			if (!fill || !backdrop) return;
 
-		const tint = composite(fill, backdrop, MAX_TINT_ALPHA / 100);
-		const ratio = contrastRatio(tint, fill);
-		expect(
-			ratio,
-			`${selector}: --${background} ${variant.values[background]} on its own ${MAX_TINT_ALPHA}% tint over ` +
-				`--${base} ${variant.values[base]} is ${ratio.toFixed(2)}:1, short of the non-text ` +
-				`${NON_TEXT_FLOOR}:1 an icon or border owes — /${MAX_TINT_ALPHA} is too strong a ceiling for this palette`,
-		).toBeGreaterThanOrEqual(NON_TEXT_FLOOR);
-	});
+			const tint = composite(fill, backdrop, MAX_TINT_ALPHA / 100);
+			const ratio = contrastRatio(tint, fill);
+			expect(
+				ratio,
+				`${selector}: --${background} ${variant.values[background]} on its own ${MAX_TINT_ALPHA}% tint over ` +
+					`--${base} ${variant.values[base]} is ${ratio.toFixed(2)}:1, short of the non-text ` +
+					`${NON_TEXT_FLOOR}:1 an icon or border owes — /${MAX_TINT_ALPHA} is too strong a ceiling for this palette`,
+			).toBeGreaterThanOrEqual(NON_TEXT_FLOOR);
+		},
+	);
 });

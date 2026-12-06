@@ -46,7 +46,6 @@ function ChatSkeleton({ showRows }: Props) {
 	}, [showRows]);
 
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: loading indicator is not a form output
 		<div
 			role="status"
 			aria-busy="true"

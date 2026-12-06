@@ -3,10 +3,9 @@
 /* The diff library's stylesheet, in the layer between Tailwind's base and its
  * utilities: above preflight, which its rules were written to beat, and below
  * the utilities and the unlayered theme rules further down. Imported from JS,
- * unlayered, it beat both: its
- * `.diff-line-extend-wrapper * { color: initial }` painted our hunk bar in
- * CanvasText, and its `[data-theme] .diff-style-root` colours outranked ours
- * in DIFF VIEW STYLES. components/ui/DiffViewer.browser.test.tsx holds it. */
+ * unlayered, it beat both: it painted our hunk bar's text in CanvasText, and
+ * its `[data-theme] .diff-style-root` colours outranked ours in DIFF VIEW
+ * STYLES. components/ui/DiffViewer.browser.test.tsx holds it. */
 @import "@git-diff-view/react/styles/diff-view-pure.css" layer(components);
 @plugin "@tailwindcss/typography";
 
@@ -214,8 +213,8 @@
 	}
 
 	&:has(~ * .row-ground-secondary .row-bar[data-stuck]):not(
-			:has(:focus-visible)
-		) {
+		:has(:focus-visible)
+	) {
 		background: var(--th-bg-secondary);
 	}
 }
@@ -868,17 +867,11 @@ samp {
 	color: var(--th-text-primary);
 }
 
-/* A row of ours drawn inside the diff (the Git review's hunk bar) inherits
- * colour like anywhere else. The library resets every element in it to
- * `color: initial` — CanvasText, black or white whatever the theme — which the
- * layer alone only lifts from elements naming a colour of their own: an icon
- * taking its button's would still get CanvasText. In the library's layer, so
- * a `text-th-*` utility on the row still wins over this. */
-@layer components {
-	.diff-tailwindcss-wrapper .diff-line-extend-wrapper *,
-	.diff-tailwindcss-wrapper .diff-line-widget-wrapper * {
-		color: inherit;
-	}
+/* The library paints each code and hunk row `black` or `white` by its
+ * `data-theme`, which would beat the theme colour the rows inherit from the
+ * root above. The library's own per-cell colours are inline and still win. */
+.diff-tailwindcss-wrapper .diff-style-root [data-state] {
+	color: inherit;
 }
 
 /* Light mode - subtle colors for light backgrounds */
@@ -954,7 +947,8 @@ samp {
  * many unchanged lines it hides in place of git's `@@` header, and the whole
  * row expands it.
  */
-.diff-tailwindcss-wrapper .diff-style-root
+.diff-tailwindcss-wrapper
+	.diff-style-root
 	.diff-line-hunk:has(.diff-line-hunk-action button),
 .diff-tailwindcss-wrapper
 	.diff-style-root
@@ -978,7 +972,8 @@ samp {
 }
 
 /* The library gives its expand buttons no focus style of its own. */
-.diff-tailwindcss-wrapper .diff-style-root
+.diff-tailwindcss-wrapper
+	.diff-style-root
 	.diff-line-hunk-action
 	button:focus-visible {
 	outline: 2px solid var(--th-accent);
@@ -1020,7 +1015,8 @@ samp {
 }
 
 /* The library dims an unchanged line's numbers, inline in split view. */
-.diff-tailwindcss-wrapper .diff-style-root
+.diff-tailwindcss-wrapper
+	.diff-style-root
 	:is(
 		.diff-line-num,
 		.diff-line-old-num,
@@ -1096,6 +1092,10 @@ samp {
 		padding-inline: 4px;
 	}
 
+	.diff-tailwindcss-wrapper .diff-style-root .diff-line-num span {
+		width: 100%;
+	}
+
 	/* An added line's empty old slot, a removed line's empty new slot, the gap
 	   between them — and on a context line, the old number. */
 	.diff-tailwindcss-wrapper .diff-style-root .diff-line-num span:empty,
@@ -1104,10 +1104,6 @@ samp {
 		.diff-line-num
 		[data-line-old-num]:has(~ [data-line-new-num]) {
 		display: none;
-	}
-
-	.diff-tailwindcss-wrapper .diff-style-root .diff-line-num span {
-		width: 100%;
 	}
 
 	/* Where the numbers select lines, the narrowed column is still 44px. */
@@ -1399,7 +1395,8 @@ samp {
 
 /* The corner the copy button covers, kept clear on the first row only: with
  * the <pre>'s 1rem right padding it is `.code-block--corner`'s 2.25rem. */
-.code-block-wrapper--numbered-wrap .code-copy-button
+.code-block-wrapper--numbered-wrap
+	.code-copy-button
 	~ .code-lines
 	code::before {
 	content: "";
@@ -1418,6 +1415,7 @@ samp {
 	 * it would — generated content in the <pre> is exposed, unlike the
 	 * `aria-hidden` gutter's. */
 	content: counter(line);
+	/* biome-ignore lint/suspicious/noDuplicateProperties: the fallback above is the point */
 	content: counter(line) / "";
 	/* Out of flow, at its static position — the start of the line's first
 	 * row — so it takes no room and offers no break: an inline-block number
@@ -1592,6 +1590,7 @@ samp {
 	background-color: var(--th-code-bg);
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: the tool section rule excludes .markdown-code blocks, so the two never meet */
 .markdown-code .code-block {
 	border-radius: 0;
 }
@@ -1624,6 +1623,7 @@ samp {
 	font-size: 1em;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: matched only against the sticky row bar's unrelated `& > *` */
 .prose-message :where(h1, h2, h3, h4, h5, h6) + * {
 	margin-top: 0;
 }

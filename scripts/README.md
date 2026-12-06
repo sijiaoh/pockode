@@ -393,11 +393,11 @@ fails the generator.
   shipped one but not installed anywhere needs both `license` and `text`, and
   is keyed by `name (bundled in owner@version)` when the map records no
   version. Today there are five: `format`, `khroma`, `use-composed-ref`, and
-  `path-browserify` and `style-inject` bundled into Mermaid and
-  react-zoom-pan-pinch. `CONTENT_FROM` in the same file is the other manual
-  part: which shipped packages are generated from which devDependency. An entry for a package that now publishes
-  the value, or for one that is no longer shipped, fails the generator, so the
-  table cannot go stale.
+  Mermaid's `fastdom` and `strictdom`. `CONTENT_FROM` in the same file is the
+  other manual part: which shipped packages are generated from which
+  devDependency. An entry for a package that now publishes the value, or for
+  one that is no longer shipped, fails the generator, so the table cannot go
+  stale.
 
 ## `dev.sh` — Development server
 

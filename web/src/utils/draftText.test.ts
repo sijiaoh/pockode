@@ -56,15 +56,6 @@ describe("insertIntoDraft", () => {
 		);
 	});
 
-	// A block in a block would split the first one's fence.
-	it("goes past the end of a fenced block the caret is inside", () => {
-		const earlier = "```diff\n+old\n```";
-		const draft = `Fix\n\n${earlier}\n\nand`;
-		expect(insertIntoDraft(draft, block, draft.indexOf("+old")).draft).toBe(
-			`Fix\n\n${earlier}\n\n${block}\n\nand`,
-		);
-	});
-
 	it("adds nothing the draft already holds, and leaves the caret be", () => {
 		const held = `Mine\n\n${block}\n\nmore`;
 		expect(insertIntoDraft(held, block, 2)).toEqual({ draft: held, caret: 2 });

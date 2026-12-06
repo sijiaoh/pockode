@@ -1055,34 +1055,34 @@ describe("a message this client sent", () => {
 	// Where a send was made is named in the numbering of the instance it was
 	// made on; another instance's page says nothing of where that is — also
 	// when a resync had already said the copy could not be resumed.
-	it.each([
-		false,
-		true,
-	])("draws a send another instance has no record of at the end of its page (resync first: %s)", (resynced) => {
-		const store = createChatItems();
-		const cache = createTranscriptCache();
-		installNewestPage(
-			store,
-			page([turn({}, msg("before"))]),
-			undefined,
-			undefined,
-			"a",
-		);
-		send(store, "hi");
-		failEcho(store, "echo-hi", "Connection lost", false);
-		if (resynced) forgetResume(store);
-		installNewestPage(
-			store,
-			page([turn({}, msg("one")), turn({}, msg("two"))]),
-			undefined,
-			undefined,
-			"b",
-		);
-		const users = buildTranscript(store, cache, { live: true })
-			.filter((m) => m.role === "user")
-			.map((m) => m.content);
-		expect(users).toEqual(["one", "two", "hi"]);
-	});
+	it.each([false, true])(
+		"draws a send another instance has no record of at the end of its page (resync first: %s)",
+		(resynced) => {
+			const store = createChatItems();
+			const cache = createTranscriptCache();
+			installNewestPage(
+				store,
+				page([turn({}, msg("before"))]),
+				undefined,
+				undefined,
+				"a",
+			);
+			send(store, "hi");
+			failEcho(store, "echo-hi", "Connection lost", false);
+			if (resynced) forgetResume(store);
+			installNewestPage(
+				store,
+				page([turn({}, msg("one")), turn({}, msg("two"))]),
+				undefined,
+				undefined,
+				"b",
+			);
+			const users = buildTranscript(store, cache, { live: true })
+				.filter((m) => m.role === "user")
+				.map((m) => m.content);
+			expect(users).toEqual(["one", "two", "hi"]);
+		},
+	);
 
 	it("is not drawn twice when a send that failed here was recorded after all", () => {
 		const { store, build } = load(page([turn({}, msg("before"))]));

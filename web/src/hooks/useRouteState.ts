@@ -1,4 +1,5 @@
-import { useMatch, useParams } from "@tanstack/react-router";
+import { replaceEqualDeep, useMatch, useParams } from "@tanstack/react-router";
+import { useRef } from "react";
 import { ROUTES, type RouteKey, WT_ROUTES } from "../lib/routes";
 import type {
 	BranchSearchParams,
@@ -388,7 +389,21 @@ export function useRouteState(): RouteInfo {
 			["schedules", schedulesMatch ?? wtSchedulesMatch],
 		] as const
 	).find(([, match]) => match !== undefined);
-	if (!leaf) return routeInfoOf(null, {}, {}, worktree);
-	const [route, match] = leaf;
-	return routeInfoOf(route, match?.params ?? {}, match?.search ?? {}, worktree);
+	const info = leaf
+		? routeInfoOf(
+				leaf[0],
+				leaf[1]?.params ?? {},
+				leaf[1]?.search ?? {},
+				worktree,
+			)
+		: routeInfoOf(null, {}, {}, worktree);
+
+	// The overlay is built afresh on every render, and effects that navigate
+	// list it as a dependency. The router publishes a navigation's pending
+	// state before its location changes, so a fresh object there re-runs such
+	// an effect, whose navigation restarts the load: it never settles. The
+	// same URL has to give the same object.
+	const overlayRef = useRef(info.overlay);
+	overlayRef.current = replaceEqualDeep(overlayRef.current, info.overlay);
+	return { ...info, overlay: overlayRef.current };
 }

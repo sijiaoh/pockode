@@ -325,7 +325,7 @@ export default function CliLoginSheet({
 		e.preventDefault();
 		// Codes are pasted with a trailing newline more often than not.
 		const trimmed = code.trim();
-		if (!login || login.phase !== "waiting" || !trimmed || submitting) return;
+		if (login?.phase !== "waiting" || !trimmed || submitting) return;
 		setSubmitting(true);
 		setSubmitError(null);
 		try {

@@ -356,33 +356,36 @@ describe("DiffViewer hunk bars", () => {
 	it.each([
 		["inline", false, "thirty-nine"],
 		["side by side", true, "line 40"],
-	])("hangs it under the last row of a hunk ending in a change, %s", async (_, split, last) => {
-		const { container } = render(
-			<DiffViewer
-				fileName="a.txt"
-				hunks={[
-					patch(
-						[
-							"@@ -37,4 +37,3 @@",
-							" line 37",
-							" line 38",
-							"-line 39",
-							"-line 40",
-							"+thirty-nine",
-						].join("\n"),
-					),
-				]}
-				oldContent={file(40)}
-				newContent={`${file(38)}thirty-nine\n`}
-				wrap
-				split={split}
-				renderHunkBar={(_, index) => <div data-bar={index} />}
-			/>,
-		);
+	])(
+		"hangs it under the last row of a hunk ending in a change, %s",
+		async (_, split, last) => {
+			const { container } = render(
+				<DiffViewer
+					fileName="a.txt"
+					hunks={[
+						patch(
+							[
+								"@@ -37,4 +37,3 @@",
+								" line 37",
+								" line 38",
+								"-line 39",
+								"-line 40",
+								"+thirty-nine",
+							].join("\n"),
+						),
+					]}
+					oldContent={file(40)}
+					newContent={`${file(38)}thirty-nine\n`}
+					wrap
+					split={split}
+					renderHunkBar={(_, index) => <div data-bar={index} />}
+				/>,
+			);
 
-		await waitFor(() => expect(bars(container)).toHaveLength(1));
-		expect(bars(container)[0].after).toContain(last);
-	});
+			await waitFor(() => expect(bars(container)).toHaveLength(1));
+			expect(bars(container)[0].after).toContain(last);
+		},
+	);
 
 	describe("a patch the library cannot read", () => {
 		// React reports what a boundary caught on the console; the report is
@@ -487,20 +490,23 @@ describe("DiffViewer syntax colours", () => {
 	it.each([
 		["api/service.thrift", "struct A {}", "service S { void ping() }", "ping"],
 		["hotkeys.ahk", "a::b", '^j::Send, "hi" ; greet', "greet"],
-	])("colours %s with highlight.js", async (fileName, oldLine, newLine, newText) => {
-		const { container } = change(fileName, oldLine, newLine);
+	])(
+		"colours %s with highlight.js",
+		async (fileName, oldLine, newLine, newText) => {
+			const { container } = change(fileName, oldLine, newLine);
 
-		await screen.findByText((_, el) =>
-			Boolean(
-				el?.matches(".diff-line-syntax-raw") &&
-					el.textContent?.includes(newText),
-			),
-		);
-		const classes = new Set(
-			Array.from(highlightJsTokens(container), (token) => token.className),
-		);
-		expect(classes.size).toBeGreaterThan(1);
-	});
+			await screen.findByText((_, el) =>
+				Boolean(
+					el?.matches(".diff-line-syntax-raw") &&
+						el.textContent?.includes(newText),
+				),
+			);
+			const classes = new Set(
+				Array.from(highlightJsTokens(container), (token) => token.className),
+			);
+			expect(classes.size).toBeGreaterThan(1);
+		},
+	);
 
 	it("draws a diff in a language already loaded without waiting", async () => {
 		const first = change("src/a.rs", "fn a() {}", "fn b() {}");
@@ -535,36 +541,39 @@ describe("DiffViewer syntax colours", () => {
 				undefined,
 				`${change.replace("1,1", "1,2").replace("+1,1", "+1,2")}\n ${long}`,
 			],
-		])("draws plain text when %s is over, loading no grammar", async (_, oldContent, newContent, hunk) => {
-			const { highlighter } = await getDiffHighlighterFor(undefined);
-			const engine = highlighter.getHighlighterEngine();
-			if (!engine || !("loadLanguage" in engine)) {
-				throw new Error("the adapter has no shiki engine");
-			}
-			const load = vi.spyOn(engine, "loadLanguage");
-			onTestFinished(() => load.mockRestore());
+		])(
+			"draws plain text when %s is over, loading no grammar",
+			async (_, oldContent, newContent, hunk) => {
+				const { highlighter } = await getDiffHighlighterFor(undefined);
+				const engine = highlighter.getHighlighterEngine();
+				if (!engine || !("loadLanguage" in engine)) {
+					throw new Error("the adapter has no shiki engine");
+				}
+				const load = vi.spyOn(engine, "loadLanguage");
+				onTestFinished(() => load.mockRestore());
 
-			const { container } = render(
-				<DiffViewer
-					fileName={fileName}
-					hunks={[`--- a/${fileName}\n+++ b/${fileName}\n${hunk}\n`]}
-					oldContent={oldContent}
-					newContent={newContent}
-				/>,
-			);
+				const { container } = render(
+					<DiffViewer
+						fileName={fileName}
+						hunks={[`--- a/${fileName}\n+++ b/${fileName}\n${hunk}\n`]}
+						oldContent={oldContent}
+						newContent={newContent}
+					/>,
+				);
 
-			expect(screen.queryByText("Loading...")).toBeNull();
-			// Highlighting off, the library draws the raw text, not syntax lines.
-			await screen.findByText((_, el) =>
-				Boolean(
-					el?.matches(".diff-line-content-raw") &&
-						el.textContent?.includes("fn b"),
-				),
-			);
-			expect(container.querySelector(".diff-line-syntax-raw")).toBeNull();
-			expect(highlightJsTokens(container)).toHaveLength(0);
-			expect(load).not.toHaveBeenCalled();
-		});
+				expect(screen.queryByText("Loading...")).toBeNull();
+				// Highlighting off, the library draws the raw text, not syntax lines.
+				await screen.findByText((_, el) =>
+					Boolean(
+						el?.matches(".diff-line-content-raw") &&
+							el.textContent?.includes("fn b"),
+					),
+				);
+				expect(container.querySelector(".diff-line-syntax-raw")).toBeNull();
+				expect(highlightJsTokens(container)).toHaveLength(0);
+				expect(load).not.toHaveBeenCalled();
+			},
+		);
 
 		it("still colours the same diff once it is back under", async () => {
 			const { container } = render(

@@ -25,12 +25,13 @@ import { PAGES } from "./sourceScan";
 // § Room on a short viewport.
 
 describe("the viewport meta tag", () => {
-	it.each(
-		Object.entries(PAGES),
-	)("asks %s to resize its content for the soft keyboard", (_name, path) => {
-		const html = readFileSync(resolve(process.cwd(), path), "utf8");
-		expect(html).toMatch(
-			/name="viewport"[^>]*interactive-widget=resizes-content/,
-		);
-	});
+	it.each(Object.entries(PAGES))(
+		"asks %s to resize its content for the soft keyboard",
+		(_name, path) => {
+			const html = readFileSync(resolve(process.cwd(), path), "utf8");
+			expect(html).toMatch(
+				/name="viewport"[^>]*interactive-widget=resizes-content/,
+			);
+		},
+	);
 });

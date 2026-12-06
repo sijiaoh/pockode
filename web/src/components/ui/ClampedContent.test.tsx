@@ -201,19 +201,22 @@ describe("ClampedContent", () => {
 		it.each([
 			[true, "20rem"],
 			[false, "30rem"],
-		])("gives main content a share of the transcript (coarse pointer: %s)", (coarse, cap) => {
-			setCoarsePointer(coarse);
-			layOut(100);
-			render(
-				<ClampedContent budget="main">
-					<p>body text</p>
-				</ClampedContent>,
-			);
+		])(
+			"gives main content a share of the transcript (coarse pointer: %s)",
+			(coarse, cap) => {
+				setCoarsePointer(coarse);
+				layOut(100);
+				render(
+					<ClampedContent budget="main">
+						<p>body text</p>
+					</ClampedContent>,
+				);
 
-			expect(box().style.getPropertyValue("--clamp-budget")).toBe(
-				`clamp(8rem, calc(var(--transcript-height, 100svh) * 0.45), ${cap})`,
-			);
-		});
+				expect(box().style.getPropertyValue("--clamp-budget")).toBe(
+					`clamp(8rem, calc(var(--transcript-height, 100svh) * 0.45), ${cap})`,
+				);
+			},
+		);
 	});
 
 	it("opens when keyboard focus enters the part that is cut", () => {
@@ -221,11 +224,11 @@ describe("ClampedContent", () => {
 		render(
 			<ClampedContent>
 				<p>body text</p>
-				<a href="#x">link</a>
+				<a href="#x">the source</a>
 			</ClampedContent>,
 		);
 
-		const link = screen.getByText("link");
+		const link = screen.getByText("the source");
 		// jsdom does not implement `:focus-visible`; this focus is a keyboard's.
 		vi.spyOn(link, "matches").mockReturnValue(true);
 		act(() => link.focus());
@@ -454,12 +457,12 @@ describe("ClampedContent", () => {
 			const view = fakeView();
 			render(
 				<ClampedContent view={view} from="end">
-					<a href="#x">link</a>
+					<a href="#x">the source</a>
 					<p>body text</p>
 				</ClampedContent>,
 			);
 
-			const link = screen.getByText("link");
+			const link = screen.getByText("the source");
 			vi.spyOn(link, "matches").mockReturnValue(true);
 			act(() => link.focus());
 			expect(view.holdAt).toHaveBeenCalledWith(box(), 300 + BUDGET - 2000);

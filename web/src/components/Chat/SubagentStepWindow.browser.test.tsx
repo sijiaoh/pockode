@@ -63,28 +63,31 @@ const whole = (element: Element) => element.scrollWidth <= element.clientWidth;
 describe("SubagentStepWindow", () => {
 	// docs/tool-call-ui.md#the-step-window: the glyph, the title and the time
 	// never yield; the detail truncates, losing directories first.
-	it.each([
-		320, 360,
-	])("keeps each line to one line at %ipx, cutting only the detail", async (width) => {
-		render(<Transcript width={width} />);
-		await act(nextFrame);
-		const row = screen.getByRole("button", { name: /Find retry handling/ });
-		const window = row.querySelector("[data-step-window]");
-		expect(window).not.toBeNull();
-		const lines = Array.from(window?.children ?? []);
-		expect(lines).toHaveLength(2);
-		const lineHeight = Number.parseFloat(getComputedStyle(lines[0]).lineHeight);
-		for (const line of lines) {
-			expect(line.getBoundingClientRect().height).toBeLessThanOrEqual(
-				lineHeight + 1,
+	it.each([320, 360])(
+		"keeps each line to one line at %ipx, cutting only the detail",
+		async (width) => {
+			render(<Transcript width={width} />);
+			await act(nextFrame);
+			const row = screen.getByRole("button", { name: /Find retry handling/ });
+			const window = row.querySelector("[data-step-window]");
+			expect(window).not.toBeNull();
+			const lines = Array.from(window?.children ?? []);
+			expect(lines).toHaveLength(2);
+			const lineHeight = Number.parseFloat(
+				getComputedStyle(lines[0]).lineHeight,
 			);
-			const title = Array.from(line.children).find((el) =>
-				/^(Read|Bash)$/.test(el.textContent ?? ""),
-			);
-			expect(title && whole(title)).toBe(true);
-			expect(line).toHaveTextContent(/1m 4s$/);
-		}
-		// The file name survives where the directories do not.
-		expect(lines[0]).toHaveTextContent("sender.go");
-	});
+			for (const line of lines) {
+				expect(line.getBoundingClientRect().height).toBeLessThanOrEqual(
+					lineHeight + 1,
+				);
+				const title = Array.from(line.children).find((el) =>
+					/^(Read|Bash)$/.test(el.textContent ?? ""),
+				);
+				expect(title && whole(title)).toBe(true);
+				expect(line).toHaveTextContent(/1m 4s$/);
+			}
+			// The file name survives where the directories do not.
+			expect(lines[0]).toHaveTextContent("sender.go");
+		},
+	);
 });

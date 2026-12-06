@@ -498,27 +498,30 @@ describe("BranchDetail", () => {
 		it.each([
 			[false, "undefined"],
 			[true, "true"],
-		])("on a branch current: %s, knows HEAD reaches a commit: %s", async (current, known) => {
-			const user = userEvent.setup();
-			branches = makeBranches({
-				local: [
-					makeBranch("main", { current: !current }),
-					makeBranch("topic", {
-						current,
-						vs_default: { ahead: 1, behind: 0 },
-					}),
-				],
-			});
-			log = { pages: [{ commits: [commit("a1", "Fix it")], next: null }] };
-			render(<Detail />);
+		])(
+			"on a branch current: %s, knows HEAD reaches a commit: %s",
+			async (current, known) => {
+				const user = userEvent.setup();
+				branches = makeBranches({
+					local: [
+						makeBranch("main", { current: !current }),
+						makeBranch("topic", {
+							current,
+							vs_default: { ahead: 1, behind: 0 },
+						}),
+					],
+				});
+				log = { pages: [{ commits: [commit("a1", "Fix it")], next: null }] };
+				render(<Detail />);
 
-			await user.click(
-				screen.getByRole("button", { name: /^Actions for commit/ }),
-			);
-			expect(screen.getByRole("dialog")).toHaveTextContent(
-				`Menu for Fix it, in HEAD's history: ${known}`,
-			);
-		});
+				await user.click(
+					screen.getByRole("button", { name: /^Actions for commit/ }),
+				);
+				expect(screen.getByRole("dialog")).toHaveTextContent(
+					`Menu for Fix it, in HEAD's history: ${known}`,
+				);
+			},
+		);
 
 		it.each([
 			[

@@ -37,9 +37,12 @@ describe("laneCap", () => {
 		[400, MENU_WIDTH.fine, true, 8],
 		[1200, MENU_WIDTH.fine, false, 4],
 		[200, MENU_WIDTH.coarse, false, 1],
-	])("gives %ipx (menu %i, expanded %s) %i lanes", (width, menu, expanded, lanes) => {
-		expect(laneCap(width, menu, expanded)).toBe(lanes);
-	});
+	])(
+		"gives %ipx (menu %i, expanded %s) %i lanes",
+		(width, menu, expanded, lanes) => {
+			expect(laneCap(width, menu, expanded)).toBe(lanes);
+		},
+	);
 
 	it("leaves the text its 160px on a 300px phone", () => {
 		const cap = laneCap(300, MENU_WIDTH.coarse, false);

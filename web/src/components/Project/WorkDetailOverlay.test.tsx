@@ -708,21 +708,19 @@ describe("WorkDetailOverlay", () => {
 	});
 
 	describe("the description", () => {
-		it.each([
-			"open",
-			"active",
-			"stopped",
-			"closed",
-		] as const)("shows in full while %s", (status) => {
-			renderWithWork(
-				createWork({ status, body: "## Goal\n\nShip the reorder." }),
-			);
+		it.each(["open", "active", "stopped", "closed"] as const)(
+			"shows in full while %s",
+			(status) => {
+				renderWithWork(
+					createWork({ status, body: "## Goal\n\nShip the reorder." }),
+				);
 
-			expect(screen.getByText(/Ship the reorder/)).toBeVisible();
-			expect(
-				screen.queryByRole("button", { name: "Expand description" }),
-			).not.toBeInTheDocument();
-		});
+				expect(screen.getByText(/Ship the reorder/)).toBeVisible();
+				expect(
+					screen.queryByRole("button", { name: "Expand description" }),
+				).not.toBeInTheDocument();
+			},
+		);
 	});
 
 	// Moving to a parent or child renders the same page with another id, which

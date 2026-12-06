@@ -3992,51 +3992,58 @@ describe("ChatPanel", () => {
 					</Sidebar>
 				),
 			],
-		])("leaves Escape to an open %s, then interrupts once it is gone", async (_, renderPanel) => {
-			function PanelOpener() {
-				const [open, setOpen] = useState(false);
-				return (
+		])(
+			"leaves Escape to an open %s, then interrupts once it is gone",
+			async (_, renderPanel) => {
+				function PanelOpener() {
+					const [open, setOpen] = useState(false);
+					return (
+						<>
+							<button
+								type="button"
+								aria-expanded={open}
+								onClick={() => setOpen(true)}
+							>
+								Open panel
+							</button>
+							{renderPanel(open, () => setOpen(false))}
+						</>
+					);
+				}
+
+				const user = userEvent.setup();
+				render(
 					<>
-						<button
-							type="button"
-							aria-expanded={open}
-							onClick={() => setOpen(true)}
-						>
-							Open panel
-						</button>
-						{renderPanel(open, () => setOpen(false))}
-					</>
+						<ChatPanel {...defaultProps} />
+						<PanelOpener />
+					</>,
 				);
-			}
+				await waitForHistoryLoad();
 
-			const user = userEvent.setup();
-			render(
-				<>
-					<ChatPanel {...defaultProps} />
-					<PanelOpener />
-				</>,
-			);
-			await waitForHistoryLoad();
-
-			act(() => {
-				acceptSetting({
-					turn: { phase: "running", open: true, since: "2024-01-01T00:00:00Z" },
+				act(() => {
+					acceptSetting({
+						turn: {
+							phase: "running",
+							open: true,
+							since: "2024-01-01T00:00:00Z",
+						},
+					});
 				});
-			});
-			const opener = screen.getByRole("button", { name: "Open panel" });
-			await user.click(opener);
-			expect(opener).toHaveAttribute("aria-expanded", "true");
-			mockState.interrupt.mockClear();
+				const opener = screen.getByRole("button", { name: "Open panel" });
+				await user.click(opener);
+				expect(opener).toHaveAttribute("aria-expanded", "true");
+				mockState.interrupt.mockClear();
 
-			await user.keyboard("{Escape}");
+				await user.keyboard("{Escape}");
 
-			expect(opener).toHaveAttribute("aria-expanded", "false");
-			expect(mockState.interrupt).not.toHaveBeenCalled();
+				expect(opener).toHaveAttribute("aria-expanded", "false");
+				expect(mockState.interrupt).not.toHaveBeenCalled();
 
-			await user.keyboard("{Escape}");
+				await user.keyboard("{Escape}");
 
-			expect(mockState.interrupt).toHaveBeenCalledWith("test-session");
-		});
+				expect(mockState.interrupt).toHaveBeenCalledWith("test-session");
+			},
+		);
 	});
 
 	// Transcripts written before Pockode stopped letting a CLI ask its own

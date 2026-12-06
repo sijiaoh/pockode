@@ -30,7 +30,6 @@ export function Spinner({
 		.join(" ");
 
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: spinner is not a form output, role="status" is for screen readers
 		<span role="status" aria-label={srText ?? undefined} className={classes} />
 	);
 }

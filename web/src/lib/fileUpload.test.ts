@@ -315,7 +315,7 @@ describe("uploadFolder", () => {
 		expect(url.searchParams.get("name")).toBe("assets");
 		// A folder is claimed afresh unless merging was asked for.
 		expect(url.searchParams.has("merge")).toBe(false);
-		expect((xhr.body?.get("file") as File).name).toBe("lib/a.ts");
+		expect(xhr.body?.get("file")).toMatchObject({ name: "lib/a.ts" });
 		expect(xhr.body?.get("dir")).toBe("empty");
 
 		xhr.respond(200, "{}");

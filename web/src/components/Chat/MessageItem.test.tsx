@@ -734,19 +734,19 @@ describe("MessageItem", () => {
 				</QueryClientProvider>,
 			);
 
-		it.each([
-			"mcp__pockode__html_render",
-			"pockode:html_render",
-		])("is drawn as a page card once %s succeeds", (name) => {
-			renderPage(
-				<MessageItem sessionId="session-1" message={page(name, "success")} />,
-			);
-			const card = screen.getByRole("region", { name: "Latency report" });
-			expect(
-				within(card).getByRole("button", { name: "Show source" }),
-			).toBeInTheDocument();
-			expect(screen.queryByText("html_render")).toBeNull();
-		});
+		it.each(["mcp__pockode__html_render", "pockode:html_render"])(
+			"is drawn as a page card once %s succeeds",
+			(name) => {
+				renderPage(
+					<MessageItem sessionId="session-1" message={page(name, "success")} />,
+				);
+				const card = screen.getByRole("region", { name: "Latency report" });
+				expect(
+					within(card).getByRole("button", { name: "Show source" }),
+				).toBeInTheDocument();
+				expect(screen.queryByText("html_render")).toBeNull();
+			},
+		);
 
 		// Its page is the server's, read by id; the card stands in for it
 		// until then rather than a row that would turn into one.
@@ -1449,38 +1449,36 @@ describe("MessageItem", () => {
 				noun: "command output",
 				title: "Command Output",
 			},
-		])("cuts $kind in place and opens it full screen", async ({
-			part,
-			toggle,
-			noun,
-			title,
-		}) => {
-			const user = userEvent.setup();
-			layOutClamp(2000);
-			const message: Message = {
-				id: "m-1",
-				role: "assistant",
-				parts: [part],
-				status: "complete",
-				createdAt: new Date(),
-			};
-			render(
-				<FullScreenHost>
-					<MessageItem sessionId="session-1" message={message} />
-				</FullScreenHost>,
-			);
-			if (toggle)
-				await user.click(screen.getByRole("button", { name: toggle }));
+		])(
+			"cuts $kind in place and opens it full screen",
+			async ({ part, toggle, noun, title }) => {
+				const user = userEvent.setup();
+				layOutClamp(2000);
+				const message: Message = {
+					id: "m-1",
+					role: "assistant",
+					parts: [part],
+					status: "complete",
+					createdAt: new Date(),
+				};
+				render(
+					<FullScreenHost>
+						<MessageItem sessionId="session-1" message={message} />
+					</FullScreenHost>,
+				);
+				if (toggle)
+					await user.click(screen.getByRole("button", { name: toggle }));
 
-			expect(
-				screen.getByRole("button", {
-					name: new RegExp(`^Show .* of ${noun}$`),
-				}),
-			).toHaveAttribute("aria-expanded", "false");
-			expect(document.querySelector(".overflow-auto")).toBeNull();
-			await user.click(screen.getByRole("button", { name: "Full screen" }));
-			expect(screen.getByRole("dialog", { name: title })).toBeInTheDocument();
-		});
+				expect(
+					screen.getByRole("button", {
+						name: new RegExp(`^Show .* of ${noun}$`),
+					}),
+				).toHaveAttribute("aria-expanded", "false");
+				expect(document.querySelector(".overflow-auto")).toBeNull();
+				await user.click(screen.getByRole("button", { name: "Full screen" }));
+				expect(screen.getByRole("dialog", { name: title })).toBeInTheDocument();
+			},
+		);
 	});
 
 	it("renders system message with subtype and status from JSON content", () => {

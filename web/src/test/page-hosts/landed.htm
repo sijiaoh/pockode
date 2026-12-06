@@ -4,7 +4,7 @@
      if it ever arrives. To every window above it, since how deep it landed
      depends on the way it got here. -->
 <script>
-	for (var w = window; w !== w.parent; w = w.parent) {
+	for (let w = window; w !== w.parent; w = w.parent) {
 		w.parent.postMessage({ signal: "landed" }, "*");
 	}
 </script>

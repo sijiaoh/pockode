@@ -26,11 +26,14 @@ describe("nodeOpen on an http: page", () => {
 		// A name the list cannot hold: the page has just proved it reaches the machine.
 		["mac.local", "http://mac.local:9870"],
 		["[fe80::1]", "http://[fe80::1]:9870"],
-	])("on %s opens the node at the page's own hostname, never the relay", (hostname, url) => {
-		expect(
-			nodeOpen({ port, remote_url }, addresses(WIFI), http(hostname)),
-		).toEqual({ kind: "open", url });
-	});
+	])(
+		"on %s opens the node at the page's own hostname, never the relay",
+		(hostname, url) => {
+			expect(
+				nodeOpen({ port, remote_url }, addresses(WIFI), http(hostname)),
+			).toEqual({ kind: "open", url });
+		},
+	);
 
 	it("needs no LAN read", () => {
 		expect(nodeOpen({ port }, { kind: "reading" }, http("localhost"))).toEqual({

@@ -40,16 +40,13 @@ export const MANUAL = {
 			"the License section of the package's Readme.md and the MIT License it links to",
 		text: MIT("Copyright 2010 - 2014 Sami Samhuri sami@samhuri.net"),
 	},
-	"path-browserify (bundled in mermaid@11.12.2)": {
-		source:
-			"the LICENSE of path-browserify 1.0.1 on npm, the release vscode-uri, which Mermaid bundles, builds it in from",
-		license: "MIT",
-		text: MIT("Copyright (c) 2013 James Halliday"),
+	"fastdom@1.0.12": {
+		source: "the License section of the package's README.md",
+		text: MIT("Copyright (c) 2016 Wilson Page <wilsonpage@me.com>"),
 	},
-	"style-inject (bundled in react-zoom-pan-pinch@4.2.0)": {
-		source: "the LICENSE of style-inject 0.3.0, its latest release, on npm",
-		license: "MIT",
-		text: MIT("Copyright (c) 2015 egoist 0x142857@gmail.com"),
+	"strictdom@1.0.1": {
+		source: "the License section of the package's README.md",
+		text: MIT("Copyright (c) 2013 Wilson Page <wilsonpage@me.com>"),
 	},
 	"khroma@2.1.0": {
 		source: "the package's own license file, which is the MIT License",
