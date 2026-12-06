@@ -3,6 +3,9 @@ name: CLA Assistant
 on:
   issue_comment:
     types: [created]
+  # Public repositories block pull_request_target unless an Actions policy
+  # (Settings > Actions > Policies) allows it; without one every PR run ends in
+  # startup_failure. See https://gh.io/securely-using-pull_request_target
   pull_request_target:
     types: [opened, closed, synchronize]
 
@@ -25,7 +28,9 @@ jobs:
           path-to-signatures: 'signatures/version1/cla.json'
           path-to-document: 'https://github.com/${{ github.repository }}/blob/main/CLA.md'
           branch: 'main'
-          allowlist: sijiaoh,bot*,dependabot*
+          # The action matches `*` patterns as unanchored regexes, so a bare `bot*`
+          # would also exempt any person whose login merely contains "bot".
+          allowlist: sijiaoh,*[bot]
           custom-notsigned-prcomment: |
             Thank you for your contribution! Before we can merge this PR, please read and agree to our [Contributor License Agreement](https://github.com/${{ github.repository }}/blob/main/CLA.md).
 
