@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 // Where the code sits is layout, which jsdom does not have: beside the rows
-// from the regular width up, under the Show button below it
-// (docs/connect-ui.md). The rest of the panel is held by ConnectPanel.test.tsx.
+// while the card is wide enough, under the Show button otherwise — the card's
+// width, not the window's (docs/connect-ui.md). The rest of the panel is held
+// by ConnectPanel.test.tsx.
 
 const REMOTE = "https://abc123.cloud.pockode.com";
 
@@ -31,7 +32,7 @@ const code = () => screen.getByRole("img", { name: `QR code for ${REMOTE}` });
 const box = (el: Element) => el.getBoundingClientRect();
 
 describe("ConnectPanel layout", () => {
-	it("draws the code in a column left of the rows from the regular width up", async () => {
+	it("draws the code in a column left of the rows in a wide card", async () => {
 		await page.viewport(800, 800);
 		render(<ConnectPanel {...PROPS} />);
 
@@ -46,6 +47,41 @@ describe("ConnectPanel layout", () => {
 		expect(screen.queryByRole("img")).toBeNull();
 		// The rows take the width back.
 		expect(box(screen.getByText(REMOTE)).left).toBeLessThan(qr.right);
+	});
+
+	// Settings' column (SettingsPage: `max-w-2xl px-4`) at the narrowest
+	// regular viewport, where the code starts shown and has to fit beside.
+	it("keeps the code beside the rows in Settings from 640px", async () => {
+		await page.viewport(640, 800);
+		render(
+			<div className="mx-auto max-w-2xl px-4">
+				<ConnectPanel {...PROPS} />
+			</div>,
+		);
+
+		const url = box(screen.getByText(REMOTE));
+		expect(box(code()).right).toBeLessThanOrEqual(url.left);
+		// One line: the remote URL is not broken to make room.
+		expect(url.height).toBeLessThan(
+			2 *
+				Number.parseFloat(
+					getComputedStyle(screen.getByText(REMOTE)).lineHeight,
+				),
+		);
+	});
+
+	// The cluster's modal Sheet: a ~400px card at a desktop viewport. Shown at
+	// mount by the viewport, under the button by the card.
+	it("puts the code under the button in a narrow card at a wide viewport", async () => {
+		await page.viewport(1280, 800);
+		render(
+			<div style={{ width: 416 }}>
+				<ConnectPanel {...PROPS} />
+			</div>,
+		);
+
+		const hide = screen.getByRole("button", { name: "Hide QR code" });
+		expect(box(code()).top).toBeGreaterThanOrEqual(box(hide).bottom);
 	});
 
 	it("opens the code under the Show button below it, which stays put", async () => {

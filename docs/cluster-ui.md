@@ -15,11 +15,13 @@ finished screens no longer show.
 A cluster is a machine with several project directories on it. The panel's whole
 job is **see which projects are up, and get into one**. Everything else —
 registering a directory, stopping a server, clearing leftovers, linking the
-machine to a cloud account — is housekeeping that happens a handful of times a
-year. That is why the cloud link is one icon in the header and nothing on the
-list ([cloud-link-ui.md](cloud-link-ui.md#the-cluster-panel)). A change that
-improves the housekeeping at the expense of that first sentence is going the
-wrong way.
+machine to a cloud account, connecting another device — is housekeeping that
+happens a handful of times a year. That is why the cloud link is one icon in
+the header and nothing on the list
+([cloud-link-ui.md](cloud-link-ui.md#the-cluster-panel)), and connecting
+another device is one more ([connect-ui.md](connect-ui.md#the-cluster-panel)).
+A change that improves the housekeeping at the expense of that first sentence
+is going the wrong way.
 
 It is a lightweight operations panel, not a second Pockode client. It borrows
 `web`'s visual language, its overlay primitive and the server contracts both
@@ -139,7 +141,9 @@ rest diverge.
 | `Spinner`, `createAuthStore`, `getWebSocketUrl`, `useIsExpanded`, `BREAKPOINTS` | **Already shared, and used here** — some directly, the width ladder through `Sheet`. |
 | `ConfirmDialog` | **Shared, but unused here.** Every cluster confirmation is asked inside its sheet (above); `web` is unaffected. |
 | The `cloud_link` contract (types, the revision rule, `-32013`, the user code's spellings) and `QrCode` | **Promoted** when the panel gained cloud linking — the same pattern as the `auth`, restart and update contracts: one copy of what the server means, read by both. The card, the link sheet and their words are not: the panel draws its own, saying "this cluster" where `web` says "this Pockode" ([cloud-link-ui.md](cloud-link-ui.md#the-cluster-panel)). |
-| Port preview's open-a-blank-tab-then-send (`openDeferredTab`, `isPlainClick`) | **Promoted** when Open and Local began logging into the node with a ticket ([cluster.md](cluster.md#frontend-ux)): the same click rules as a port preview's Recent entry, so one copy decides which clicks carry a login and how the tab gets there. What the address becomes is each caller's — a preview's login endpoint, a node's `#login_ticket=` fragment. |
+| Port preview's open-a-blank-tab-then-send (`openDeferredTab`, `isPlainClick`) | **Promoted** when a node card's links began logging into the node with a ticket ([cluster.md](cluster.md#frontend-ux)): the same click rules as a port preview's Recent entry, so one copy decides which clicks carry a login and how the tab gets there. What the address becomes is each caller's — a preview's login endpoint, a node's `#login_ticket=` fragment. |
+| `ConnectPanel`, `connectTargets`, the `lan_addresses.*` and `remote_url.*` contracts | **Shared, and used here** by the header's Connect sheet: the rows, their order, the QR code and every state are `web`'s Settings → Connect exactly. The words around it and the copy control are each frontend's — here an inline-SVG `CopyUrlButton` ([connect-ui.md](connect-ui.md#what-is-shared)). |
+| `useCopyToClipboard` | **Promoted** once the panel had three copy controls of its own doing what it does by hand. `CopyButton` stays in `web`: it would bring lucide with it. |
 | `ResponsivePanel` (anchored dropdown) | **Stays in `web`.** No cluster use case; do not promote it here later either. |
 | `ActivityBadge` | **Not reused.** Typed to `Activity`, which is derived from a work and a session's turn — neither of which the cluster panel has. Cluster keeps its own three-state dot/pill. Its *contrast* reasoning — hue on the border, not on the letters — is worth copying; the component is not. |
 | `BottomActionBar`, `PanelSection` | **Not reused.** They would drag `web`'s complexity into a panel whose whole argument is that it is small. |

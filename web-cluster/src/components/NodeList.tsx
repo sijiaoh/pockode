@@ -1,16 +1,22 @@
-import { restartRefusedReason, Spinner } from "@pockode/shared";
+import {
+	type ConnectPanelLan,
+	restartRefusedReason,
+	Spinner,
+} from "@pockode/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	installedOf,
 	useFreshRead,
 	useInstalledVersion,
 } from "../hooks/useInstalledVersion";
+import { useLanAddressesSubscription } from "../hooks/useLanAddressesSubscription";
 import { isOlderNode, nodeVersionKind, olderNodeKey } from "../lib/version";
 import { useWSStore } from "../lib/wsStore";
 import type { NodeStatus, NodeWithStatus } from "../types/node";
 import { PRIMARY_BUTTON } from "./buttons";
 import { CloudLink } from "./CloudLink";
 import { ClusterVersion } from "./ClusterVersion";
+import { Connect } from "./Connect";
 import { NodeCard, type RestartResult } from "./NodeCard";
 import { NodeForm } from "./NodeForm";
 import { ReconnectBanner } from "./ReconnectBanner";
@@ -132,6 +138,14 @@ export function NodeList() {
 	const [editingNode, setEditingNode] = useState<NodeWithStatus | null>(null);
 	const [cleaningAll, setCleaningAll] = useState(false);
 	const installedState = useInstalledVersion();
+	// The page's one read of the machine's addresses, for every card here and
+	// for the Connect sheet, which so opens with it already read. Not in a dev
+	// build: Vite serves this page on localhost alone, and the cluster's port
+	// serves the embedded build, not this one
+	// (docs/connect-ui.md#development-mode).
+	const isDev = import.meta.env.DEV;
+	const lanSubscription = useLanAddressesSubscription(!isDev);
+	const lan: ConnectPanelLan = isDev ? { kind: "dev" } : lanSubscription.read;
 	// Starts whose `node.restart` was refused as `older_node`, by
 	// `olderNodeKey`: the page's memory, ending with the process it was about.
 	const [knownOlder, setKnownOlder] = useState<ReadonlySet<string>>(
@@ -514,7 +528,11 @@ export function NodeList() {
 								: "Connected"}
 					</p>
 				</div>
-				<div className="flex items-center gap-2">
+				{/* Tighter below sm: at 320px four controls and "Reconnecting..."
+				    only fit side by side with the icon buttons' own 44px boxes as
+				    their spacing. */}
+				<div className="flex items-center gap-0.5 sm:gap-2">
+					<Connect lan={lan} onRetryLan={lanSubscription.retry} />
 					<CloudLink />
 					{version && (
 						<ClusterVersion running={version} installedState={installedState} />
@@ -686,6 +704,7 @@ export function NodeList() {
 														onRestart={handleRestart}
 														onRestartOlder={handleRestartOlder}
 														onLoginTicket={handleLoginTicket}
+														lan={lan}
 													/>
 												))}
 											</div>

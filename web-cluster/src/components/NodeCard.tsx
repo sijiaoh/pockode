@@ -1,4 +1,9 @@
-import { isPlainClick, Sheet, Spinner } from "@pockode/shared";
+import {
+	type ConnectPanelLan,
+	isPlainClick,
+	Sheet,
+	Spinner,
+} from "@pockode/shared";
 import { type MouseEvent, useEffect, useState } from "react";
 import { useElapsed } from "../hooks/useElapsed";
 import {
@@ -8,6 +13,7 @@ import {
 	useFreshRead,
 } from "../hooks/useInstalledVersion";
 import { openNodeTab } from "../lib/nodeLogin";
+import { nodeOpen, type PageLocation } from "../lib/nodeOpen";
 import {
 	displayVersion,
 	type NodeVersionKind,
@@ -57,8 +63,12 @@ interface Props {
 	onRestart: (node: NodeWithStatus) => Promise<RestartResult>;
 	/** Opens the older node's stop-and-start sheet, which the list holds. */
 	onRestartOlder: (node: NodeWithStatus) => void;
-	/** A one-time login to this running node, for the tab Open and Local open. */
+	/** A one-time login to this running node, for the tabs Open and the LAN link open. */
 	onLoginTicket: (id: string) => Promise<string>;
+	/** The list's one read of the cluster's LAN addresses. */
+	lan: ConnectPanelLan;
+	/** Where this page is; the browser's own `location` unless a test says. */
+	page?: PageLocation;
 }
 
 /**
@@ -136,6 +146,8 @@ export function NodeCard({
 	onRestart,
 	onRestartOlder,
 	onLoginTicket,
+	lan,
+	page = window.location,
 }: Props) {
 	const [menuView, setMenuView] = useState<MenuView | null>(null);
 	// The restart confirmation, and where it was opened from: the menu's has
@@ -194,10 +206,8 @@ export function NodeCard({
 					.filter(Boolean)
 					.join(" · ")
 			: "";
-	// A phone on mobile data cannot reach localhost, so remote is the default
-	// target whenever the cluster has one; local stays as a second link.
-	const openUrl = node.status.remote_url ?? node.status.local_url;
-	const localUrl = node.status.remote_url ? node.status.local_url : undefined;
+	const open = status === "running" ? nodeOpen(node.status, lan, page) : null;
+	const lanLink = open?.kind === "open" ? open.lan : undefined;
 
 	// The `href` stays the plain address and the ticket goes only to the tab a
 	// plain click opens: a middle click, a modifier, a long press or a copied
@@ -368,36 +378,39 @@ export function NodeCard({
 					</div>
 				)}
 
-				<div className="mt-4 flex items-center gap-3">
-					{status === "running" && !openUrl && (
+				{/* Wraps rather than squeezes: at 320px Open, a LAN link and Restart
+				    are wider than the card, and squeezed, Open broke into a letter
+				    per line. Wrapped, whatever does not fit goes under. */}
+				<div className="mt-4 flex flex-wrap items-center gap-3">
+					{open?.kind === "unreachable" && (
 						<p className="text-sm text-th-text-muted">
-							Running, but it reported no address to open.
+							Running, but this device has no address to open it at.
 						</p>
 					)}
 
-					{status === "running" && openUrl && (
+					{open?.kind === "open" && (
 						<>
 							<a
-								href={openUrl}
+								href={open.url}
 								target="_blank"
 								rel="noopener noreferrer"
-								onClick={(e) => openLoggedIn(e, openUrl)}
-								className={`${PRIMARY_BUTTON} flex-1`}
+								onClick={(e) => openLoggedIn(e, open.url)}
+								className={`${PRIMARY_BUTTON} flex-1 whitespace-nowrap`}
 							>
 								Open
 							</a>
-							{localUrl && (
+							{lanLink && (
 								<a
-									href={localUrl}
+									href={lanLink.url}
 									target="_blank"
 									rel="noopener noreferrer"
-									onClick={(e) => openLoggedIn(e, localUrl)}
+									onClick={(e) => openLoggedIn(e, lanLink.url)}
 									// `touch-target` overlays a 44px hit area on a link that is
 									// only 36px of text: the secondary link sits one thumb-width
 									// from Open and has to be as hard to miss as it is to hit.
-									className="touch-target shrink-0 px-1 py-2 text-sm text-th-accent hover:underline"
+									className="touch-target shrink-0 whitespace-nowrap px-1 py-2 text-sm text-th-accent hover:underline"
 								>
-									Local ↗
+									{lanLink.title} ↗
 								</a>
 							)}
 						</>

@@ -16,8 +16,13 @@ export interface LanAddressesSubscription {
  * a node's URL is the same address with the node's `status.port`
  * (`lanUrl(address, port)` — docs/cluster.md#lan-urls). The same contract as
  * the web client's hook of the same name.
+ *
+ * Disabled, it subscribes to nothing. The node list holds the page's one
+ * subscription and hands its read to whatever builds a URL from it.
  */
-export function useLanAddressesSubscription(): LanAddressesSubscription {
+export function useLanAddressesSubscription(
+	enabled: boolean,
+): LanAddressesSubscription {
 	const subscribe = useWSStore((s) => s.actions.lanAddressesSubscribe);
 	const unsubscribe = useWSStore((s) => s.actions.lanAddressesUnsubscribe);
 
@@ -28,13 +33,15 @@ export function useLanAddressesSubscription(): LanAddressesSubscription {
 		onChange: ({ addresses, port }) =>
 			setRead({ kind: "addresses", lan: { addresses, port } }),
 		onError: (err) => setRead({ kind: "failed", error: errorMessage(err) }),
+		enabled,
 	});
 
 	return {
 		read,
 		retry: useCallback(() => {
+			if (!enabled) return;
 			setRead({ kind: "reading" });
 			resubscribe();
-		}, [resubscribe]),
+		}, [enabled, resubscribe]),
 	};
 }

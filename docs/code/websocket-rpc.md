@@ -316,6 +316,10 @@ before the reply, which would then overwrite it with the older URL. The
 notification after the reply puts the current one back on top
 (`watch/latest.go`, which `cloud_link.subscribe` shares).
 
+A cluster serves the same namespace for its own address, through the same
+`ws.RemoteURL`, and its `auth` reply carries `remote_url` as well; a node's
+remote URL is not this one but the node's own, in its status.
+
 The web client subscribes once per connection (`useRemoteUrlSubscription`,
 mounted by `AppShell` and not re-subscribed on a worktree switch) and writes both
 the snapshot and every notification into `wsStore.remoteUrl`, which is what
@@ -323,6 +327,12 @@ the snapshot and every notification into `wsStore.remoteUrl`, which is what
 keeps the value instead of clearing it: opening a preview needs no connection,
 and clearing would flicker the entry away on every reconnect. The snapshot that
 follows the reconnect replaces it.
+
+web-cluster follows the cluster's URL the same way: its own
+`useRemoteUrlSubscription`, mounted once by `App`, writes the auth reply, the
+snapshot and every notification into its own `wsStore.remoteUrl`, kept through
+a reconnect for the same reason — the Connect panel would otherwise lose its
+remote row on every drop. The wire types are `@pockode/shared`'s.
 
 ### LAN Addresses
 
@@ -357,8 +367,10 @@ A frontend follows it only while a screen needs it
 (`useLanAddressesSubscription` in each, which holds the read locally rather
 than in `wsStore`; its states, `LanAddressesRead`, are shared). In `web` that
 screen is Settings → Connect, and not in a dev build
-([connect-ui.md](../connect-ui.md)); web-cluster has no such screen yet. A reset keeps the list on screen; the next
-snapshot replaces it.
+([connect-ui.md](../connect-ui.md)); in web-cluster the node list follows it
+for the Connect sheet and for the node cards' LAN links on a relay page
+([connect-ui.md → The cluster panel](../connect-ui.md#the-cluster-panel)). A
+reset keeps the list on screen; the next snapshot replaces it.
 
 A LAN URL is plain HTTP, so the page it opens is not a secure context. That is
 a path the app already runs on, not a new one: what the browser withholds there

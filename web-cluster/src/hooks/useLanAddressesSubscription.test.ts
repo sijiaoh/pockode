@@ -35,7 +35,7 @@ beforeEach(() => {
 
 describe("useLanAddressesSubscription", () => {
 	it("follows the machine onto another network without asking again", async () => {
-		const { result } = renderHook(() => useLanAddressesSubscription());
+		const { result } = renderHook(() => useLanAddressesSubscription(true));
 		await waitFor(() =>
 			expect(result.current.read).toEqual({ kind: "addresses", lan: WIFI }),
 		);
@@ -53,7 +53,7 @@ describe("useLanAddressesSubscription", () => {
 			callback({ id: "sub-1", ...ETHERNET });
 			return { id: "sub-1", lan: WIFI };
 		});
-		const { result } = renderHook(() => useLanAddressesSubscription());
+		const { result } = renderHook(() => useLanAddressesSubscription(true));
 
 		await waitFor(() =>
 			expect(result.current.read).toEqual({
@@ -66,7 +66,7 @@ describe("useLanAddressesSubscription", () => {
 	// A dropped socket says nothing about the addresses; they stay shown until
 	// the reconnect's snapshot replaces them.
 	it("keeps the addresses through a disconnect and reads them again on reconnect", async () => {
-		const { result } = renderHook(() => useLanAddressesSubscription());
+		const { result } = renderHook(() => useLanAddressesSubscription(true));
 		await waitFor(() =>
 			expect(result.current.read).toEqual({ kind: "addresses", lan: WIFI }),
 		);
@@ -89,7 +89,7 @@ describe("useLanAddressesSubscription", () => {
 		lanAddressesSubscribe.mockRejectedValueOnce(
 			new Error("list network interfaces: boom"),
 		);
-		const { result } = renderHook(() => useLanAddressesSubscription());
+		const { result } = renderHook(() => useLanAddressesSubscription(true));
 		await waitFor(() =>
 			expect(result.current.read).toEqual({
 				kind: "failed",
@@ -102,5 +102,12 @@ describe("useLanAddressesSubscription", () => {
 		await waitFor(() =>
 			expect(result.current.read).toEqual({ kind: "addresses", lan: WIFI }),
 		);
+	});
+
+	it("subscribes to nothing while disabled", () => {
+		const { result } = renderHook(() => useLanAddressesSubscription(false));
+
+		expect(lanAddressesSubscribe).not.toHaveBeenCalled();
+		expect(result.current.read).toEqual({ kind: "reading" });
 	});
 });

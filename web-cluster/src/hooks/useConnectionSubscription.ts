@@ -13,6 +13,8 @@ export interface ConnectionSubscriptionHandlers<N, R> {
 	onError: (err: unknown) => void;
 	/** Subscribe again when the tab comes back into view. */
 	resubscribeOnVisible?: boolean;
+	/** False subscribes to nothing; true by default. */
+	enabled?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export function useConnectionSubscription<N, R extends { id: string }>(
 	const handlersRef = useRef(handlers);
 	handlersRef.current = handlers;
 	const resubscribeOnVisible = handlers.resubscribeOnVisible ?? false;
+	const enabled = handlers.enabled ?? true;
 
 	// The latest subscribe this hook sent; an older one's reply or
 	// notifications are dropped, and its subscription closed.
@@ -79,7 +82,7 @@ export function useConnectionSubscription<N, R extends { id: string }>(
 	}, [close, subscribe, unsubscribe]);
 
 	useEffect(() => {
-		if (!connected) return;
+		if (!connected || !enabled) return;
 		resubscribe();
 		if (!resubscribeOnVisible) return close;
 		const onVisible = () => {
@@ -90,7 +93,7 @@ export function useConnectionSubscription<N, R extends { id: string }>(
 			document.removeEventListener("visibilitychange", onVisible);
 			close();
 		};
-	}, [connected, resubscribe, close, resubscribeOnVisible]);
+	}, [connected, enabled, resubscribe, close, resubscribeOnVisible]);
 
 	return resubscribe;
 }

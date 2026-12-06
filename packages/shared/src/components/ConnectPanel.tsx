@@ -35,7 +35,10 @@ const noteClass = "text-xs text-th-text-muted";
 /**
  * The addresses another device opens this Pockode (or cluster) at, with one
  * QR code for the one picked. The design, every state and why:
- * docs/connect-ui.md. The words around the card are the caller's.
+ * docs/connect-ui.md. The words around the card are the caller's, and so is
+ * its width: it fills a block-level parent and lays itself out by that width
+ * (a container query), so a shrink-to-fit parent — an unsized flex item, an
+ * inline-block — would collapse it.
  */
 export function ConnectPanel({
 	remoteUrl,
@@ -121,48 +124,60 @@ export function ConnectPanel({
 	if (!hasRows) return <Card>{content}</Card>;
 
 	const besideClass = qrShown
-		? "sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-6"
+		? "@min-[35rem]:grid-cols-[auto_minmax(0,1fr)] @min-[35rem]:gap-x-6"
 		: "";
+	// Beside or under by the card's own width, not the viewport's: a modal
+	// sheet's card is ~400px at any viewport. 35rem is measured (a remote URL
+	// unbroken beside the code), and arbitrary rather than a `--container-*`
+	// token, which every stylesheet compiling this package would have to
+	// declare — silently nothing where one forgot. docs/connect-ui.md#the-panels-width-comes-from-its-container
 	return (
-		<Card className={`grid grid-cols-1 gap-y-3 ${besideClass}`}>
-			<div className={qrShown ? "sm:col-start-2 sm:row-start-1" : ""}>
-				{content}
-			</div>
-			<div className="border-t border-th-border pt-2 sm:col-span-full sm:row-start-2">
-				<button
-					type="button"
-					aria-expanded={qrShown}
-					aria-controls={qrId}
-					onClick={() => setQrShown((shown) => !shown)}
-					className={`-ml-2 ${textButtonClass}`}
+		<div className="@container">
+			<Card className={`grid grid-cols-1 gap-y-3 ${besideClass}`}>
+				<div
+					className={
+						qrShown ? "@min-[35rem]:col-start-2 @min-[35rem]:row-start-1" : ""
+					}
 				>
-					{qrShown ? "Hide QR code" : "Show QR code"}
-				</button>
-			</div>
-			{/* Below the button in one column, so the button stays under the
-			    thumb that pressed it; a column of its own left of the rows from
-			    sm up. Mounted while hidden so aria-controls always resolves. */}
-			<div
-				id={qrId}
-				hidden={!qrShown}
-				className="flex flex-col items-center gap-1 sm:col-start-1 sm:row-start-1 sm:self-start"
-			>
-				{qrTarget && (
-					<>
-						<QrCode
-							value={qrTarget.url}
-							label={`QR code for ${qrTarget.url}`}
-						/>
-						<p className="text-center text-xs">
-							<span className="text-th-text-muted">Scan to open</span>{" "}
-							<span className="text-th-text-secondary">
-								{connectTargetTitle(qrTarget.kind)}
-							</span>
-						</p>
-					</>
-				)}
-			</div>
-		</Card>
+					{content}
+				</div>
+				<div className="border-t border-th-border pt-2 @min-[35rem]:col-span-full @min-[35rem]:row-start-2">
+					<button
+						type="button"
+						aria-expanded={qrShown}
+						aria-controls={qrId}
+						onClick={() => setQrShown((shown) => !shown)}
+						className={`-ml-2 ${textButtonClass}`}
+					>
+						{qrShown ? "Hide QR code" : "Show QR code"}
+					</button>
+				</div>
+				{/* Below the button in one column, so the button stays under the
+				    thumb that pressed it; a column of its own left of the rows
+				    once the card is wide enough. Mounted while hidden so
+				    aria-controls always resolves. */}
+				<div
+					id={qrId}
+					hidden={!qrShown}
+					className="flex flex-col items-center gap-1 @min-[35rem]:col-start-1 @min-[35rem]:row-start-1 @min-[35rem]:self-start"
+				>
+					{qrTarget && (
+						<>
+							<QrCode
+								value={qrTarget.url}
+								label={`QR code for ${qrTarget.url}`}
+							/>
+							<p className="text-center text-xs">
+								<span className="text-th-text-muted">Scan to open</span>{" "}
+								<span className="text-th-text-secondary">
+									{connectTargetTitle(qrTarget.kind)}
+								</span>
+							</p>
+						</>
+					)}
+				</div>
+			</Card>
+		</div>
 	);
 }
 

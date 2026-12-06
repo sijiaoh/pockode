@@ -27,6 +27,8 @@ const actions = {
 	// The header's Cloud button is CloudLink.test.tsx's; here it never answers.
 	cloudLinkSubscribe: vi.fn(() => new Promise(() => {})),
 	cloudLinkUnsubscribe: vi.fn(),
+	lanAddressesSubscribe: vi.fn(() => new Promise(() => {})),
+	lanAddressesUnsubscribe: vi.fn(),
 };
 
 // Mutable so a test can speak for the store: the header renders the version
@@ -35,8 +37,15 @@ const wsState: {
 	status: string;
 	version: string | null;
 	restartRequestedAt: number | null;
+	remoteUrl: string;
 	actions: typeof actions;
-} = { status: "connected", version: null, restartRequestedAt: null, actions };
+} = {
+	status: "connected",
+	version: null,
+	restartRequestedAt: null,
+	remoteUrl: "",
+	actions,
+};
 
 vi.mock("../lib/wsStore", () => ({
 	useWSStore: Object.assign(
@@ -98,6 +107,7 @@ describe("NodeList: a refused cleanup", () => {
 				status: {
 					id: "n1",
 					status: "running",
+					port: 9870,
 					local_url: "http://localhost:9870",
 				},
 			},
@@ -520,5 +530,62 @@ describe("NodeList: a half-finished Stop and delete", () => {
 			screen.queryByRole("link", { name: "Open" }),
 		).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();
+	});
+});
+
+// One read for the whole page, held here rather than by each card; and none in
+// a dev build, where the cluster's port does not serve this page
+// (docs/connect-ui.md#development-mode).
+describe("NodeList: the LAN addresses", () => {
+	const running: NodeWithStatus = {
+		...staleNode,
+		status: { id: "n1", status: "running", port: 9870 },
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		actions.listNodes.mockResolvedValue([running, { ...running, id: "n2" }]);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it("subscribes once for every card", async () => {
+		vi.stubEnv("DEV", false);
+		render(<NodeList />);
+
+		expect(await screen.findAllByRole("link", { name: "Open" })).toHaveLength(
+			2,
+		);
+		expect(actions.lanAddressesSubscribe).toHaveBeenCalledTimes(1);
+	});
+
+	// The sheet is drawn from the list's read, so it opens with the addresses
+	// already there rather than starting a read of its own.
+	it("feeds the Connect sheet from the same subscription", async () => {
+		vi.stubEnv("DEV", false);
+		const user = userEvent.setup();
+		render(<NodeList />);
+		await screen.findAllByRole("link", { name: "Open" });
+
+		await user.click(
+			screen.getByRole("button", { name: "Connect another device" }),
+		);
+
+		expect(
+			within(screen.getByRole("dialog", { name: "Connect" })).getByText(
+				"Reading network addresses…",
+			),
+		).toBeInTheDocument();
+		expect(actions.lanAddressesSubscribe).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not subscribe in a dev build", async () => {
+		vi.stubEnv("DEV", true);
+		render(<NodeList />);
+
+		await screen.findAllByRole("link", { name: "Open" });
+		expect(actions.lanAddressesSubscribe).not.toHaveBeenCalled();
 	});
 });

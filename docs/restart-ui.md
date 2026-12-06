@@ -381,7 +381,7 @@ both and passes it down. Never on the node poll: each read runs the executable.
 │ ~/projects/my-app                         │
 │ Port 9870 · up 3h                         │
 │ ↑ v0.16.0 · 0.17.0 installed              │
-│ [        Open        ]  Local ↗ [Restart] │
+│ [   Open   ]  Local network ↗  [Restart]  │
 └───────────────────────────────────────────┘
 ```
 
@@ -391,10 +391,12 @@ both and passes it down. Never on the node poll: each read runs the executable.
   or "Older version · 0.17.0 installed". A current node shows no version at
   all — the version of a node that needs nothing is not news, and a line on
   every card would bury the ones that do.
-- **Restart** is a `NEUTRAL_BUTTON`, `shrink-0`, after Open and Local. Not
-  primary: Open is still what the user came for (cluster rule 1), and a restart
-  costs the turns running in that node. It fits beside Open and Local on a
-  320px phone; Open is the one that gives up width.
+- **Restart** is a `NEUTRAL_BUTTON`, `shrink-0`, after Open and its LAN link
+  (drawn on a relay page only). Not primary: Open is still what the user came
+  for (cluster rule 1), and a restart costs the turns running in that node. On
+  a 320px phone Open gives up width first; when the LAN link's title leaves too
+  little, the row wraps Restart under Open rather than squeeze Open
+  ([connect-ui.md](connect-ui.md#opening-a-node-from-where-the-page-is)).
 - **The overflow menu** of every running node gains **Restart** as its first
   item, above Stop — also for a current node, since a restart is always offered
   (*The rules*). It opens the same confirmation, inside the menu's sheet, with
@@ -583,7 +585,7 @@ device sees it, and a reload does not lose it.
 - The status dot is `bg-th-warning`, with "Restarting" as its screen-reader
   text; the meta line is a small spinner and "Restarting... 0:12" counted from
   `restart_requested_at`; the version line is gone.
-- **Open is replaced by a disabled "Restarting..." button**, and Local and
+- **Open is replaced by a disabled "Restarting..." button**, and the LAN link and
   Restart are not drawn: the server behind the link is going away, and an Open
   now lands on a page that is still connecting.
 - **The overflow menu is disabled** for the minute at most that this lasts.

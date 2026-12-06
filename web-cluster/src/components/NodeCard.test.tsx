@@ -1,3 +1,4 @@
+import type { ConnectPanelLan } from "@pockode/shared";
 import {
 	fireEvent,
 	render,
@@ -23,9 +24,25 @@ function makeNode(
 		created_at: "2026-09-16T10:00:00Z",
 		updated_at: "2026-09-16T10:00:00Z",
 		last_used_at: "2026-09-16T10:00:00Z",
-		status: { id: "n1", status, ...overrides },
+		// A running node reports its port; the card builds addresses from it.
+		status: {
+			id: "n1",
+			status,
+			...(status === "running" ? { port: 9870 } : {}),
+			...overrides,
+		},
 	};
 }
+
+const WIFI: ConnectPanelLan = {
+	kind: "addresses",
+	lan: {
+		addresses: [{ ip: "192.168.1.5", interface: "en0", kind: "lan" }],
+		port: 9871,
+	},
+};
+/** A page the relay served: nothing about it says this device reaches the machine. */
+const RELAY_PAGE = { protocol: "https:", hostname: "cluster.example" };
 
 /**
  * The list's installed read, already landed: a refresh resolves at once, so
@@ -70,6 +87,7 @@ function renderCard(
 			installedState={installedState()}
 			versionKind={null}
 			older={false}
+			lan={WIFI}
 			{...handlers}
 			{...props}
 		/>,
@@ -80,35 +98,70 @@ function renderCard(
 const openMenu = async (user: ReturnType<typeof userEvent.setup>) =>
 	user.click(screen.getByRole("button", { name: "More options for my-app" }));
 
+// Which address is nodeOpen's, tested with it; here, what the card draws of it.
 describe("NodeCard: Open", () => {
-	it("targets the remote URL when both are known, keeping local as a second link", () => {
-		renderCard(
-			makeNode("running", {
-				local_url: "http://localhost:9870",
-				remote_url: "https://my-app.example",
-			}),
+	const both = makeNode("running", {
+		local_url: "http://localhost:9870",
+		remote_url: "https://my-app.example",
+	});
+
+	it("opens the node directly on an http: page, with no second link", () => {
+		renderCard(both, {
+			page: { protocol: "http:", hostname: "192.168.1.5" },
+		});
+
+		expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute(
+			"href",
+			"http://192.168.1.5:9870",
 		);
+		expect(screen.getAllByRole("link")).toHaveLength(1);
+	});
+
+	it("opens the relay on a relay page, with the LAN address beside it", () => {
+		renderCard(both, { page: RELAY_PAGE });
 
 		expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute(
 			"href",
 			"https://my-app.example",
 		);
-		expect(screen.getByRole("link", { name: /Local/ })).toHaveAttribute(
-			"href",
-			"http://localhost:9870",
-		);
+		expect(
+			screen.getByRole("link", { name: "Local network ↗" }),
+		).toHaveAttribute("href", "http://192.168.1.5:9870");
 	});
 
-	it("targets the local URL when it is the only one, and draws no second link", () => {
-		renderCard(makeNode("running", { local_url: "http://localhost:9870" }));
+	it("never offers localhost: on the phone that is the phone", () => {
+		renderCard(both, { page: RELAY_PAGE });
 
-		expect(screen.getByRole("link", { name: "Open" })).toHaveAttribute(
-			"href",
-			"http://localhost:9870",
-		);
 		expect(
-			screen.queryByRole("link", { name: /Local/ }),
+			screen.queryByRole("link", { name: /Local ↗/ }),
 		).not.toBeInTheDocument();
+		for (const link of screen.getAllByRole("link")) {
+			expect(link.getAttribute("href")).not.toContain("localhost");
+		}
+	});
+
+	it("says so when this device has no address to open the node at", () => {
+		renderCard(makeNode("running"), {
+			page: RELAY_PAGE,
+			lan: { kind: "failed", error: "boom" },
+		});
+
+		expect(
+			screen.getByText(
+				"Running, but this device has no address to open it at.",
+			),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("link")).not.toBeInTheDocument();
+	});
+
+	it("says nothing yet while the addresses are still being read", () => {
+		renderCard(makeNode("running"), {
+			page: RELAY_PAGE,
+			lan: { kind: "reading" },
+		});
+
+		expect(screen.queryByText(/no address/)).not.toBeInTheDocument();
+		expect(screen.queryByRole("link")).not.toBeInTheDocument();
 	});
 });
 
@@ -139,10 +192,10 @@ describe("NodeCard: Open logs in with a ticket", () => {
 
 	it.each([
 		["Open", "https://my-app.example/#login_ticket=tkt"],
-		[/Local/, "http://localhost:9870/#login_ticket=tkt"],
+		["Local network ↗", "http://192.168.1.5:9870/#login_ticket=tkt"],
 	])("a plain click on %s sends a new tab to the address with the ticket in its fragment", async (name, expected) => {
 		const { tab, open } = openTab();
-		const { onLoginTicket } = renderCard(both());
+		const { onLoginTicket } = renderCard(both(), { page: RELAY_PAGE });
 		const link = screen.getByRole("link", { name });
 
 		// false: the click's default was prevented, so the link itself opened nothing.
@@ -164,7 +217,7 @@ describe("NodeCard: Open logs in with a ticket", () => {
 		["Alt", { altKey: true }],
 	])("a %s click is left to the plain link and asks for no ticket", (_, init) => {
 		const { open } = openTab();
-		const { onLoginTicket } = renderCard(both());
+		const { onLoginTicket } = renderCard(both(), { page: RELAY_PAGE });
 
 		expect(
 			fireEvent.click(screen.getByRole("link", { name: "Open" }), init),
@@ -176,6 +229,7 @@ describe("NodeCard: Open logs in with a ticket", () => {
 	it("sends the tab to the plain address when no ticket can be had, an older node's unsupported included", async () => {
 		const { tab } = openTab();
 		renderCard(both(), {
+			page: RELAY_PAGE,
 			onLoginTicket: vi.fn().mockRejectedValue(
 				Object.assign(new Error("this node is too old"), {
 					code: -32016,
@@ -195,7 +249,7 @@ describe("NodeCard: Open logs in with a ticket", () => {
 
 	it("lets the click through to the plain link when the browser blocks the tab", () => {
 		vi.spyOn(window, "open").mockReturnValue(null);
-		const { onLoginTicket } = renderCard(both());
+		const { onLoginTicket } = renderCard(both(), { page: RELAY_PAGE });
 
 		expect(fireEvent.click(screen.getByRole("link", { name: "Open" }))).toBe(
 			true,
@@ -500,7 +554,7 @@ describe("NodeCard: the meta line", () => {
 	// Not "· up 14m": a separator has to go with the part it separated, which is
 	// why this is one joined string rather than two spans and a gap.
 	it("drops the separator along with the half it separated", () => {
-		renderCard(running({ started_at: agoISO(14 * 60_000) }));
+		renderCard(running({ port: undefined, started_at: agoISO(14 * 60_000) }));
 
 		expect(screen.getByText("up 14m")).toBeInTheDocument();
 	});
@@ -648,6 +702,7 @@ describe("NodeCard: Restart", () => {
 			installedState: installedState(),
 			versionKind: "outdated" as const,
 			older: false,
+			lan: WIFI,
 		};
 		const { rerender } = render(<NodeCard node={running()} {...props} />);
 		await user.click(screen.getByRole("button", { name: "Restart" }));

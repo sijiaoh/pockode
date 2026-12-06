@@ -4,7 +4,7 @@ How a user finds the address to open this Pockode at from another device — a
 phone on the same Wi-Fi, a tablet on the tailnet, a laptop anywhere — from the
 top of Settings: the remote URL the relay serves, the machine's LAN addresses,
 and a QR code for whichever one they pick. Settings is described in full; the
-cluster panel will draw the same panel from `@pockode/shared` and differs only
+cluster panel draws the same panel from `@pockode/shared` and differs only
 where [The cluster panel](#the-cluster-panel) says.
 
 The data is already served: the remote URL is `wsStore.remoteUrl`, kept current
@@ -49,8 +49,10 @@ wants to *open* the address, not show it. So there the code starts hidden behind
 **Show QR code**; from `sm` up it starts shown. The choice is read once, at
 mount, from `MEDIA_QUERIES.atLeastRegular`: after that it is the user's, and a
 window resized across the boundary does not take it back. Width rather than
-pointer, because what changes at the boundary is whether a 150 px tile fits
-beside the list — a tablet in portrait still has room for it.
+pointer, because a wide screen has room to show a 150 px tile without the user
+asking — a tablet in portrait still does. Whether the tile sits beside the list
+or under it is the card's own width, not the window's
+([below](#the-panels-width-comes-from-its-container)).
 
 **Copy follows [the copy rules](cli-login-ui.md#copying).** Every URL is shown
 whole in `font-mono select-all` — they are short enough — with **Copy** beside
@@ -108,7 +110,9 @@ It asks for this Pockode's password.
 ```
 
 The code is a column of its own left of the rows, top-aligned, with the caption
-under it; **Hide QR code** takes the column away and the rows take the width.
+under it — while the card itself is wide enough
+([its width, not the window's](#the-panels-width-comes-from-its-container));
+**Hide QR code** takes the column away and the rows take the width.
 The button sits under the rows at every width, so it is in one place whether
 the code is beside the rows or under the button.
 
@@ -280,21 +284,245 @@ auth reply carried it — `pnpm dev` runs the server without it.
 
 ## The cluster panel
 
-Not built yet, but its shape is decided here so the shared part
-is drawn once ([below](#what-is-shared)). The cluster panel shows the same
-panel for the cluster's own address — its remote URL and its
-`lan_addresses.subscribe`, with the cluster's port — with "this cluster" where
-`web` says "this Pockode".
+The sheet is `web-cluster/src/components/Connect.tsx`; the node's Open is
+`web-cluster/src/lib/nodeOpen.ts`. The cluster draws the same `ConnectPanel` for its
+own address, in a sheet off the header; and since that panel puts the cluster
+on phones that reached it over the LAN, it also decides where a node's **Open**
+goes from such a page ([Opening a node](#opening-a-node-from-where-the-page-is)).
 
-One thing that story needs first: the cluster does not give its panel its
-remote URL today. Its socket serves no `remote_url.*` and its `auth` reply
-carries none (`server/cluster/ws.go`); the URL reaches only the terminal. Fed
-an empty `remoteUrl`, the panel would say "Remote access is off" with the relay
-running. So the cluster serves the same `remote_url.subscribe` contract
-([code/websocket-rpc.md](code/websocket-rpc.md#following-the-remote-url))
-before the panel goes in — not a different prop that hides the row. Where it sits in the panel, and how a node's LAN URL
-is offered (`lanUrl(address, node.status.port)`,
-[cluster.md](cluster.md#lan-urls)), is that story's.
+The cluster's remote URL reaches the panel through the same
+`remote_url.subscribe` contract `web` follows
+([code/websocket-rpc.md](code/websocket-rpc.md#following-the-remote-url)), not
+through a prop that hides the row: fed an empty `remoteUrl`, the panel would
+say "Remote access is off" with the relay running.
+
+### Where it lives: a header button and a sheet
+
+```
+┌──────────────────────────────────────────────┐
+│ Cluster                  [▯] [☁] v1.4  [+]   │
+│ Connected                                    │
+└──────────────────────────────────────────────┘
+```
+
+- **The button** — first in the header's button row, before the cloud button,
+  and drawn like it: `size-11`, icon only, an inline phone SVG (no icon
+  library — [cluster-ui.md](cluster-ui.md#what-is-shared-with-web-and-what-is-not)),
+  `aria-label` "Connect another device". No badge and no state: there is
+  nothing about connecting that waits on the user. Below `sm` the row's gap
+  is `gap-0.5`: at 320 px four controls and "Reconnecting..." fit side by side
+  only with the icon buttons' own 44 px boxes as their spacing. A version
+  label carrying the installed-differs arrow is the one case that still
+  wraps the status line under the title — no overflow, and only while
+  reconnecting or restarting.
+- **The sheet** — the shared `Sheet`, titled **Connect**: a drawer below the
+  expanded tier, a modal from it. Nothing inside it opens another overlay
+  ([rule 3](cluster-ui.md#the-three-rules)).
+
+Why a header button: the panel's job is getting into a project
+([cluster-ui.md](cluster-ui.md#what-the-panel-is-for)), and connecting another
+device is done once per device, like linking the cloud account — which is also
+one icon. A card above the list would push every node down on every visit to
+answer a question asked once. Not inside the Cloud account sheet: Connect works
+with no account at all (the LAN), and the remote URL is the relay's, not the
+account's.
+
+### The sheet
+
+```
+Connect                                          ✕
+Open this cluster on your phone or another device.
+It asks for this cluster's password.
+
+┌──────────────────────────────────────────────┐
+│ ConnectPanel — rows, QR code, notes, states  │
+└──────────────────────────────────────────────┘
+
+There, Open on a running node signs you in to it:
+its own password isn't needed.
+```
+
+- The intro is `web`'s with "this cluster" for "this Pockode"; `text-sm
+  text-th-text-secondary`.
+- The panel is the shared one, unchanged in behaviour: the same rows, order,
+  fold by width, HTTP note and [States](#states). The fold is read from the
+  viewport as in `web` — it is a question about the device — so a phone opening
+  the drawer gets **Show QR code** and a computer gets the code.
+- The closing line, `text-xs text-th-text-muted`, is the other half of the
+  answer: it is why this sheet offers the cluster's address and no node's
+  ([below](#no-address-or-qr-code-per-node)).
+
+Its data:
+
+- `remoteUrl` from the cluster's `remote_url.subscribe`, held in web-cluster's
+  `wsStore` as `web` holds it.
+- `lan` from web-cluster's `useLanAddressesSubscription`, which takes the
+  `enabled` argument `web`'s does. In a dev build `lan` is `{ kind: "dev" }` and
+  the hook is not followed, for [the same reason](#development-mode): Vite
+  serves web-cluster on `localhost:5174` only, and the cluster's port serves the
+  embedded build — a `.keep` in a checkout.
+- One subscription for the whole page, held by the node list and passed to the
+  sheet and to the cards (which use it on a relay page, below) — not one per
+  card, and not one per opening of the sheet, so the sheet opens with the list
+  already read.
+- `renderCopy` is web-cluster's own copy control (`CopyUrlButton`, over the
+  shared `useCopyToClipboard`): icon only, inline SVG, `touch-target`, "Copy
+  URL" for a screen reader, and absent where `canWriteClipboard()` is false
+  ([the copy rules](cli-login-ui.md#copying)).
+  Its result is on the button, as `web`'s `CopyButton` puts it: a check named
+  "Copied", or a cross named "Copy failed", for two seconds. Not a line of text
+  as `StartNodeSheet`'s Copy writes one: there is no room for it on a URL's
+  line, and nothing to add to a failure — the URL beside it is whole and
+  selectable, where the generated password is masked and exists nowhere else.
+
+### The panel's width comes from its container
+
+Beside the rows from the `sm` *viewport* width would be the card's width in
+`web`'s Settings, but not in a modal `Sheet` (`max-w-md`, about 416 px of card
+at any viewport), where the code would squeeze the URLs into a column too
+narrow for a remote URL. So **beside or under is decided by the card's own
+width** — a container query, `@min-[35rem]` (560 px of card) — while **shown or
+hidden at mount stays on the viewport**. In the cluster's modal the code is
+therefore under the button, centred, shown at mount; in a phone's drawer it is
+under the button, hidden at mount.
+
+The number is measured, in Chromium and WebKit: beside a 132–148 px code, a
+remote URL with a six-letter subdomain stays on one line from a 516 / 524 px
+card, an eight-letter one from 548 px. Settings' card is about 590 px from the
+640 px viewport up (`max-w-2xl px-4`, less a scrollbar), so it keeps the beside
+layout from there. Docked beside a sidebar wider than about 420 px at `lg`, the
+card is narrower and the code goes under — the right answer for a card that
+narrow, which the viewport could not have given.
+
+An arbitrary size rather than a named `--container-*` token like `web`'s: a
+token is declared per stylesheet, and the stylesheet that forgot it would
+compile the class to nothing — the silent failure `touch-target` already costs
+every stylesheet compiling `packages/shared`.
+
+### Opening a node from where the page is
+
+Two facts decide it:
+
+- **No Pockode server speaks TLS.** A page on `https:` reached the cluster
+  through something in front of it — the relay, or a proxy of the user's own. A
+  page on `http:` reached the machine itself, at a name or address that leads
+  to it: `localhost`, a LAN or Tailscale IP, `mac.local`, a MagicDNS name.
+- **A node is a process on that same machine, listening on every interface**
+  (`netutil.ListenAvailable` binds `:<port>`). Whatever name reached the cluster
+  directly reaches each node at its own port.
+
+So the page's own scheme and hostname say where **Open** goes:
+
+| The page is on | Open | Beside Open |
+|---|---|---|
+| `http:` (`localhost` included) | `http://<the page's hostname>:<node port>` | nothing |
+| `https:`, the node has a `remote_url` | `remote_url` | **<title> ↗** — `lanUrl(preferred, node port)`, while the cluster has a LAN address |
+| `https:`, no `remote_url` | `lanUrl(preferred, node port)` | nothing |
+| `https:`, neither | — the card says "Running, but this device has no address to open it at." | — |
+
+*preferred* is `preferredLanAddress(addresses, location.hostname)`; on an
+`https:` page the hostname matches no address, so it is the list's best. The
+`http:` URL is built from the page's location with the node's port swapped in,
+so an IPv6 literal keeps its brackets. While the LAN list is still being read,
+the LAN link is absent and the no-address line is not drawn yet; a failed read
+counts as no address.
+*title* is `connectTargetTitle(kind)` of that address — **Local network ↗**,
+**Tailscale ↗**, **VPN ↗** — the same words as the Connect rows.
+
+The whole decision is one pure function in web-cluster, from the node's status,
+the LAN read and the page's `location`, unit-tested on its own; the card draws
+what it returns.
+
+Why each row is what it is:
+
+- **`http:` → the page's own hostname.** It is the one name this browser has
+  just proved reaches the machine. It is `local_url` on `localhost`, the same
+  address `preferredLanAddress` would pick on a listed IP, and the only one that
+  works on a name the list cannot hold (`mac.local`, MagicDNS, a Tailscale
+  device away from home whose LAN address is unreachable). It needs no
+  subscription. This is what fixes the phone on the LAN with no relay, whose
+  Open went to `http://localhost:<port>` — the phone.
+- **`localhost` no longer goes through the relay.** Open used to prefer
+  `remote_url` everywhere. On the machine itself the relay is a round trip
+  through the cloud to reach a process next door, and it fails whenever the
+  relay does. Nothing is lost: port previews open through the relay from a
+  local page too ([port-preview.md](port-preview.md#limitations)).
+- **`https:` → the relay first.** The page cannot tell whether this device can
+  reach the machine directly — a phone on mobile data cannot — and the relay
+  opens from anywhere.
+- **The LAN link only on a relay page.** That is the one place it means
+  something: a phone at home that reached the cluster through the relay can
+  open the node directly — faster, and still there when the relay is not. On an
+  `http:` page Open already is the direct route.
+- **What `http:` does not cover.** A plain-HTTP proxy of the user's own in
+  front of the cluster (port 80 forwarded to it, say) puts the page on a host
+  where the nodes' ports are not; Open there fails like any unreachable
+  address. A setup the page cannot tell from a direct one, and rare enough not
+  to bend the common case for.
+- **One address, no chooser.** The card is for getting into a project; a list
+  of addresses for an occasional need would sit on every running card. The
+  list's best is the machine's default route; when that is not one this phone
+  is on, Open still works.
+
+**No `Local ↗`.** The card used to offer one, to the node's `local_url`. On a
+relay page `localhost` is the phone, which is the bug; on an `http:` page Open
+is already the direct route. Its one remaining use — a browser on the host that
+opened the cluster through the relay — is served better by opening the cluster
+at `localhost`.
+
+Open is the primary button, the LAN link a text link (`touch-target`). An
+outdated node puts Restart on the same row, and at 320 px Open, **Local
+network ↗** and Restart are wider than the card: squeezed, Open broke into a
+letter per line. So the row wraps (`flex-wrap`) and neither Open nor the link
+wraps inside itself (`whitespace-nowrap`): Restart goes under Open, while the
+shorter **VPN ↗** still fits beside it. Both log in the same way, with the same
+rules: a plain click opens the tab and sends it on with
+`#login_ticket=<ticket>`; the `href` stays the plain address, so a long press,
+a copied link or a middle click carries no login; any failure lands on the
+plain address and the node's password page ([cluster.md](cluster.md#frontend-ux)).
+The card has no copy control and no QR code.
+
+#### The ticket over the LAN
+
+Checked against the server, which needed no change for it; a change there
+must keep all of it true:
+
+- The node's socket accepts a page at `http://<ip>:<port>`: it checks only that
+  the `Origin` names the host it was reached at (`websocket.Accept` without
+  `InsecureSkipVerify`), and the page and its socket share it.
+- Nothing in the redemption needs a secure context: the ticket is read from the
+  fragment and sent in `auth { login_ticket }` over `ws:`.
+- `node.login_ticket` is the cluster asking the node at its `local_url`; where
+  the browser is does not enter it.
+- A node keeps a session per origin, so a node opened over the LAN and over the
+  relay are two logins — each Open spends a fresh ticket anyway.
+- Over plain HTTP the ticket and the session that follows cross the network as
+  the password does on a LAN page. The ticket is one use within 60 s; the
+  session is what the HTTP note under the Connect rows already describes.
+- From a relay page the LAN link is an `https:` page opening an `http:` tab.
+  That is a top-level navigation: not mixed content, and not what Private
+  Network Access restricts (a public page's *requests* into the private
+  network); once there, the node page talks only to its own origin. A
+  browser's HTTPS-upgrade setting may try `https:` first and fall back, the
+  fragment kept. It belongs on the real-phone check below all the same (iOS
+  Safari).
+- A firewall that admits the cluster's port and not the nodes' (a per-port
+  rule; a per-program rule covers both, since a node is the same executable)
+  leaves the node's tab unable to load. The page cannot see that, and says
+  nothing about it.
+
+### No address or QR code per node
+
+The obvious design — a node's own Connect view, its URLs and a code — was
+weighed and dropped. A node's address opened on another device asks for the
+*node's* password: the one generated or typed at Start, which the panel keeps
+nowhere and the user has usually not kept either
+([cluster.md](cluster.md#frontend-ux)). The cluster's address asks for the
+cluster's password, which they know, and from there Open signs them into any
+node. One code, the cluster's, reaches every node.
+
+A ticket in a code or a copied URL would skip the password, and is refused for
+that: it is a login, valid for a minute, for anyone who photographs the screen.
 
 ## What is shared
 
@@ -308,13 +536,14 @@ both, and only the words around it and the copy button differ.
 | `connectTargets({ remoteUrl, lan, pageHostname })` | `@pockode/shared`, `utils/connectTargets.ts` | The ordered rows: `{ key, kind: "remote" \| LanAddressKind, url, interface? }[]`. Remote first, then `preferredLanAddress`, then the rest in server order; `key` is `"remote"` or the IP, stable across pushes so a pick survives a reorder. `lan` is the `LanAddresses` last read, or `null` while there are none. Pure, unit-tested on its own. |
 | `connectTargetTitle(kind)` | same file | "Remote", "Local network", "Tailscale", "VPN" — one set of words for both frontends. |
 | `LanAddressesRead` | `@pockode/shared`, `utils/lanAddresses.ts` | What each frontend's `useLanAddressesSubscription` reports: `reading` / `addresses` / `failed`. The panel takes it as a prop. |
-| `ConnectPanel` | `@pockode/shared`, `components/ConnectPanel.tsx` | The card: rows, radios, `QrCode` and caption, Show / Hide, the HTTP note, every state in [States](#states). Props: `remoteUrl`, `lan: ConnectPanelLan` (`LanAddressesRead \| { kind: "dev" }`), `onRetryLan`, `pageHostname` (defaults to `location.hostname`), `renderCopy(url)`. No icon library: the warning glyph is an inline SVG, as in `Sheet`. |
-| The intro and the section | `web`: `ConnectSection` in `src/components/Settings/sections/`, registered in `extensions/builtin` | Writes the intro; reads `useWSStore((s) => s.remoteUrl)` and `useLanAddressesSubscription(!import.meta.env.DEV)` (`enabled`, as `useRemoteUrlSubscription` takes it); passes `{ kind: "dev" }` as `lan` in a dev build, and `CopyButton` as `renderCopy`. |
+| `ConnectPanel` | `@pockode/shared`, `components/ConnectPanel.tsx` | The card: rows, radios, `QrCode` and caption, Show / Hide, the HTTP note, every state in [States](#states). Props: `remoteUrl`, `lan: ConnectPanelLan` (`LanAddressesRead \| { kind: "dev" }`), `onRetryLan`, `pageHostname` (defaults to `location.hostname`), `renderCopy(url)`. No icon library: the warning glyph is an inline SVG, as in `Sheet`. Code beside or under the rows by its own width, a container query ([why](#the-panels-width-comes-from-its-container)). |
+| The intro and the section | `web`: `ConnectSection` in `src/components/Settings/sections/`, registered in `extensions/builtin` | Writes the intro; reads `useWSStore((s) => s.remoteUrl)` and `useLanAddressesSubscription(!import.meta.env.DEV)` (`enabled`, as `useRemoteUrlSubscription` takes it); passes `{ kind: "dev" }` as `lan` in a dev build, and `CopyButton` as `renderCopy`. web-cluster: a Connect sheet off the header, fed by the node list's one LAN subscription ([The cluster panel](#the-cluster-panel)). |
 
 The copy control stays each frontend's through `renderCopy`: `web` has
-`CopyButton` over `useCopyToClipboard` and lucide icons; web-cluster copies with
-its own handler and inline icons, which its panel will pass. Promoting `CopyButton` would pull lucide into
-the shared bundle for one button, which is the cost the cluster panel's rules
+`CopyButton` with lucide icons; web-cluster has `CopyUrlButton` with inline
+icons, which its sheet passes. Both copy through the shared
+`useCopyToClipboard`; only the drawing differs. Promoting `CopyButton` would
+pull lucide into the shared bundle for one button, which is the cost the cluster panel's rules
 exist to avoid. The control passed is absent without a clipboard (`web`'s
 `CopyButton` is on its own), so the panel needs no `canWriteClipboard` of its
 own.
@@ -355,11 +584,14 @@ Component (`ConnectPanel`):
   leaves it out.)
 - `renderCopy` drawing nothing leaves the URL whole and in `select-all`.
 
-Layout, in a real browser (jsdom has none): from `sm` up the code is a column
-left of the rows with the button under both, and Hide gives the rows the width;
-below `sm`, Show opens the code under the button, which moves by the radios' height at most; a copy
-control's `touch-target` overlay stays inside its URL line, clear of the radio
-label above.
+Layout, in a real browser (jsdom has none): in a card of 35rem and up the
+code is a column left of the rows with the button under both, and Hide gives
+the rows the width; in Settings' column at a 640 px viewport it is beside the
+rows, the remote URL on one line; in a ≈ 400 px card at a desktop viewport (the
+cluster's modal) it is under the button, shown at mount; at a phone's width,
+Show opens the code under the button, which moves by the radios' height at
+most; a copy control's `touch-target` overlay stays inside its URL line, clear
+of the radio label above.
 
 Section (`web`): `CopyButton` absent where `canWriteClipboard()` is false; no
 `lan_addresses.subscribe` in a dev build. Vitest runs with
@@ -367,9 +599,25 @@ Section (`web`): `CopyButton` absent where `canWriteClipboard()` is false; no
 false (`vi.stubEnv("DEV", false)`); left alone, a test of the LAN rows would
 silently test the dev line.
 
+web-cluster: the node-opening function over every row of
+[its table](#opening-a-node-from-where-the-page-is) — `localhost`, a listed IP,
+a hostname the list does not hold, `https:` with and without `remote_url` and
+LAN addresses; the card draws no LAN link on an `http:` page and no `Local ↗`
+anywhere; a plain click on the LAN link asks a ticket and its `href` is the
+plain URL. The sheet (`Connect.test.tsx`): the remote and LAN rows and the
+words around them, a copy and a refused one said on the button, no copy
+control without a clipboard; and in `NodeList.test.tsx`, opening it starts no
+second `lan_addresses.subscribe` (none at all in a dev build, held there for
+the cards). web-cluster has no real-browser entry, so the header at 320 px was
+checked by hand against a running cluster — the numbers under
+[the button](#where-it-lives-a-header-button-and-a-sheet).
+
 On a real phone, once: open the LAN URL over Wi-Fi from the QR code, sign in,
 send a message — a path no test here reaches.
-Then the same over the remote URL.
+Then the same over the remote URL. For the cluster: with the relay off, scan
+the cluster's LAN code, sign in, Open a node — it opens signed in; with the
+relay on, open the cluster through it on the same Wi-Fi and use the node's
+**Local network ↗** (iOS Safari: an `https:` page opening an `http:` tab).
 
 ## Considered and not done
 
@@ -396,5 +644,12 @@ Then the same over the remote URL.
 - **The code following the first row.** Simpler to state, but the first row
   changes by itself — the relay coming up, a reorder — and the code would swap
   mid-scan.
+- **A node's Open always going to the relay when there is one** (what the
+  cluster did before). On the host it sends a local hop round the cloud; see
+  [Opening a node](#opening-a-node-from-where-the-page-is).
+- **A Connect view, URLs and a QR code per node.** See
+  [No address or QR code per node](#no-address-or-qr-code-per-node).
+- **The cluster's Connect as a card above the node list.** See
+  [Where it lives](#where-it-lives-a-header-button-and-a-sheet).
 - **Remembering Show / Hide.** The default by width is right far more often
   than a remembered choice from another window size.
