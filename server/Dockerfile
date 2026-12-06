@@ -1,5 +1,5 @@
 # Stage 1: Build frontend
-FROM node:24.23.0-alpine AS frontend-builder
+FROM node:26.14.0-alpine AS frontend-builder
 
 WORKDIR /app
 RUN npm install -g pnpm@10
