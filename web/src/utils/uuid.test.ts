@@ -29,7 +29,7 @@ describe("generateUUID", () => {
 		const realCrypto = globalThis.crypto;
 		const insecureCrypto = () => {
 			vi.stubGlobal("crypto", {
-				getRandomValues: (array: Uint8Array) =>
+				getRandomValues: (array: Uint8Array<ArrayBuffer>) =>
 					realCrypto.getRandomValues(array),
 			});
 		};

@@ -1,5 +1,10 @@
 import { resolve } from "node:path";
-import ts from "typescript";
+// TODO: Move to the compiler API of `typescript` itself once it ships one
+// again (expected in 7.1, in a new shape), then drop @typescript/typescript6.
+// 7.0 ships no API, so the checker comes from the TypeScript team's 6.0
+// compatibility package, which leaves the `typescript` / `tsc` the build
+// resolves at 7.
+import ts from "@typescript/typescript6";
 import { describe, expect, it } from "vitest";
 import { repoPath, sourceFiles } from "./sourceScan";
 
