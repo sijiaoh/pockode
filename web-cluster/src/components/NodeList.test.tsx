@@ -38,12 +38,16 @@ const wsState: {
 	version: string | null;
 	restartRequestedAt: number | null;
 	remoteUrl: string;
+	remoteUrlRead: { kind: "following" };
+	retryRemoteUrl: null;
 	actions: typeof actions;
 } = {
 	status: "connected",
 	version: null,
 	restartRequestedAt: null,
 	remoteUrl: "",
+	remoteUrlRead: { kind: "following" },
+	retryRemoteUrl: null,
 	actions,
 };
 

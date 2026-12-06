@@ -1,4 +1,6 @@
+import { useCallback, useEffect } from "react";
 import { useWSStore } from "../lib/wsStore";
+import { errorMessage } from "../utils/errorMessage";
 import { useConnectionSubscription } from "./useConnectionSubscription";
 
 function setRemoteUrl(remoteUrl: string) {
@@ -14,17 +16,38 @@ function setRemoteUrl(remoteUrl: string) {
  * mounted once, by App.
  *
  * A dropped socket keeps what the store has; the reconnect's auth and
- * snapshot replace it.
+ * snapshot replace it. A failed subscribe keeps it too, and is put in
+ * `remoteUrlRead` for the Connect sheet, with a retry in `retryRemoteUrl`.
  */
 export function useRemoteUrlSubscription(): void {
 	const subscribe = useWSStore((s) => s.actions.remoteUrlSubscribe);
 	const unsubscribe = useWSStore((s) => s.actions.remoteUrlUnsubscribe);
 
-	useConnectionSubscription(subscribe, unsubscribe, {
-		onSnapshot: ({ remoteUrl }) => setRemoteUrl(remoteUrl),
+	const resubscribe = useConnectionSubscription(subscribe, unsubscribe, {
+		onSnapshot: ({ remoteUrl }) =>
+			useWSStore.setState({ remoteUrl, remoteUrlRead: { kind: "following" } }),
 		onChange: ({ remote_url }) => setRemoteUrl(remote_url),
-		// Nothing on screen to put it in: the URL auth reported stays, and the
-		// next connect subscribes again.
-		onError: (err) => console.error("remote_url.subscribe failed:", err),
+		// The URL stays: it was right a moment ago, and the Connect sheet says
+		// it may have changed since (docs/connect-ui.md).
+		onError: (err) => {
+			console.error("remote_url.subscribe failed:", err);
+			useWSStore.setState({
+				remoteUrlRead: { kind: "failed", error: errorMessage(err) },
+			});
+		},
 	});
+
+	// `reading` the moment Retry is pressed, so a retry that fails the same way
+	// reads as one that failed rather than as a button that does nothing.
+	// Pressed while disconnected, it stays `reading` until the reconnect's
+	// subscribe answers: a failure then is not reported.
+	const retry = useCallback(() => {
+		useWSStore.setState({ remoteUrlRead: { kind: "reading" } });
+		resubscribe();
+	}, [resubscribe]);
+
+	useEffect(() => {
+		useWSStore.setState({ retryRemoteUrl: retry });
+		return () => useWSStore.setState({ retryRemoteUrl: null });
+	}, [retry]);
 }

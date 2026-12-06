@@ -416,18 +416,23 @@ const ws = vi.hoisted(() => ({ status: "connected" }));
 
 vi.mock("../lib/wsStore", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../lib/wsStore")>()),
-	useWSStore: (selector: (s: unknown) => unknown) =>
-		selector({
-			status: ws.status,
-			actions: {
-				sessionListSubscribe: mockSubscribe,
-				sessionListUnsubscribe: mockUnsubscribe,
-				sessionDetailSubscribe: mockDetailSubscribe,
-				sessionDetailUnsubscribe: mockDetailUnsubscribe,
-				listModels: mockListModels,
-				listEfforts: mockListEfforts,
-			},
-		}),
+	useWSStore: Object.assign(
+		(selector: (s: unknown) => unknown) =>
+			selector({
+				status: ws.status,
+				actions: {
+					sessionListSubscribe: mockSubscribe,
+					sessionListUnsubscribe: mockUnsubscribe,
+					sessionDetailSubscribe: mockDetailSubscribe,
+					sessionDetailUnsubscribe: mockDetailUnsubscribe,
+					listModels: mockListModels,
+					listEfforts: mockListEfforts,
+				},
+			}),
+		// The remote URL hook registers its retry and reads the status when its
+		// subscribe fails; nothing here is about it.
+		{ getState: () => ({ status: ws.status }), setState: () => {} },
+	),
 	wsActions: {
 		createSession: vi.fn(),
 		deleteSession: vi.fn(async () => {}),

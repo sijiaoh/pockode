@@ -1,6 +1,6 @@
 import type { RemoteUrlChangedNotification } from "@pockode/shared";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWSStore } from "../lib/wsStore";
 import { useRemoteUrlSubscription } from "./useRemoteUrlSubscription";
 
@@ -24,9 +24,13 @@ beforeEach(() => {
 	useWSStore.setState((s) => ({
 		status: "connected",
 		remoteUrl: AUTH_URL,
+		remoteUrlRead: { kind: "following" },
 		actions: { ...s.actions, remoteUrlSubscribe, remoteUrlUnsubscribe },
 	}));
 });
+
+// Restores the console spies even when an assertion throws first.
+afterEach(() => vi.restoreAllMocks());
 
 describe("useRemoteUrlSubscription", () => {
 	// The URL auth reported can already be stale by the time the subscription
@@ -70,5 +74,52 @@ describe("useRemoteUrlSubscription", () => {
 
 		await waitFor(() => expect(remoteUrlUnsubscribe).toHaveBeenCalled());
 		expect(useWSStore.getState().remoteUrl).toBe(NEW_URL);
+	});
+
+	// Nothing else shows the remote URL can't be followed: the socket is up,
+	// so no banner appears and nothing subscribes again on its own.
+	it("keeps the URL when the subscribe fails, says why, and retries", async () => {
+		remoteUrlSubscribe.mockRejectedValueOnce(new Error("relay gone"));
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		renderHook(() => useRemoteUrlSubscription(true));
+
+		await waitFor(() =>
+			expect(useWSStore.getState().remoteUrlRead).toEqual({
+				kind: "failed",
+				error: "relay gone",
+			}),
+		);
+		expect(useWSStore.getState().remoteUrl).toBe(AUTH_URL);
+
+		let release: (value: unknown) => void = () => {};
+		remoteUrlSubscribe.mockReturnValueOnce(
+			new Promise((resolve) => {
+				release = resolve;
+			}),
+		);
+		act(() => useWSStore.getState().retryRemoteUrl?.());
+		expect(useWSStore.getState().remoteUrlRead).toEqual({ kind: "reading" });
+
+		await act(async () => release({ id: "sub-2", initial: NEW_URL }));
+		expect(useWSStore.getState().remoteUrlRead).toEqual({ kind: "following" });
+		expect(useWSStore.getState().remoteUrl).toBe(NEW_URL);
+	});
+
+	// The next sign-in subscribes again; an old failure must not greet it.
+	it("forgets a failure when the subscription is torn down", async () => {
+		remoteUrlSubscribe.mockRejectedValueOnce(new Error("relay gone"));
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const { rerender } = renderHook(
+			({ enabled }) => useRemoteUrlSubscription(enabled),
+			{ initialProps: { enabled: true } },
+		);
+		await waitFor(() =>
+			expect(useWSStore.getState().remoteUrlRead.kind).toBe("failed"),
+		);
+
+		rerender({ enabled: false });
+
+		expect(useWSStore.getState().remoteUrlRead).toEqual({ kind: "following" });
+		expect(useWSStore.getState().remoteUrl).toBe(AUTH_URL);
 	});
 });

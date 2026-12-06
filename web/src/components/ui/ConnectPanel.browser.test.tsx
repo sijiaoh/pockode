@@ -5,13 +5,15 @@ import { page, userEvent } from "vitest/browser";
 
 // Where the code sits is layout, which jsdom does not have: beside the rows
 // while the card is wide enough, under the Show button otherwise — the card's
-// width, not the window's (docs/connect-ui.md). The rest of the panel is held
-// by ConnectPanel.test.tsx.
+// width, not the window's (docs/connect-ui.md) — and where a URL wraps. The
+// rest of the panel is held by ConnectPanel.test.tsx.
 
 const REMOTE = "https://abc123.cloud.pockode.com";
 
 const PROPS: ConnectPanelProps = {
 	remoteUrl: REMOTE,
+	remoteRead: { kind: "following" },
+	onRetryRemote: () => {},
 	lan: {
 		kind: "addresses",
 		lan: {
@@ -126,4 +128,59 @@ describe("ConnectPanel layout", () => {
 		const centre = box(copy).top + box(copy).height / 2;
 		expect(centre - reach / 2).toBeGreaterThanOrEqual(box(label).bottom);
 	});
+
+	// The design's measurements: Settings' column at 320px leaves the URL
+	// about 200px, which neither URL fits on one line of.
+	it("wraps a URL at its structure in a 320px viewport", async () => {
+		await page.viewport(320, 800);
+		const ip = "http://192.168.100.123:19871";
+		render(
+			<div className="mx-auto max-w-2xl px-4">
+				<ConnectPanel
+					{...PROPS}
+					lan={{
+						kind: "addresses",
+						lan: {
+							addresses: [
+								{ ip: "192.168.100.123", interface: "en0", kind: "lan" },
+							],
+							port: 19871,
+						},
+					}}
+					renderCopy={() => (
+						<button type="button" aria-label="Copy" className="size-6" />
+					)}
+				/>
+			</div>,
+		);
+
+		expect(lines(screen.getByText(REMOTE))).toEqual([
+			"https://abc123.cloud",
+			".pockode.com",
+		]);
+		expect(lines(screen.getByText(ip))).toEqual([
+			"http://192.168.100.123",
+			":19871",
+		]);
+	});
 });
+
+/**
+ * The element's text as laid out, one string per line. Fails if a text node
+ * itself is split across lines: the panel only means to break between them.
+ */
+function lines(el: Element): string[] {
+	const out: { top: number; text: string }[] = [];
+	for (const node of el.childNodes) {
+		if (node.nodeType !== Node.TEXT_NODE) continue;
+		const range = document.createRange();
+		range.selectNodeContents(node);
+		const rects = range.getClientRects();
+		expect(rects, `"${node.textContent}" is split`).toHaveLength(1);
+		const top = rects[0].top;
+		const last = out.at(-1);
+		if (last && Math.abs(last.top - top) < 1) last.text += node.textContent;
+		else out.push({ top, text: node.textContent ?? "" });
+	}
+	return out.map((line) => line.text);
+}

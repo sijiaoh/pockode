@@ -1,6 +1,6 @@
 import type { RemoteUrlChangedNotification } from "@pockode/shared";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWSStore } from "../lib/wsStore";
 import { useRemoteUrlSubscription } from "./useRemoteUrlSubscription";
 
@@ -21,9 +21,13 @@ beforeEach(() => {
 	useWSStore.setState((s) => ({
 		status: "connected",
 		remoteUrl: "",
+		remoteUrlRead: { kind: "following" },
 		actions: { ...s.actions, remoteUrlSubscribe, remoteUrlUnsubscribe },
 	}));
 });
+
+// Restores the console spies even when an assertion throws first.
+afterEach(() => vi.restoreAllMocks());
 
 describe("useRemoteUrlSubscription", () => {
 	it("follows the relay to a new subdomain, and to the end of remote access", async () => {
@@ -65,5 +69,33 @@ describe("useRemoteUrlSubscription", () => {
 		});
 		act(() => useWSStore.setState({ status: "connected" }));
 		await waitFor(() => expect(useWSStore.getState().remoteUrl).toBe(NEW_URL));
+	});
+
+	it("keeps the URL when the subscribe fails, says why, and retries", async () => {
+		useWSStore.setState({ remoteUrl: OLD_URL });
+		remoteUrlSubscribe.mockRejectedValueOnce(new Error("relay gone"));
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		renderHook(() => useRemoteUrlSubscription());
+
+		await waitFor(() =>
+			expect(useWSStore.getState().remoteUrlRead).toEqual({
+				kind: "failed",
+				error: "relay gone",
+			}),
+		);
+		expect(useWSStore.getState().remoteUrl).toBe(OLD_URL);
+
+		let release: (value: unknown) => void = () => {};
+		remoteUrlSubscribe.mockReturnValueOnce(
+			new Promise((resolve) => {
+				release = resolve;
+			}),
+		);
+		act(() => useWSStore.getState().retryRemoteUrl?.());
+		expect(useWSStore.getState().remoteUrlRead).toEqual({ kind: "reading" });
+
+		await act(async () => release({ id: "sub-2", remoteUrl: NEW_URL }));
+		expect(useWSStore.getState().remoteUrlRead).toEqual({ kind: "following" });
+		expect(useWSStore.getState().remoteUrl).toBe(NEW_URL);
 	});
 });

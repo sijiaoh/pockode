@@ -8,7 +8,11 @@ import { Connect } from "./Connect";
 const REMOTE = "https://abc123.cloud.pockode.com";
 const LAN_URL = "http://192.168.1.5:9871";
 
-const wsState = { remoteUrl: REMOTE };
+const wsState = {
+	remoteUrl: REMOTE,
+	remoteUrlRead: { kind: "following" },
+	retryRemoteUrl: null,
+};
 
 vi.mock("../lib/wsStore", () => ({
 	useWSStore: (select: (state: typeof wsState) => unknown) => select(wsState),

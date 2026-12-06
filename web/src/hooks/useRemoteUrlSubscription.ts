@@ -1,10 +1,30 @@
 import type { RemoteUrlChangedNotification } from "@pockode/shared";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useWSStore } from "../lib/wsStore";
+import { errorMessage } from "../utils/errorMessage";
 import { useSubscription } from "./useSubscription";
 
 function setRemoteUrl(remoteUrl: string) {
 	useWSStore.setState({ remoteUrl });
+}
+
+function forgetFailure() {
+	useWSStore.setState({ remoteUrlRead: { kind: "following" } });
+}
+
+function setFollowing(remoteUrl: string) {
+	useWSStore.setState({ remoteUrl, remoteUrlRead: { kind: "following" } });
+}
+
+// The URL stays: it was right a moment ago, and the Connect card says it may
+// have changed since (docs/connect-ui.md). A failure while the socket is down
+// says nothing about the relay — a Retry pressed then stays `reading` until
+// the reconnect's subscribe answers, as in web-cluster.
+function setFailed(err: unknown) {
+	if (useWSStore.getState().status !== "connected") return;
+	useWSStore.setState({
+		remoteUrlRead: { kind: "failed", error: errorMessage(err) },
+	});
 }
 
 /**
@@ -14,7 +34,9 @@ function setRemoteUrl(remoteUrl: string) {
  * everything built on the old URL (port previews) would point at a dead host.
  *
  * A reset keeps what the store has, for the reason `remoteUrl` survives a
- * disconnect; the next snapshot replaces it.
+ * disconnect; the next snapshot replaces it. A failed subscribe keeps it too,
+ * and is put in `remoteUrlRead` for the Connect card, with a retry in
+ * `retryRemoteUrl`.
  */
 export function useRemoteUrlSubscription(enabled: boolean): void {
 	const remoteUrlSubscribe = useWSStore((s) => s.actions.remoteUrlSubscribe);
@@ -27,15 +49,30 @@ export function useRemoteUrlSubscription(enabled: boolean): void {
 		[],
 	);
 
-	useSubscription<RemoteUrlChangedNotification, string>(
+	const { refresh } = useSubscription<RemoteUrlChangedNotification, string>(
 		remoteUrlSubscribe,
 		remoteUrlUnsubscribe,
 		handleNotification,
 		{
 			enabled,
 			resubscribeOnWorktreeChange: false,
-			onSubscribed: setRemoteUrl,
-			onReset: () => {},
+			onSubscribed: setFollowing,
+			// Disabled or signed out: the next sign-in subscribes again, and an
+			// old failure must not greet it. The URL itself stays.
+			onReset: forgetFailure,
+			onError: setFailed,
 		},
 	);
+
+	// `reading` the moment Retry is pressed, so a retry that fails the same way
+	// reads as one that failed rather than as a button that does nothing.
+	const retry = useCallback(() => {
+		useWSStore.setState({ remoteUrlRead: { kind: "reading" } });
+		void refresh();
+	}, [refresh]);
+
+	useEffect(() => {
+		useWSStore.setState({ retryRemoteUrl: retry });
+		return () => useWSStore.setState({ retryRemoteUrl: null });
+	}, [retry]);
 }

@@ -43,6 +43,8 @@ afterEach(() => {
 function props(overrides: Partial<ConnectPanelProps> = {}): ConnectPanelProps {
 	return {
 		remoteUrl: REMOTE,
+		remoteRead: { kind: "following" },
+		onRetryRemote: () => {},
 		lan: addresses(WIFI, TAILNET),
 		onRetryLan: () => {},
 		pageHostname: "localhost",
@@ -241,6 +243,55 @@ describe("ConnectPanel", () => {
 		});
 	});
 
+	// Where a URL may wrap: only at its structure, so a port or an IP is never
+	// split (docs/connect-ui.md). <wbr> is the only break point the panel adds.
+	describe("break points", () => {
+		/** The URL's text between its <wbr>s. */
+		function segments(url: string): string[] {
+			const span = screen.getByText(url);
+			const parts = [""];
+			for (const node of span.childNodes) {
+				if (node.nodeName === "WBR") parts.push("");
+				else parts[parts.length - 1] += node.textContent;
+			}
+			return parts;
+		}
+
+		it("breaks a hostname after the scheme and before each dot", () => {
+			render(<ConnectPanel {...props()} />);
+			expect(segments(REMOTE)).toEqual([
+				"https://",
+				"abc123",
+				".cloud",
+				".pockode",
+				".com",
+			]);
+		});
+
+		it("keeps an IP whole and breaks only before the port", () => {
+			render(<ConnectPanel {...props()} />);
+			expect(segments("http://192.168.1.5:8080")).toEqual([
+				"http://",
+				"192.168.1.5",
+				":8080",
+			]);
+		});
+
+		it("leaves an IPv6 literal unbroken", () => {
+			render(
+				<ConnectPanel {...props({ remoteUrl: "http://[fd00::1]:8080" })} />,
+			);
+			expect(segments("http://[fd00::1]:8080")).toEqual([
+				"http://[fd00::1]:8080",
+			]);
+		});
+
+		it("leaves a URL it cannot read unbroken", () => {
+			render(<ConnectPanel {...props({ remoteUrl: "not a url" })} />);
+			expect(segments("not a url")).toEqual(["not a url"]);
+		});
+	});
+
 	describe("the HTTP note", () => {
 		const NOTE = /Local network links use plain HTTP/;
 
@@ -326,6 +377,67 @@ describe("ConnectPanel", () => {
 			expect(screen.getByText(NONE)).toBeInTheDocument();
 			expect(screen.queryByText(OFF)).toBeNull();
 			expect(screen.queryByRole("button")).toBeNull();
+		});
+
+		describe("the remote URL not followed", () => {
+			const STALE =
+				"Couldn't keep the remote URL up to date: socket closed. It may have changed.";
+			const UNKNOWN = "Couldn't check for a remote URL: socket closed";
+			const CHECKING = "Checking the remote URL…";
+			const failed = { kind: "failed", error: "socket closed" } as const;
+
+			// The URL auth reported was right a moment ago, and may be the only
+			// route off this network: it stays, with its code, under a warning.
+			it("keeps the remote row and its code when following failed, and retries", async () => {
+				setWide(true);
+				const user = userEvent.setup();
+				const onRetryRemote = vi.fn();
+				render(
+					<ConnectPanel {...props({ remoteRead: failed, onRetryRemote })} />,
+				);
+
+				expect(screen.getByText(REMOTE)).toBeInTheDocument();
+				expect(codeFor()).toBe(REMOTE);
+				expect(screen.getByText(STALE)).toBeInTheDocument();
+
+				await user.click(screen.getByRole("button", { name: "Retry" }));
+				expect(onRetryRemote).toHaveBeenCalledOnce();
+			});
+
+			// Whether remote access is off is exactly what the page doesn't know.
+			it("does not say remote access is off without a URL it could follow", () => {
+				const { rerender } = render(
+					<ConnectPanel {...props({ remoteUrl: "", remoteRead: failed })} />,
+				);
+				expect(screen.getByText(UNKNOWN)).toBeInTheDocument();
+				expect(screen.queryByText(OFF)).toBeNull();
+
+				rerender(
+					<ConnectPanel
+						{...props({ remoteUrl: "", remoteRead: failed, lan: addresses() })}
+					/>,
+				);
+				expect(screen.getByText(UNKNOWN)).toBeInTheDocument();
+				expect(screen.queryByText(NONE)).toBeNull();
+			});
+
+			it("shows a spinner while checking again, beside the remote row or not", () => {
+				const reading = { kind: "reading" } as const;
+				const { rerender } = render(
+					<ConnectPanel {...props({ remoteRead: reading })} />,
+				);
+				expect(screen.getByText(CHECKING)).toBeInTheDocument();
+				expect(screen.getByText(REMOTE)).toBeInTheDocument();
+
+				rerender(
+					<ConnectPanel
+						{...props({ remoteUrl: "", remoteRead: reading, lan: addresses() })}
+					/>,
+				);
+				expect(screen.getByText(CHECKING)).toBeInTheDocument();
+				expect(screen.queryByText(OFF)).toBeNull();
+				expect(screen.queryByText(NONE)).toBeNull();
+			});
 		});
 
 		it("replaces the LAN part in a dev build, and says nothing else without a remote URL", () => {

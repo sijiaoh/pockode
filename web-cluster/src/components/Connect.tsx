@@ -18,6 +18,8 @@ interface ConnectProps {
 export function Connect({ lan, onRetryLan }: ConnectProps) {
 	const [open, setOpen] = useState(false);
 	const remoteUrl = useWSStore((s) => s.remoteUrl);
+	const remoteRead = useWSStore((s) => s.remoteUrlRead);
+	const retryRemote = useWSStore((s) => s.retryRemoteUrl);
 
 	return (
 		<>
@@ -51,6 +53,8 @@ export function Connect({ lan, onRetryLan }: ConnectProps) {
 						</p>
 						<ConnectPanel
 							remoteUrl={remoteUrl}
+							remoteRead={remoteRead}
+							onRetryRemote={() => retryRemote?.()}
 							lan={lan}
 							onRetryLan={onRetryLan}
 							renderCopy={(url) => <CopyUrlButton url={url} />}
