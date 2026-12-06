@@ -4,7 +4,7 @@
 	"version": "0.0.0",
 	"type": "module",
 	"engines": {
-		"node": ">=22"
+		"node": "^22.22.2 || ^24.15.0 || >=26.0.0"
 	},
 	"scripts": {
 		"dev": "vite",
@@ -51,7 +51,7 @@
 	},
 	"devDependencies": {
 		"@tailwindcss/typography": "^0.5.19",
-		"@testing-library/jest-dom": "^6.9.1",
+		"@testing-library/jest-dom": "^8.0.0",
 		"@testing-library/react": "^16.3.1",
 		"@testing-library/user-event": "^14.6.1",
 		"@types/diff": "^7.0.2",
@@ -59,13 +59,13 @@
 		"@types/node": "^24.10.1",
 		"@types/react": "^19.2.5",
 		"@types/react-dom": "^19.2.3",
-		"@vitejs/plugin-react": "^5.1.1",
-		"@vitest/browser-playwright": "^4.0.18",
-		"jsdom": "^27.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
+		"@vitest/browser-playwright": "^5.1.2",
+		"jsdom": "^31.0.0",
 		"playwright": "^1.64.0",
 		"typescript": "~5.9.3",
-		"vite": "^7.2.4",
+		"vite": "^8.4.1",
 		"vite-plugin-compression": "^0.5.1",
-		"vitest": "^4.0.16"
+		"vitest": "^5.1.2"
 	}
 }

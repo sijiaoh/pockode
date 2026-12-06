@@ -288,13 +288,15 @@ pnpm run test:notices                          # the generator's own tests
   `web-cluster` once more, in production mode, each with its own
   `vite.config.ts` and its own lockfile-pinned Vite, into a scratch directory
   that is thrown away. It never touches `server/static`.
-- It reads what is shipped from the build's Rollup output, not from
-  `package.json`, because `package.json` is wrong in both directions here:
+- It reads what is shipped from the output of Vite's bundler, Rolldown, not
+  from `package.json`, because `package.json` is wrong in both directions here:
   `tailwindcss` sits in `web`'s `dependencies` but is a build tool, the
   devDependency `@tailwindcss/typography` does ship CSS, and an import that is
   tree-shaken away ships nothing. The comment at the top of `npm.mjs` lists the
-  sources it reads: rendered modules, Vite's injected helpers, and the CSS
-  Tailwind compiles.
+  sources it reads: rendered modules, the helpers Vite and Rolldown inject, and
+  the CSS Tailwind compiles. Rolldown's runtime helpers are credited to the
+  `rolldown` package Vite depends on, whose `THIRD-PARTY-LICENSE` carries the
+  esbuild license they derive from.
 - **Files the bundler cannot see inside.** When a file from a package arrives
   as `?raw`, `?url` or `?inline`, or as a copied asset, the package's whole
   production dependency tree is listed, because such a file may be a prebuilt
