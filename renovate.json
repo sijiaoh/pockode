@@ -6,6 +6,11 @@
   "labels": [
     "dependencies"
   ],
+  "minimumReleaseAgePackageManagerSync": true,
+  "npm": {
+    "description": "pnpm refuses an npm package published less than its minimumReleaseAge ago (1 day by default), on install and on every package a frozen install finds in the lockfile, so a PR carrying a younger one would fail CI. Renovate holds direct updates until they are that old, and with minimumReleaseAgePackageManagerSync passes the age to pnpm when it writes the lockfile: given explicitly, pnpm enforces it strictly, while its built-in default would fall back to a too-young transitive version when no older one fits a range. A larger minimumReleaseAge set in pnpm-workspace.yaml is followed on its own, so this need not track it",
+    "minimumReleaseAge": "1 day"
+  },
   "customManagers": [
     {
       "customType": "regex",
@@ -32,13 +37,6 @@
     }
   ],
   "packageRules": [
-    {
-      "description": "pnpm refuses to install, or keep in the lockfile, an npm package published less than its minimumReleaseAge ago (1 day by default), so an npm update younger than that would only produce a PR whose install fails",
-      "matchDatasources": [
-        "npm"
-      ],
-      "minimumReleaseAge": "1 day"
-    },
     {
       "description": "One PR moves every place the Go version is written, so a released image is never built by a toolchain CI did not test",
       "matchDatasources": [
