@@ -25,7 +25,7 @@ jobs:
     # Pinned rather than ubuntu-latest: run.sh fills in the headless browser's
     # missing libraries from Ubuntu 24.04 packages, and the pixels depend on
     # the system the browser draws on.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Two full renders when anything changed; a single one is 15–25 minutes.
     timeout-minutes: 120
 
