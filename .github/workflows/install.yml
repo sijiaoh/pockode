@@ -761,8 +761,27 @@ jobs:
             command -v busybox >/dev/null || { sudo apt-get update; sudo apt-get install -y busybox-static; }
           fi
           # Owned by root, and so the one place a user's install needs sudo for;
-          # SYSTEM_DIR below is created and removed inside it.
+          # SYSTEM_DIR below is created and removed inside it. Root owning it
+          # is not enough: the Ubuntu runner's /opt is 0777 with a default ACL
+          # granting the runner user rwx, which everything created under it
+          # inherits, root-owned or not. So its ACLs are stripped - default
+          # entries included, or SYSTEM_DIR would inherit them again - and the
+          # result is checked rather than assumed: a directory root creates in
+          # it, as SYSTEM_DIR is, has to be one this user cannot write to.
           sudo mkdir -p /opt/pockode-ci
+          if [ "$(uname -s)" = Darwin ]; then
+            sudo chmod -N /opt/pockode-ci
+          else
+            sudo setfacl -b /opt/pockode-ci
+          fi
+          sudo chmod 755 /opt/pockode-ci
+          sudo mkdir /opt/pockode-ci/probe
+          if [ -w /opt/pockode-ci ] || [ -w /opt/pockode-ci/probe ]; then
+            echo "$(id -un) can write to /opt/pockode-ci or to a directory root creates in it, so no step here would test the sudo path:" >&2
+            ls -ld /opt /opt/pockode-ci /opt/pockode-ci/probe >&2
+            exit 1
+          fi
+          sudo rmdir /opt/pockode-ci/probe
 
           # Records being run and fails. The exit is loud rather than a quiet
           # refusal, so a script that reached it cannot pass on a cleanup that
