@@ -44,10 +44,6 @@ export const MANUAL = {
 		source: "the License section of the package's README.md",
 		text: MIT("Copyright (c) 2016 Wilson Page <wilsonpage@me.com>"),
 	},
-	"strictdom@1.0.1": {
-		source: "the License section of the package's README.md",
-		text: MIT("Copyright (c) 2013 Wilson Page <wilsonpage@me.com>"),
-	},
 	"khroma@2.1.0": {
 		source: "the package's own license file, which is the MIT License",
 		license: "MIT",

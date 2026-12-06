@@ -22,6 +22,11 @@ type GrammarModule = Promise<{ default: LanguageFn }>;
  * are every highlight.js language whose name and aliases shiki does not know
  * (apart from its plain text); `HLJS_EXTENSIONS` lists the extensions that
  * reach them. Each is a chunk of its own, fetched on first use.
+ *
+ * Nothing checks this list against shiki: a shiki upgrade that adds grammars
+ * (shiki 4 added AutoHotkey and NSIS) leaves their entries here dead, so
+ * recompute it then. An extension that reached a dropped entry moves to `EXTRA_EXTENSIONS`
+ * in shikiUtils.tsx; the "still has a grammar" test names any left behind.
  */
 const HLJS_ONLY: Record<string, () => GrammarModule> = {
 	abnf: () => import("highlight.js/lib/languages/abnf"),
@@ -30,7 +35,6 @@ const HLJS_ONLY: Record<string, () => GrammarModule> = {
 	arcade: () => import("highlight.js/lib/languages/arcade"),
 	armasm: () => import("highlight.js/lib/languages/armasm"),
 	aspectj: () => import("highlight.js/lib/languages/aspectj"),
-	autohotkey: () => import("highlight.js/lib/languages/autohotkey"),
 	autoit: () => import("highlight.js/lib/languages/autoit"),
 	avrasm: () => import("highlight.js/lib/languages/avrasm"),
 	axapta: () => import("highlight.js/lib/languages/axapta"),
@@ -81,7 +85,6 @@ const HLJS_ONLY: Record<string, () => GrammarModule> = {
 	n1ql: () => import("highlight.js/lib/languages/n1ql"),
 	nestedtext: () => import("highlight.js/lib/languages/nestedtext"),
 	"node-repl": () => import("highlight.js/lib/languages/node-repl"),
-	nsis: () => import("highlight.js/lib/languages/nsis"),
 	oxygene: () => import("highlight.js/lib/languages/oxygene"),
 	parser3: () => import("highlight.js/lib/languages/parser3"),
 	pf: () => import("highlight.js/lib/languages/pf"),
@@ -177,7 +180,6 @@ const EMBEDS: Record<string, string[]> = {
 const HLJS_EXTENSIONS: Record<string, string> = {
 	asc: "angelscript",
 	arm: "armasm",
-	ahk: "autohotkey",
 	"x++": "axapta",
 	bf: "brainfuck",
 	capnp: "capnproto",

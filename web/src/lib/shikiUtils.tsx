@@ -103,6 +103,7 @@ const EXTRA_EXTENSIONS: Record<string, string> = {
 	apacheconf: "apache",
 	osascript: "applescript",
 	arduino: "cpp",
+	autohotkey: "ahk",
 	delphi: "pascal",
 	django: "jinja",
 	dos: "bat",

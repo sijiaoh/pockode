@@ -381,7 +381,17 @@ unless the reader has allowed it.
   that the first diagram brings all of Mermaid rather than its own diagram
   type's chunk, and that every frame parses the script itself; the per-type
   chunks of the ESM build would have to be fetched, which is what the frame
-  cannot do.
+  cannot do. The script also runs as Mermaid ships it: `?raw` is text, not a
+  module, so the app's build never transpiles it, and Mermaid's own target
+  (ES2024 — Safari 17.4 — for Mermaid 12) is the diagrams' browser floor. On an
+  older browser the script fails to parse and every diagram falls back to its
+  source, as an invalid one does. Upgrading Mermaid can move that floor, and
+  grow the chunk every diagram parses (12 inlined the ELK layout engine).
+- Layout and look are Mermaid's defaults — since 12, ELK for flowchart, state,
+  class and ER diagrams. The frame passes only `startOnLoad`, `securityLevel:
+  "strict"`, `suppressErrorRendering` and the theme; the older, more compact
+  drawing is `layout: "dagre"` and `look: "classic"` in that `initialize` call,
+  and a diagram's author can pick either in its own front matter.
 - The page and the frame speak over a `MessagePort`. The frame's first
   script hands one to the page in a `ready` window message carrying a token
   its document was written with, and the image hosts its policy allows. The
