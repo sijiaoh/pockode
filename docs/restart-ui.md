@@ -245,20 +245,26 @@ separate processes started from the same executable.
 
 ```
 ┌────────────────────────────────────────────────┐
-│ Cluster                     [↑ v0.16.0]  [ + ] │   phone
+│ Cluster                 [▯] [☁] [↑]  [ + ]     │   phone
 │ Connected                                       │
 └────────────────────────────────────────────────┘
 
-│ Cluster              [↑ v0.16.0 → 0.17.0]  [ + Add node ] │   sm and up
+│ Cluster     [▯] [☁] [↑ v0.16.0 → 0.17.0]  [ + Add node ] │   sm and up
 ```
 
 - `min-h-11`, text button in `text-xs text-th-text-secondary`, the version as
-  "v0.16.0" ("dev" for a development build).
+  "v0.16.0" ("dev" for a development build) — from `sm` up. Below `sm` it is a
+  `size-11` icon box with no text: the mismatch arrow (next point) when there
+  is one, else a tag outline; at 320 px no version text fits beside the other
+  controls without breaking inside
+  ([connect-ui.md](connect-ui.md#where-it-lives-a-header-button-and-a-sheet)).
+  The accessible name is the same at every width.
 - On a mismatch it gains an up-arrow-in-circle icon in `text-th-accent` — an
   inline SVG, since this panel has no icon library
   ([cluster-ui.md](cluster-ui.md#what-the-panel-is-for)) — and from `sm` up the
   label reads "v0.16.0 → 0.17.0". The accessible name says it in words,
-  starting with the visible label so a voice user can say what they see:
+  starting with the label visible from `sm` up so a voice user can say what
+  they see:
   "Pockode cluster v0.16.0, 0.17.0 installed"; without a mismatch, "Pockode
   cluster v0.17.0".
 - When the installed version is unreadable it shows the version alone, with no

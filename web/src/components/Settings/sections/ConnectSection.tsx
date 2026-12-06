@@ -13,6 +13,8 @@ import { CopyButton } from "../../ui";
 export default function ConnectSection() {
 	const isDev = import.meta.env.DEV;
 	const remoteUrl = useWSStore((s) => s.remoteUrl);
+	const remoteRead = useWSStore((s) => s.remoteUrlRead);
+	const retryRemote = useWSStore((s) => s.retryRemoteUrl);
 	const { read, retry } = useLanAddressesSubscription(!isDev);
 
 	return (
@@ -23,6 +25,8 @@ export default function ConnectSection() {
 			</p>
 			<ConnectPanel
 				remoteUrl={remoteUrl}
+				remoteRead={remoteRead}
+				onRetryRemote={() => retryRemote?.()}
 				lan={isDev ? { kind: "dev" } : read}
 				onRetryLan={retry}
 				renderCopy={(url) => (

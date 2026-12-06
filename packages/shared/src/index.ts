@@ -98,6 +98,7 @@ export {
 	preferredLanAddress,
 	RESTART_NOT_BACK_MS,
 	type RemoteUrlChangedNotification,
+	type RemoteUrlRead,
 	type RemoteUrlSubscribeResult,
 	type RestartRefusedReason,
 	restartRefusedReason,

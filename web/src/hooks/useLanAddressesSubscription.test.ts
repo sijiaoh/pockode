@@ -3,7 +3,7 @@ import type {
 	LanAddressesChangedNotification,
 } from "@pockode/shared";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWSStore } from "../lib/wsStore";
 import { useLanAddressesSubscription } from "./useLanAddressesSubscription";
 
@@ -33,6 +33,9 @@ beforeEach(() => {
 		actions: { ...s.actions, lanAddressesSubscribe, lanAddressesUnsubscribe },
 	}));
 });
+
+// Restores the console spy even when an assertion throws first.
+afterEach(() => vi.restoreAllMocks());
 
 describe("useLanAddressesSubscription", () => {
 	it("follows the machine onto another network without asking again", async () => {
@@ -77,5 +80,20 @@ describe("useLanAddressesSubscription", () => {
 		await waitFor(() =>
 			expect(result.current.read).toEqual({ kind: "addresses", lan: WIFI }),
 		);
+	});
+
+	it("stays reading when a retry fails only because the socket is down", async () => {
+		const { result } = renderHook(() => useLanAddressesSubscription(true));
+		await waitFor(() =>
+			expect(result.current.read).toEqual({ kind: "addresses", lan: WIFI }),
+		);
+		act(() => useWSStore.setState({ status: "disconnected" }));
+		const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+		lanAddressesSubscribe.mockRejectedValueOnce(new Error("Not connected"));
+
+		act(() => result.current.retry());
+
+		await waitFor(() => expect(quiet).toHaveBeenCalled());
+		expect(result.current.read).toEqual({ kind: "reading" });
 	});
 });

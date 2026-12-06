@@ -8,7 +8,8 @@ cluster panel draws the same panel from `@pockode/shared` and differs only
 where [The cluster panel](#the-cluster-panel) says.
 
 The data is already served: the remote URL is `wsStore.remoteUrl`, kept current
-by `useRemoteUrlSubscription`; the LAN addresses are `lan_addresses.*`
+by `useRemoteUrlSubscription`, which says beside it in `wsStore.remoteUrlRead`
+whether it is still being followed; the LAN addresses are `lan_addresses.*`
 ([code/websocket-rpc.md](code/websocket-rpc.md#lan-addresses)), read with
 `useLanAddressesSubscription`. This document is what the user sees of them.
 
@@ -69,6 +70,13 @@ server reordering its list, does not swap the code while someone across the
 desk is aiming a camera at it. The reason `lan_addresses` is pushed
 at all is that a QR code for a dead address is the failure this exists to
 prevent.
+
+That rule is about an address *known* to be gone. A remote URL whose following
+has failed is not known to be anything: it was right a moment ago, it is still
+the likeliest route to work, and it may be the only one off this network. So
+its row stays — code and Copy included — and a line under the rows says it may
+have changed ([States](#states)). Not knowing is said on screen; it is not
+turned into an absence.
 
 ## Where it lives: Settings → Connect
 
@@ -163,8 +171,21 @@ One row per address, in the order of [the rules](#the-rules):
   after it: with two `Local network` rows — Wi-Fi and Ethernet — it is what
   tells them apart, and it is the name the user sees in their OS's network
   settings.
-- **URL** — `font-mono text-sm select-all break-all`, on its own line under the
-  title. Never cut: the whole URL is the thing being given.
+- **URL** — `font-mono text-sm select-all`, on its own line under the
+  title. Never cut: the whole URL is the thing being given. It breaks only at
+  its structure — a `<wbr>` after `://`, before each `.` of a DNS name (the
+  next line starts with `.` and reads as a continuation) and before the
+  port's `:` (so a port is never split, and `:19871` on a line of its own
+  reads as one); an IPv4 literal stays whole, being what people read and type.
+  At 320 px that gives `https://abc123.cloud` / `.pockode.com` and
+  `http://192.168.100.123` / `:19871`, where `break-all` gave `…pocko` / `de.com`
+  and `…123:198` / `71`. A segment still wider than the line falls back to the
+  root's `overflow-wrap: anywhere`; a URL that does not parse, or an IPv6
+  literal (which `lan_addresses` never sends), is left to that fallback whole.
+  `<wbr>` is not text, so selecting, copying and a screen reader see the URL
+  unchanged. The URLs here have no path, so this is not the Markdown inline
+  code's break after `/` ([tool-call-ui.md](tool-call-ui.md), "Inline code
+  wraps as a whole token"); the two rules are kept apart.
 - **Copy** — the frontend's own copy control (`renderCopy(url)`), on the URL's
   line, right-aligned; its size and hit area are its own. The line is
   `min-h-9 pointer-coarse:min-h-11`, the floor that hit area is drawn to, so
@@ -219,7 +240,22 @@ The remote row and the LAN rows come from two sources and fill in separately.
 The card never waits for both.
 
 The remote part is the remote row when there is a URL, and nothing when there
-is not. The LAN part, under it, is one of:
+is not — while the URL is being followed. Under the rows, before the LAN part,
+the remote URL's own status line, from `remoteRead` (`RemoteUrlRead`):
+
+| Remote read | With a remote URL | With none |
+|---|---|---|
+| `following` | Nothing more. | Nothing more. |
+| `reading` | The row as usual; a `Spinner` and "Checking the remote URL…", as the LAN `reading` line. | The same line. |
+| `failed` | **The row kept**, with its code and Copy ([why](#the-rules)); a warning line "Couldn't keep the remote URL up to date: <error>. It may have changed." and **Retry**. | A warning line "Couldn't check for a remote URL: <error>" and **Retry**. |
+
+`following` is where it starts and where every snapshot puts it: on first load
+nothing says `reading`, since the auth reply already gave a URL. `reading` is
+only a Retry in flight. The warning line and the reading line are the LAN
+part's own, drawn by the same two pieces; with both failed, the card has two
+**Retry** buttons, each described (`aria-describedby`) by the line beside it.
+
+The LAN part is one of:
 
 | LAN read | The LAN part |
 |---|---|
@@ -229,13 +265,16 @@ is not. The LAN part, under it, is one of:
 | `failed` | A warning triangle in `text-th-warning`, "Couldn't read this machine's network addresses: <error>", and **Retry** (`retry` from the hook). |
 | `{ kind: "dev" }` | The line in [Development mode](#development-mode). |
 
-With no remote URL, one `text-xs text-th-text-muted` line follows the LAN part:
-"Remote access is off, so only devices on a network this machine is on can
-connect." Two exceptions, where that line would point at a route that is not
-there:
+With no remote URL while it is followed (`following`), one
+`text-xs text-th-text-muted` line follows the LAN part: "Remote access is off,
+so only devices on a network this machine is on can connect." Not while
+`reading` or `failed`: that sentence is a claim about the relay, and then the
+page does not know. Two more exceptions, where that line would point at a route
+that is not there:
 
-- **No address at all** — no remote URL and an empty list. No rows and no QR
-  button; the card is one line, `text-sm text-th-text-secondary`: "No address
+- **No address at all** — no remote URL while it is followed, and an empty
+  list. No rows and no QR button; the card is one line,
+  `text-sm text-th-text-secondary`: "No address
   another device can use: remote access is off, and this machine has no
   network address to offer." *To offer*, not "is on no network": the list
   leaves out IPv6, link-local and container bridges
@@ -249,7 +288,10 @@ which; the card cannot, and does not guess.
 
 A dropped socket changes nothing on the card: both hooks keep what they last
 read, and the next snapshot replaces it. The `ReconnectBanner` already says the
-connection is down.
+connection is down. A failure while the socket is down is not reported either —
+it says nothing about the relay or the machine's addresses — so a **Retry**
+pressed then stays `reading` until the reconnect's subscribe settles it. That
+holds for the remote and the LAN line alike, in both frontends.
 
 ### Development mode
 
@@ -355,11 +397,36 @@ say "Remote access is off" with the relay running.
   library — [cluster-ui.md](cluster-ui.md#what-is-shared-with-web-and-what-is-not)),
   `aria-label` "Connect another device". No badge and no state: there is
   nothing about connecting that waits on the user. Below `sm` the row's gap
-  is `gap-0.5`: at 320 px four controls and "Reconnecting..." fit side by side
-  only with the icon buttons' own 44 px boxes as their spacing. A version
-  label carrying the installed-differs arrow is the one case that still
-  wraps the status line under the title — no overflow, and only while
-  reconnecting or restarting.
+  is `gap-0.5`, the 44 px boxes being their own spacing.
+
+**The header at 320 px.** The root's `overflow-wrap: anywhere` (there for CJK)
+lets a flex item shrink to one character, so a header short of room broke
+words inside — "Reconnecting." / "..", "Cluste" / "r", "v0.12." / "3". The
+budget says why no text layout fits: 288 px of content, 142 of it the fixed
+buttons and gaps, 83 for "Reconnecting...", 8 between the halves — at most
+55 px for the version, less than "v0.12.3" with a dot (66), with the arrow
+(76), or a prerelease label (100+). So:
+
+- The title and status block never breaks inside (`shrink-0
+  whitespace-nowrap`), and the header keeps `gap-2` between its halves.
+- Below `sm` the version button is a `size-11` icon box like Connect and Cloud,
+  with no version text: the installed-differs arrow when there is one,
+  otherwise a tag outline in `text-th-text-secondary` (it is the one way to
+  the version, restart and update, and has to say "version"). A release out
+  is a 6 px badge in the box's top-right corner, not an inline dot. The
+  `aria-label` is unchanged, so a screen reader still hears the version.
+  From `sm` up nothing changes
+  ([restart-ui.md](restart-ui.md#web-cluster-the-header)).
+- The switch is CSS (`hidden sm:inline`, `sm:hidden`), both forms always in
+  the DOM — not `matchMedia`, which never matches in jsdom, so every test
+  would see the narrow form.
+
+Measured in Chromium and WebKit against the built CSS: every status ×
+{nothing, arrow, dot, arrow and dot, `dev`, a prerelease} is one 61 px line
+at 320 px with 11 px to spare, and unchanged at 640 px. Truncating the version
+was refused (a half-shown version misleads), as was hiding the status line
+below `sm` (the header keeps one so its height never changes), and tighter
+padding saves about 12 px of the 21–45 needed.
 - **The sheet** — the shared `Sheet`, titled **Connect**: a drawer below the
   expanded tier, a modal from it. Nothing inside it opens another overlay
   ([rule 3](cluster-ui.md#the-three-rules)).
@@ -581,8 +648,9 @@ both, and only the words around it and the copy button differ.
 | `connectTargets({ remoteUrl, lan, pageHostname })` | `@pockode/shared`, `utils/connectTargets.ts` | The ordered rows: `{ key, kind: "remote" \| LanAddressKind, url, interface? }[]`. Remote first, then `preferredLanAddress`, then the rest in server order; `key` is `"remote"` or the IP, stable across pushes so a pick survives a reorder. `lan` is the `LanAddresses` last read, or `null` while there are none. Pure, unit-tested on its own. |
 | `connectTargetTitle(kind)` | same file | "Remote", "Local network", "Tailscale", "VPN" — one set of words for both frontends. |
 | `LanAddressesRead` | `@pockode/shared`, `utils/lanAddresses.ts` | What each frontend's `useLanAddressesSubscription` reports: `reading` / `addresses` / `failed`. The panel takes it as a prop. |
-| `ConnectPanel` | `@pockode/shared`, `components/ConnectPanel.tsx` | The card: rows, radios, `QrCode` and caption, Show / Hide, the HTTP note, every state in [States](#states). Props: `remoteUrl`, `lan: ConnectPanelLan` (`LanAddressesRead \| { kind: "dev" }`), `onRetryLan`, `pageHostname` (defaults to `location.hostname`), `renderCopy(url)`. No icon library: the warning glyph is an inline SVG, as in `Sheet`. Code beside or under the rows by its own width, a container query ([why](#the-panels-width-comes-from-its-container)). |
-| The intro and the section | `web`: `ConnectSection` in `src/components/Settings/sections/`, registered in `extensions/builtin` | Writes the intro; reads `useWSStore((s) => s.remoteUrl)` and `useLanAddressesSubscription(!import.meta.env.DEV)` (`enabled`, as `useRemoteUrlSubscription` takes it); passes `{ kind: "dev" }` as `lan` in a dev build, and `CopyButton` as `renderCopy`. web-cluster: a Connect sheet off the header, fed by the node list's one LAN subscription ([The cluster panel](#the-cluster-panel)). |
+| `RemoteUrlRead` | `@pockode/shared`, `utils/remoteUrl.ts` | Whether the remote URL is being followed: `following` / `reading` / `failed`, kept by each frontend's `useRemoteUrlSubscription` in its `wsStore` as `remoteUrlRead`, with the retry beside it as `retryRemoteUrl` ([code/websocket-rpc.md](code/websocket-rpc.md#following-the-remote-url)). The panel takes it as a prop. |
+| `ConnectPanel` | `@pockode/shared`, `components/ConnectPanel.tsx` | The card: rows, radios, `QrCode` and caption, Show / Hide, the HTTP note, every state in [States](#states). Props: `remoteUrl`, `remoteRead: RemoteUrlRead`, `onRetryRemote`, `lan: ConnectPanelLan` (`LanAddressesRead \| { kind: "dev" }`), `onRetryLan`, `pageHostname` (defaults to `location.hostname`), `renderCopy(url)`. No icon library: the warning glyph is an inline SVG, as in `Sheet`. Code beside or under the rows by its own width, a container query ([why](#the-panels-width-comes-from-its-container)). The URL's break points ([the rows](#the-rows)) are an internal `BreakableUrl`, not exported: it has one user. |
+| The intro and the section | `web`: `ConnectSection` in `src/components/Settings/sections/`, registered in `extensions/builtin` | Writes the intro; reads `remoteUrl`, `remoteUrlRead` and `retryRemoteUrl` from `useWSStore` and `useLanAddressesSubscription(!import.meta.env.DEV)` (`enabled`, as `useRemoteUrlSubscription` takes it); passes `{ kind: "dev" }` as `lan` in a dev build, and `CopyButton` as `renderCopy`. web-cluster: a Connect sheet off the header, fed by the node list's one LAN subscription ([The cluster panel](#the-cluster-panel)). |
 
 The copy control stays each frontend's through `renderCopy`: `web` has
 `CopyButton` with lucide icons; web-cluster has `CopyUrlButton` with inline
@@ -619,8 +687,15 @@ Component (`ConnectPanel`):
   code's `aria-label` and caption; selecting the URL's text does not.
 - The picked address disappearing moves the code to the first row.
 - The HTTP note with a `lan` row, not with only `tailscale` / `vpn` rows.
-- Each LAN part of [States](#states), with and without a remote URL; the two
+- Each LAN part of [States](#states), with and without a remote URL; the
   exceptions to the "Remote access is off" line.
+- The remote status, with and without a URL: `failed` keeps the row and its
+  code and says it may have changed, and Retry calls `onRetryRemote`; `failed`
+  or `reading` with no URL draws neither "Remote access is off" nor the
+  no-address line; `reading` draws the spinner line.
+- The URL's break points: a remote URL is `https://` | `abc123` | `.cloud` |
+  `.pockode` | `.com`, a LAN URL `http://` | `192.168.1.5` | `:8080`; an
+  unparseable URL and an IPv6 literal get no `<wbr>`.
 - The code holds its row when the relay comes up or the list reorders, and
   moves only when that row goes; hidden, it holds nothing — LAN rows first,
   the relay comes up, then Show gives Remote.
@@ -636,7 +711,15 @@ rows, the remote URL on one line; in a ≈ 400 px card at a desktop viewport (th
 cluster's modal) it is under the button, shown at mount; at a phone's width,
 Show opens the code under the button, which moves by the radios' height at
 most; a copy control's `touch-target` overlay stays inside its URL line, clear
-of the radio label above.
+of the radio label above; at a 320 px viewport the remote URL and
+`http://192.168.100.123:19871` wrap at the boundaries in [the rows](#the-rows),
+the second line starting with `.` / `:`, and no text node is split.
+
+Hooks (`useRemoteUrlSubscription`, both frontends): a failure keeps the URL and
+says `failed`; Retry goes to `reading`, then to `following` with the new URL;
+in `web`, disabling the hook (signing out) brings back `following` with the URL
+kept. `useLanAddressesSubscription` (`web`): a failure while disconnected is
+not reported.
 
 Section (`web`): `CopyButton` absent where `canWriteClipboard()` is false; no
 `lan_addresses.subscribe` in a dev build. Vitest runs with
@@ -653,9 +736,13 @@ plain URL. The sheet (`Connect.test.tsx`): the remote and LAN rows and the
 words around them, a copy and a refused one said on the button, no copy
 control without a clipboard; and in `NodeList.test.tsx`, opening it starts no
 second `lan_addresses.subscribe` (none at all in a dev build, held there for
-the cards). web-cluster has no real-browser entry, so the header at 320 px was
-checked by hand against a running cluster — the numbers under
-[the button](#where-it-lives-a-header-button-and-a-sheet).
+the cards). web-cluster has no real-browser entry, and jsdom applies no `sm:`,
+so the header at 320 px has no automated test: it was checked by building
+web-cluster and rendering the header's markup with the built CSS in Playwright
+(Chromium and WebKit) across every status and version state — pass is a 61 px
+header with no text split across lines; the numbers are under
+[the header at 320 px](#where-it-lives-a-header-button-and-a-sheet). A change to
+the header's classes repeats that check.
 
 On a real phone, once: open the LAN URL over Wi-Fi from the QR code, sign in,
 send a message — a path no test here reaches.

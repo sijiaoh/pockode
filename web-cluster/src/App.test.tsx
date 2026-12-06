@@ -31,7 +31,11 @@ vi.mock("./lib/wsStore", () => ({
 	useWSStore: Object.assign(
 		(select?: (state: typeof wsState) => unknown) =>
 			select ? select(wsState) : wsState,
-		{ getState: () => wsState },
+		{
+			getState: () => wsState,
+			// App's remote URL hook registers its retry; nothing here reads it.
+			setState: () => {},
+		},
 	),
 }));
 vi.mock("./lib/authStore", () => ({

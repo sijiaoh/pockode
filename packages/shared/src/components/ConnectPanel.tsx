@@ -5,6 +5,7 @@ import {
 	connectTargetTitle,
 } from "../utils/connectTargets.ts";
 import type { LanAddressesRead } from "../utils/lanAddresses.ts";
+import type { RemoteUrlRead } from "../utils/remoteUrl.ts";
 import { MEDIA_QUERIES } from "../utils/responsive.ts";
 import { QrCode } from "./QrCode.tsx";
 import { Spinner } from "./Spinner.tsx";
@@ -13,8 +14,13 @@ import { Spinner } from "./Spinner.tsx";
 export type ConnectPanelLan = LanAddressesRead | { kind: "dev" };
 
 export interface ConnectPanelProps {
-	/** The relay's URL; empty when remote access is off. */
+	/**
+	 * The relay's URL; empty when remote access is off — or, unless
+	 * `remoteRead` is `following`, when there may be one nobody has read.
+	 */
 	remoteUrl: string;
+	remoteRead: RemoteUrlRead;
+	onRetryRemote: () => void;
 	lan: ConnectPanelLan;
 	onRetryLan: () => void;
 	/** Defaults to `location.hostname`. */
@@ -42,6 +48,8 @@ const noteClass = "text-xs text-th-text-muted";
  */
 export function ConnectPanel({
 	remoteUrl,
+	remoteRead,
+	onRetryRemote,
 	lan,
 	onRetryLan,
 	pageHostname = location.hostname,
@@ -78,8 +86,10 @@ export function ConnectPanel({
 	if (wantedKey !== heldKey) setHeldKey(wantedKey);
 	const qrTarget = targets.find((t) => t.key === wantedKey);
 
-	const noRemote = !remoteUrl;
-	if (noRemote && lan.kind === "addresses" && lan.lan.addresses.length === 0) {
+	// Only a followed empty URL says remote access is off; once following has
+	// failed, or while it is read again, the page does not know.
+	const remoteOff = !remoteUrl && remoteRead.kind === "following";
+	if (remoteOff && lan.kind === "addresses" && lan.lan.addresses.length === 0) {
 		return (
 			<Card>
 				<p className="text-sm text-th-text-secondary">
@@ -105,6 +115,11 @@ export function ConnectPanel({
 					renderCopy={renderCopy}
 				/>
 			)}
+			<RemoteStatus
+				read={remoteRead}
+				hasUrl={remoteUrl !== ""}
+				onRetry={onRetryRemote}
+			/>
 			<LanStatus lan={lan} onRetry={onRetryLan} />
 			{hasLanRow && (
 				<p className={noteClass}>
@@ -112,7 +127,7 @@ export function ConnectPanel({
 					the network unencrypted. Use them on networks you trust.
 				</p>
 			)}
-			{noRemote && lan.kind !== "dev" && (
+			{remoteOff && lan.kind !== "dev" && (
 				<p className={noteClass}>
 					Remote access is off, so only devices on a network this machine is on
 					can connect.
@@ -247,8 +262,8 @@ function Rows({
 				<div
 					className={`flex min-h-9 items-center gap-2 pointer-coarse:min-h-11 ${withRadios ? "pl-6" : ""}`}
 				>
-					<span className="min-w-0 flex-1 select-all break-all font-mono text-sm text-th-text-primary">
-						{target.url}
+					<span className="min-w-0 flex-1 select-all font-mono text-sm text-th-text-primary">
+						<BreakableUrl url={target.url} />
 					</span>
 					{renderCopy(target.url)}
 				</div>
@@ -264,6 +279,67 @@ function Rows({
 	);
 }
 
+// No "[": an IPv6 literal does not match and is drawn unbroken, as a whole.
+const URL_PARTS = /^([a-z][a-z\d+.-]*:\/\/)([^/:?#[\]]+)(:\d+)?(.*)$/i;
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+
+/**
+ * The URL with a <wbr> at each place a line may break: after "://", before
+ * each "." of a DNS name (the next line starts with "." and reads as a
+ * continuation) and before the port's ":", so the port is never split. An
+ * IPv4 literal stays whole — it is what people read and type. A segment still
+ * wider than the line falls back to the root's overflow-wrap: anywhere, so the
+ * URL is never cut. <wbr> is not text: selecting and copying are unaffected.
+ * Not MarkdownContent's path breaking: those rules are for paths, and these
+ * URLs have none (docs/connect-ui.md).
+ */
+function BreakableUrl({ url }: { url: string }) {
+	const match = URL_PARTS.exec(url);
+	if (!match) return url;
+	const [, scheme, host, port, rest] = match;
+	const hostParts = IPV4.test(host)
+		? [host]
+		: host.split(/(?=\.)/).filter((part) => part !== "");
+	const segments = [scheme, ...hostParts, port, rest].filter(
+		(segment): segment is string => !!segment,
+	);
+	return segments.flatMap((segment, i) =>
+		// biome-ignore lint/suspicious/noArrayIndexKey: segments are fixed per URL
+		i === 0 ? [segment] : [<wbr key={i} />, segment],
+	);
+}
+
+/**
+ * Drawn under the rows only when the remote URL is not being followed: a
+ * remote row stays through a failure, since the URL it shows was right a
+ * moment ago and may be the only route off this network — the line under it
+ * says it may have changed (docs/connect-ui.md).
+ */
+function RemoteStatus({
+	read,
+	hasUrl,
+	onRetry,
+}: {
+	read: RemoteUrlRead;
+	hasUrl: boolean;
+	onRetry: () => void;
+}) {
+	switch (read.kind) {
+		case "following":
+			return null;
+		case "reading":
+			return <ReadingLine>Checking the remote URL…</ReadingLine>;
+		case "failed":
+			return (
+				<FailedLine onRetry={onRetry}>
+					{hasUrl
+						? `Couldn't keep the remote URL up to date: ${read.error}. It may have changed.`
+						: `Couldn't check for a remote URL: ${read.error}`}
+				</FailedLine>
+			);
+	}
+}
+
 function LanStatus({
 	lan,
 	onRetry,
@@ -275,39 +351,12 @@ function LanStatus({
 		case "addresses":
 			return null;
 		case "reading":
-			return (
-				<div className={`flex min-h-11 items-center gap-2 ${noteClass}`}>
-					<Spinner srText={null} />
-					Reading network addresses…
-				</div>
-			);
+			return <ReadingLine>Reading network addresses…</ReadingLine>;
 		case "failed":
 			return (
-				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-					<p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-th-text-secondary">
-						{/* Inline rather than an icon component: shared's peer deps
-						    are React/ReactDOM/Zustand only. */}
-						<svg
-							className="mt-0.5 h-4 w-4 shrink-0 text-th-warning"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth={2}
-							strokeLinecap="round"
-							strokeLinejoin="round"
-							viewBox="0 0 24 24"
-							aria-hidden="true"
-						>
-							<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
-							<path d="M12 9v4M12 17h.01" />
-						</svg>
-						<span className="min-w-0 break-words">
-							Couldn't read this machine's network addresses: {lan.error}
-						</span>
-					</p>
-					<button type="button" onClick={onRetry} className={textButtonClass}>
-						Retry
-					</button>
-				</div>
+				<FailedLine onRetry={onRetry}>
+					Couldn't read this machine's network addresses: {lan.error}
+				</FailedLine>
 			);
 		case "dev":
 			return (
@@ -317,4 +366,57 @@ function LanStatus({
 				</p>
 			);
 	}
+}
+
+function ReadingLine({ children }: { children: ReactNode }) {
+	return (
+		<div className={`flex min-h-11 items-center gap-2 ${noteClass}`}>
+			<Spinner srText={null} />
+			{children}
+		</div>
+	);
+}
+
+function FailedLine({
+	onRetry,
+	children,
+}: {
+	onRetry: () => void;
+	children: ReactNode;
+}) {
+	// Remote and LAN can both fail at once: each Retry is described by its own
+	// line, so the two read apart without changing the visible name.
+	const reasonId = useId();
+	return (
+		<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+			<p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-th-text-secondary">
+				{/* Inline rather than an icon component: shared's peer deps
+				    are React/ReactDOM/Zustand only. */}
+				<svg
+					className="mt-0.5 h-4 w-4 shrink-0 text-th-warning"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth={2}
+					strokeLinecap="round"
+					strokeLinejoin="round"
+					viewBox="0 0 24 24"
+					aria-hidden="true"
+				>
+					<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+					<path d="M12 9v4M12 17h.01" />
+				</svg>
+				<span id={reasonId} className="min-w-0 break-words">
+					{children}
+				</span>
+			</p>
+			<button
+				type="button"
+				onClick={onRetry}
+				aria-describedby={reasonId}
+				className={textButtonClass}
+			>
+				Retry
+			</button>
+		</div>
+	);
 }

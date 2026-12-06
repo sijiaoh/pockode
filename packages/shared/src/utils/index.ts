@@ -57,6 +57,7 @@ export {
 export { isPlainClick, openDeferredTab } from "./openDeferredTab.ts";
 export type {
 	RemoteUrlChangedNotification,
+	RemoteUrlRead,
 	RemoteUrlSubscribeResult,
 } from "./remoteUrl.ts";
 export { BREAKPOINTS, hasCoarsePointer, MEDIA_QUERIES } from "./responsive.ts";

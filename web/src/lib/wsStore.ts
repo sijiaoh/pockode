@@ -7,6 +7,7 @@ import {
 	type LanAddresses,
 	type LanAddressesChangedNotification,
 	type RemoteUrlChangedNotification,
+	type RemoteUrlRead,
 	type RemoteUrlSubscribeResult,
 	restartRefusedReason,
 	UPDATE_RPC_TIMEOUT_MS,
@@ -398,6 +399,18 @@ interface WSState {
 	 * flicker the entry away on every reconnect.
 	 */
 	remoteUrl: string;
+	/**
+	 * Whether `remoteUrl` is being followed. A failed subscribe keeps the URL
+	 * and says so here, for the Connect card to show; a dropped connection
+	 * leaves it, and the reconnect's subscribe overwrites it.
+	 */
+	remoteUrlRead: RemoteUrlRead;
+	/**
+	 * Subscribes to the remote URL again, registered by
+	 * `useRemoteUrlSubscription` while it is mounted: the hook lives at the top
+	 * of the app, the Retry that calls it in the Connect card.
+	 */
+	retryRemoteUrl: (() => void) | null;
 	/** See `AuthResult.max_upload_size`; 0 until an auth reply has arrived. */
 	maxUploadSize: number;
 	/** See `AuthResult.max_attachment_size`; 0 until an auth reply has arrived. */
@@ -1198,6 +1211,8 @@ export const useWSStore = create<WSState>((set, get) => ({
 	projectTitle: "",
 	workDir: "",
 	remoteUrl: "",
+	remoteUrlRead: { kind: "following" },
+	retryRemoteUrl: null,
 	maxUploadSize: 0,
 	maxAttachmentSize: 0,
 	maxImagePreviewSize: 0,
@@ -2134,6 +2149,7 @@ export function resetWSStore() {
 		projectTitle: "",
 		workDir: "",
 		remoteUrl: "",
+		remoteUrlRead: { kind: "following" },
 		authRetryAt: null,
 		restartRequestedAt: null,
 		serverUpdate: null,

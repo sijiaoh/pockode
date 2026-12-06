@@ -51,7 +51,13 @@ export function useLanAddressesSubscription(
 		resubscribeOnWorktreeChange: false,
 		onSubscribed: onSnapshot,
 		onReset: () => {},
-		onError: (err) => setRead({ kind: "failed", error: errorMessage(err) }),
+		// A failure while the socket is down says nothing about the machine's
+		// addresses: a Retry pressed then stays `reading` until the reconnect's
+		// subscribe answers, as with the remote URL here and in web-cluster.
+		onError: (err) => {
+			if (useWSStore.getState().status !== "connected") return;
+			setRead({ kind: "failed", error: errorMessage(err) });
+		},
 	});
 
 	return {

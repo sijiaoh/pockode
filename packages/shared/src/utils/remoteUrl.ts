@@ -21,3 +21,15 @@ export interface RemoteUrlSubscribeResult {
 export interface RemoteUrlChangedNotification extends RemoteUrlSubscribeResult {
 	id: string;
 }
+
+/**
+ * Whether the remote URL a frontend holds is being followed, as each
+ * frontend's `useRemoteUrlSubscription` keeps it and `ConnectPanel` draws it.
+ * Live state beside the URL, never a reason to drop it: after a failure the
+ * URL auth (or the last snapshot) reported stays, since it is still the most
+ * likely one to work — only whether it changed since is unknown.
+ */
+export type RemoteUrlRead =
+	| { kind: "following" }
+	| { kind: "reading" }
+	| { kind: "failed"; error: string };

@@ -10,6 +10,7 @@ import {
 	type LanAddresses,
 	type LanAddressesChangedNotification,
 	type RemoteUrlChangedNotification,
+	type RemoteUrlRead,
 	type RemoteUrlSubscribeResult,
 	restartRefusedReason,
 	watchConnectionLiveness,
@@ -184,6 +185,19 @@ interface WSState {
 	 * web client: the auth that follows replaces it.
 	 */
 	remoteUrl: string;
+	/**
+	 * Whether `remoteUrl` is being followed. A failed subscribe keeps the URL
+	 * and says so here, for the Connect sheet to show; a dropped connection
+	 * leaves it, and the reconnect's subscribe overwrites it. As in the web
+	 * client.
+	 */
+	remoteUrlRead: RemoteUrlRead;
+	/**
+	 * Subscribes to the remote URL again, registered by
+	 * `useRemoteUrlSubscription` while it is mounted: the hook lives in App,
+	 * the Retry that calls it in the Connect sheet.
+	 */
+	retryRemoteUrl: (() => void) | null;
 	actions: RPCActions;
 }
 
@@ -574,6 +588,8 @@ export const useWSStore = create<WSState>()((set, get) => {
 		authRetryAt: null,
 		restartRequestedAt: null,
 		remoteUrl: "",
+		remoteUrlRead: { kind: "following" },
+		retryRemoteUrl: null,
 		actions: {
 			...nodeActions,
 			...cloudLinkActions,
@@ -620,6 +636,7 @@ export const useWSStore = create<WSState>()((set, get) => {
 					reconnectAttempts: 0,
 					restartRequestedAt: null,
 					remoteUrl: "",
+					remoteUrlRead: { kind: "following" },
 				});
 				releaseSocket();
 			},

@@ -334,6 +334,22 @@ snapshot and every notification into its own `wsStore.remoteUrl`, kept through
 a reconnect for the same reason — the Connect panel would otherwise lose its
 remote row on every drop. The wire types are `@pockode/shared`'s.
 
+A subscribe that fails keeps the URL too. What auth or the last snapshot
+reported is still the likeliest address to work; only whether it has changed
+since is unknown. So each `wsStore` holds, beside `remoteUrl`, whether it is
+being followed — `remoteUrlRead` (`RemoteUrlRead`: `following`, `reading`,
+`failed` with the error) — and `retryRemoteUrl`, which the hook registers while
+mounted: the hook lives at the top of the app, the Retry that calls it in the
+Connect card. A snapshot sets `following`, a failure `failed`, a Retry
+`reading` until it answers. A failure while disconnected is dropped — it says
+nothing about the relay — so the reconnect's subscribe settles the status. It
+is live state, the store's, kept beside the value it describes; what the card
+draws from it is [connect-ui.md](../connect-ui.md#states). An old failure must
+not greet the next sign-in: web-cluster resets it to `following` in
+`disconnect`, where it also clears `remoteUrl`; `web` keeps `remoteUrl` on
+sign-out and resets the status in the hook's `onReset`, which runs when the
+subscription is disabled or the connection is gone, not on a reconnect.
+
 ### LAN Addresses
 
 Both servers listen on every interface, so a phone on the same Wi-Fi can
