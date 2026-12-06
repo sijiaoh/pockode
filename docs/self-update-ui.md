@@ -418,7 +418,10 @@ Unchanged, plus one marker:
 
 - A **latest** candidate — installable or not; the user may update from a
   terminal — adds a 6px accent dot after the version
-  (`h-1.5 w-1.5 rounded-full bg-th-accent`, `aria-hidden`). Not for an alpha
+  (`h-1.5 w-1.5 rounded-full bg-th-accent`, `aria-hidden`); below `sm`, where
+  the button is an icon box with no version text
+  ([restart-ui.md](restart-ui.md#web-cluster-the-header)), the same dot is a
+  badge in the box's top-right corner instead. Not for an alpha
   (*No nagging, still*), and not the up-arrow, which keeps meaning "the file on
   disk differs — restart". Both can show: "↑ v0.23.0 → 0.24.0 •".
 - The accessible name adds ", 0.25.0 out" after what it says today:

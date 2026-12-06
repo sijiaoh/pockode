@@ -501,8 +501,11 @@ export function NodeList() {
 
 	return (
 		<div className="flex flex-1 flex-col">
-			<header className="flex min-h-14 shrink-0 items-center justify-between border-b border-th-border px-4 py-2">
-				<div>
+			<header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-th-border px-4 py-2">
+				{/* Never broken inside: the root's overflow-wrap: anywhere would
+				    otherwise let a short header split "Cluster" or
+				    "Reconnecting..." mid-word. */}
+				<div className="shrink-0 whitespace-nowrap">
 					<h1 className="text-lg font-semibold text-th-text-primary">
 						Cluster
 					</h1>
@@ -528,9 +531,9 @@ export function NodeList() {
 								: "Connected"}
 					</p>
 				</div>
-				{/* Tighter below sm: at 320px four controls and "Reconnecting..."
-				    only fit side by side with the icon buttons' own 44px boxes as
-				    their spacing. */}
+				{/* Tighter below sm, where every control is a fixed 44px box (the
+				    version button drops its text there): the boxes are their own
+				    spacing, and at 320px that leaves room for "Reconnecting...". */}
 				<div className="flex items-center gap-0.5 sm:gap-2">
 					<Connect lan={lan} onRetryLan={lanSubscription.retry} />
 					<CloudLink />

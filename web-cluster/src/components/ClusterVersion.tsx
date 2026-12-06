@@ -212,7 +212,9 @@ export function ClusterVersion({
 		!reading && installed !== null && installed.version === undefined;
 
 	const runningLabel = versionLabel(running);
-	// Starts with the visible label, so a voice user can say what they see.
+	// Starts with the label the button shows from sm up, so a voice user can
+	// say what they see; below sm the button is icon-only and this name is the
+	// only place the version is said.
 	const buttonName = [
 		`Pockode cluster ${runningLabel}`,
 		differs && `${displayVersion(newVersion)} installed`,
@@ -227,21 +229,34 @@ export function ClusterVersion({
 				type="button"
 				onClick={openSheet}
 				aria-label={buttonName}
-				className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs text-th-text-secondary hover:bg-th-overlay-hover"
+				// Below sm an icon in a 44px box like its neighbours: at 320px no
+				// version text fits beside the other controls and the status line,
+				// and the root's overflow-wrap would break it mid-word. Switched by
+				// CSS rather than matchMedia so the DOM is the same at every width.
+				className="relative flex size-11 shrink-0 items-center justify-center gap-1.5 rounded-lg text-xs text-th-text-secondary hover:bg-th-overlay-hover sm:h-auto sm:min-h-11 sm:w-auto sm:justify-start sm:px-2"
 			>
-				{differs && <InstalledArrow testId="version-differs" />}
-				<span>{runningLabel}</span>
+				{differs ? <InstalledArrow testId="version-differs" /> : <TagIcon />}
+				<span className="hidden whitespace-nowrap sm:inline">
+					{runningLabel}
+				</span>
 				{differs && (
-					<span className="hidden sm:inline">
+					<span className="hidden whitespace-nowrap sm:inline">
 						→ {displayVersion(newVersion)}
 					</span>
 				)}
 				{latest && (
-					<span
-						className="h-1.5 w-1.5 shrink-0 rounded-full bg-th-accent"
-						aria-hidden="true"
-						data-testid="release-out"
-					/>
+					<>
+						<span
+							className="hidden h-1.5 w-1.5 shrink-0 rounded-full bg-th-accent sm:block"
+							aria-hidden="true"
+							data-testid="release-out"
+						/>
+						{/* The narrow form's dot: a corner badge, so it takes no width. */}
+						<span
+							className="absolute top-2.5 right-2.5 h-1.5 w-1.5 rounded-full bg-th-accent sm:hidden"
+							aria-hidden="true"
+						/>
+					</>
 				)}
 			</button>
 
@@ -415,5 +430,24 @@ export function ClusterVersion({
 				</Sheet>
 			)}
 		</>
+	);
+}
+
+/** "Version" for the narrow header's icon-only button (lucide `tag`). */
+function TagIcon() {
+	return (
+		<svg
+			className="h-5 w-5 shrink-0 text-th-text-secondary sm:hidden"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth={2}
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			viewBox="0 0 24 24"
+			aria-hidden="true"
+		>
+			<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" />
+			<circle cx="7.5" cy="7.5" r=".5" fill="currentColor" />
+		</svg>
 	);
 }
