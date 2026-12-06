@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/mdp/qrterminal/v3"
+	"github.com/mdp/qrterminal/v4"
 	"golang.org/x/term"
 
 	"github.com/pockode/server/agent"
