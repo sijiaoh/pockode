@@ -3257,9 +3257,9 @@ runs, so it needs nothing working from the sandbox. A file change does:
 Linux — so on a host that restricts unprivileged user namespaces
 (`kernel.apparmor_restrict_unprivileged_userns=1`, the default since Ubuntu
 24.04) the patch fails while merely *reading* the file, long before an approval
-is needed. No
-prompt works around that, so the file-change path is pinned by unit tests against
-captured payloads and reproducing it live means a privileged container.
+is needed. No prompt works around that, so the file-change path is pinned by unit
+tests against captured payloads and reproducing it live means a privileged
+container.
 
 ### Codex Event Mapping
 
