@@ -60,7 +60,7 @@ jobs:
       # not built: the embed directories ship a .keep, which is all `go build`
       # needs.
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version-file: server/.go-version
           cache-dependency-path: server/go.sum
