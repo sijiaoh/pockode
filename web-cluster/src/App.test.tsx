@@ -17,6 +17,9 @@ const wsState = {
 		// connect; nothing here is about either.
 		serverVersion: vi.fn(() => new Promise(() => {})),
 		serverUpdateCheck: vi.fn(() => new Promise(() => {})),
+		// Followed by App once connected; nothing here is about it.
+		remoteUrlSubscribe: vi.fn(() => new Promise(() => {})),
+		remoteUrlUnsubscribe: vi.fn(),
 	},
 };
 const authState = {
@@ -24,7 +27,13 @@ const authState = {
 	password: null as string | null,
 };
 
-vi.mock("./lib/wsStore", () => ({ useWSStore: () => wsState }));
+vi.mock("./lib/wsStore", () => ({
+	useWSStore: Object.assign(
+		(select?: (state: typeof wsState) => unknown) =>
+			select ? select(wsState) : wsState,
+		{ getState: () => wsState },
+	),
+}));
 vi.mock("./lib/authStore", () => ({
 	useAuthStore: (selector: (s: typeof authState) => unknown) =>
 		selector(authState),

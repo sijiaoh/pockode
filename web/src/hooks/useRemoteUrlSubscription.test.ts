@@ -1,7 +1,7 @@
+import type { RemoteUrlChangedNotification } from "@pockode/shared";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useWSStore } from "../lib/wsStore";
-import type { RemoteUrlChangedNotification } from "../types/message";
 import { useRemoteUrlSubscription } from "./useRemoteUrlSubscription";
 
 const remoteUrlSubscribe = vi.fn();

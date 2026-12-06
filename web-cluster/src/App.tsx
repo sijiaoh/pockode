@@ -2,6 +2,7 @@ import { Spinner, useSecondsUntil } from "@pockode/shared";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { NodeList } from "./components";
+import { useRemoteUrlSubscription } from "./hooks/useRemoteUrlSubscription";
 import { authActions, selectCredential, useAuthStore } from "./lib/authStore";
 import { useWSStore } from "./lib/wsStore";
 
@@ -22,6 +23,7 @@ export default function App() {
 	const [passwordVisible, setPasswordVisible] = useState(false);
 	const [inputError, setInputError] = useState<string | null>(null);
 	const [connectingVisible, setConnectingVisible] = useState(false);
+	useRemoteUrlSubscription();
 
 	useEffect(() => {
 		if (status !== "connecting") {

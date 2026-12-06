@@ -29,7 +29,7 @@ func TestClusterLANAddresses(t *testing.T) {
 			addrsMu.Lock()
 			defer addrsMu.Unlock()
 			return addrs, nil
-		}, clusterPort)
+		}, clusterPort, noRemoteURL)
 	server := serve(t, h)
 
 	resp, conn := authenticatedCall(t, server.URL, "lan_addresses.subscribe", rpc.SubscribeParams{ID: "lan-1"})

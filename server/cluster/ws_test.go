@@ -49,24 +49,27 @@ func newTestServer(t *testing.T, sessions *authsessiontest.Sessions, restarter *
 // be nil, as on a cluster with no cloud credential store.
 func newTestServerWithCloudLinks(t *testing.T, sessions *authsessiontest.Sessions, restarter *restart.Restarter, cloudLinks *cloudlogin.Service) *httptest.Server {
 	t.Helper()
-	return serve(t, newTestHandler(t, sessions, restarter, cloudLinks, noLANAddresses, 0))
+	return serve(t, newTestHandler(t, sessions, restarter, cloudLinks, noLANAddresses, 0, noRemoteURL))
 }
 
 // noLANAddresses stands in for a lanaddr.Monitor wherever a test is not about
 // the LAN addresses.
 func noLANAddresses() ([]lanaddr.Address, error) { return nil, nil }
 
+// noRemoteURL is a cluster with no relay.
+func noRemoteURL() string { return "" }
+
 // newTestHandler is the handler behind newTestServerWithCloudLinks, for a test
 // that also calls it directly; lanAddresses and port are what
-// lan_addresses.subscribe serves.
-func newTestHandler(t *testing.T, sessions *authsessiontest.Sessions, restarter *restart.Restarter, cloudLinks *cloudlogin.Service, lanAddresses func() ([]lanaddr.Address, error), port int) *wsHandler {
+// lan_addresses.subscribe serves, and remoteURL what remote_url.subscribe does.
+func newTestHandler(t *testing.T, sessions *authsessiontest.Sessions, restarter *restart.Restarter, cloudLinks *cloudlogin.Service, lanAddresses func() ([]lanaddr.Address, error), port int, remoteURL func() string) *wsHandler {
 	t.Helper()
 	nodeStore, err := node.NewFileStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("failed to create node store: %v", err)
 	}
 	h := newWSHandler(testPassword, authguard.NewFrozen(), sessions, "test", true, nodeStore, node.NewProcessManager(os.Args[0]), restarter,
-		ws.NewUpdater(publishedRelease{}, &acceptingInstaller{}), cloudLinks, lanAddresses, port, slog.New(slog.DiscardHandler))
+		ws.NewUpdater(publishedRelease{}, &acceptingInstaller{}), cloudLinks, lanAddresses, port, remoteURL, slog.New(slog.DiscardHandler))
 	t.Cleanup(h.stop)
 	return h
 }

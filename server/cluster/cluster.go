@@ -108,6 +108,10 @@ func Run(cfg Config) error {
 	cloudCredentials := relay.DefaultCloudCredentials(log)
 	var cloudLinks *cloudlogin.Service
 	var relayManager *relay.Manager
+	// Assigned before the relay starts, so OnRemoteURLChange never sees it
+	// unset.
+	var wsHandler *wsHandler
+	remoteURL := func() string { return "" }
 	if cfg.RelayEnabled {
 		relayCfg := relay.Config{
 			CloudURL:         cfg.CloudURL,
@@ -120,8 +124,10 @@ func Run(cfg Config) error {
 			// A cluster has no working directory of its own; its data
 			// directory is what tells one apart from another.
 			Instance: relay.NewInstance(relay.InstanceCluster, cfg.DataDir),
-			// The banner is the only place the cluster shows its remote URL.
-			OnRemoteURLChange: startup.PrintRemoteURLChanged,
+			OnRemoteURLChange: func(url string) {
+				startup.PrintRemoteURLChanged(url)
+				wsHandler.remoteURLChanged()
+			},
 			OnAccountChange: func() {
 				if cloudLinks != nil {
 					cloudLinks.RelayAccountChanged()
@@ -134,6 +140,7 @@ func Run(cfg Config) error {
 			frontendPort = cfg.RelayFrontendPort
 		}
 		relayManager = relay.NewManager(relayCfg, port, frontendPort, log)
+		remoteURL = relayManager.RemoteURL
 	}
 	// Before the relay starts: OnAccountChange is called from within Start.
 	if cloudCredentials != nil {
@@ -143,9 +150,8 @@ func Run(cfg Config) error {
 	// Polls the network interfaces for the LAN URLs of the cluster and of its
 	// nodes, which listen on the same machine; started only once wsHandler,
 	// which its onChange wakes, is assigned.
-	var wsHandler *wsHandler
 	lanMonitor := lanaddr.NewMonitor(func() { wsHandler.lanAddressesChanged() })
-	wsHandler = newWSHandler(cfg.Password, passwordGuard, sessions, cfg.Version, cfg.DevMode, nodeStore, processManager, cfg.Restarter, updater, cloudLinks, lanMonitor.Addresses, port, log)
+	wsHandler = newWSHandler(cfg.Password, passwordGuard, sessions, cfg.Version, cfg.DevMode, nodeStore, processManager, cfg.Restarter, updater, cloudLinks, lanMonitor.Addresses, port, remoteURL, log)
 	lanMonitor.Start()
 	handler := newHandler(cfg.Password, passwordGuard, sessions, cfg.DevMode, wsHandler)
 
@@ -166,10 +172,9 @@ func Run(cfg Config) error {
 
 	// Read at print time rather than kept from Start: the announcement fetch
 	// above gives the relay time to move, and announce it, first.
-	var remoteURL string
+	remote := remoteURL()
 	var account relay.Account
 	if relayManager != nil {
-		remoteURL = relayManager.RemoteURL()
 		account = relayManager.Account()
 	}
 
@@ -178,7 +183,7 @@ func Run(cfg Config) error {
 	startup.PrintBanner(startup.BannerOptions{
 		Version:          cfg.Version,
 		LocalURL:         localURL,
-		RemoteURL:        remoteURL,
+		RemoteURL:        remote,
 		CloudEmail:       account.Email,
 		CloudLinkInvalid: account.LinkInvalid(),
 		CloudNotAttached: account.NotAttached(),
@@ -187,8 +192,8 @@ func Run(cfg Config) error {
 	})
 
 	// Print QR code if relay is enabled
-	if remoteURL != "" {
-		startup.PrintQRCode(remoteURL)
+	if remote != "" {
+		startup.PrintQRCode(remote)
 		fmt.Println()
 	}
 

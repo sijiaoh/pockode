@@ -97,6 +97,8 @@ export {
 	openDeferredTab,
 	preferredLanAddress,
 	RESTART_NOT_BACK_MS,
+	type RemoteUrlChangedNotification,
+	type RemoteUrlSubscribeResult,
 	type RestartRefusedReason,
 	restartRefusedReason,
 	type ServerUpdateCheck,
