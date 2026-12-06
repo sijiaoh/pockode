@@ -282,6 +282,51 @@ which build is showing, which is exactly what decides whether the server's
 port serves it. The server's `--dev` flag would be the wrong fact even if the
 auth reply carried it — `pnpm dev` runs the server without it.
 
+## The terminal banner
+
+Before there is a page to open Settings on, there is the terminal `pockode`
+(or `pockode cluster`) was started in. Its startup banner
+(`server/startup/banner.go`) lists the same addresses under the remote URL, so
+the first screen a user sees already answers what this panel answers:
+
+```
+  ▸ Local  http://localhost:9870
+  ▸ Remote https://abc123.cloud.pockode.com
+  ▸ LAN    http://192.168.1.5:9870  Local network (en0)
+           http://100.101.102.103:9870  Tailscale (utun4)
+           Local network links use plain HTTP — use them on networks you trust
+```
+
+It follows [the rules](#the-rules), with the differences a terminal makes:
+
+- **`localhost` stays.** The banner is read on the machine itself, where
+  `localhost` is exactly what a browser here should open; the rule that drops
+  it is about a page someone has already reached.
+- **The order is the server's.** With no page there is no hostname to prefer,
+  so `preferredLanAddress` comes down to the list's first — the panel's order
+  for a page opened at `localhost` or through the relay. Each row is titled as
+  the panel titles it: the kind and the interface.
+- **The HTTP note** is one dim line after the LAN rows, the panel's sentence cut
+  to a terminal line, and only while a Local network row is listed.
+- **One QR code, no choice.** It is the panel's default: the remote URL, or with
+  no relay the first LAN URL, for a phone on the same network. A LAN code is
+  named in its caption (`Scan to connect · Local network (en0)`), since it is
+  plain HTTP and opens only from that network. With neither there is no code.
+- **Read once.** The addresses are read from the process's `lanaddr.Monitor` as
+  the banner is printed and not reprinted when they change, unlike the remote
+  URL (`PrintRemoteURLChanged`): a laptop moving between networks would keep
+  scrolling the terminal, and this panel is the live view.
+- **Dev mode leaves it out.** With `--dev` the port serves no app, so a LAN URL
+  would open nothing. Here the server's flag is the right fact, though
+  [the panel](#development-mode) goes by the page's build instead: the banner
+  is about the server's own port, and the flag is what decides whether that
+  port serves an app.
+- **A failed read is shown.** "couldn't read this machine's network addresses",
+  with the error, in place of the rows, rather than an empty section.
+
+The marketing banner leaves the LAN rows out
+([marketing-assets.md](marketing-assets.md#33-terminal-window-shot-1)).
+
 ## The cluster panel
 
 The sheet is `web-cluster/src/components/Connect.tsx`; the node's Open is

@@ -736,22 +736,19 @@ Flags:
 	if relayManager != nil {
 		account = relayManager.Account()
 	}
-	startup.PrintBanner(startup.BannerOptions{
+	banner := startup.BannerOptions{
 		Version:          version,
 		LocalURL:         localURL,
 		RemoteURL:        remote,
+		LAN:              startup.ReadLANURLs(devMode, lanMonitor.Addresses, port),
 		CloudEmail:       account.Email,
 		CloudLinkInvalid: account.LinkInvalid(),
 		CloudNotAttached: account.NotAttached(),
 		Announcement:     announcement,
 		Agents:           agentStatuses,
-	})
-
-	// Print QR code if relay is enabled
-	if remote != "" {
-		startup.PrintQRCode(remote)
-		fmt.Println()
 	}
+	startup.PrintBanner(banner)
+	startup.PrintScanQRCode(banner)
 
 	startup.PrintFooter()
 

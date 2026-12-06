@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/pockode/server/agent"
+	"github.com/pockode/server/internal/lanaddr"
 )
 
 func found(name string) agent.BinaryStatus {
@@ -252,5 +254,169 @@ func TestPrintRemoteURLChanged(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func addr(ip, iface string, kind lanaddr.Kind) lanaddr.Address {
+	return lanaddr.Address{IP: netip.MustParseAddr(ip), Interface: iface, Kind: kind}
+}
+
+// The LAN rows are what a phone next to the machine types, so they carry the
+// URL whole, keep lanaddr's order (the Connect panel's), and name each row the
+// way the panel does. Plain HTTP is said once, after the rows, and only while
+// a Local network row is listed.
+func TestPrintBannerShowsLANURLs(t *testing.T) {
+	wifi := addr("192.168.1.5", "en0", lanaddr.KindLAN)
+	tailnet := addr("100.101.102.103", "utun4", lanaddr.KindTailscale)
+	tests := []struct {
+		name    string
+		remote  string
+		lan     *LANURLs
+		want    []string // in this order
+		notWant []string
+	}{
+		{
+			name:    "dev mode leaves the LAN off",
+			lan:     nil,
+			notWant: []string{"▸ LAN", "plain HTTP"},
+		},
+		{
+			name:    "no address to offer leaves the LAN off",
+			lan:     &LANURLs{Port: 9870},
+			notWant: []string{"▸ LAN", "plain HTTP"},
+		},
+		{
+			name:   "addresses in the server's order under Remote, with the HTTP note",
+			remote: "https://abc123.cloud.pockode.com",
+			lan:    &LANURLs{Addresses: []lanaddr.Address{wifi, tailnet}, Port: 9870},
+			want: []string{
+				"▸ Remote https://abc123.cloud.pockode.com",
+				"▸ LAN    http://192.168.1.5:9870  Local network (en0)",
+				"         http://100.101.102.103:9870  Tailscale (utun4)",
+				"Local network links use plain HTTP",
+			},
+		},
+		{
+			name: "without the relay the LAN follows Local",
+			lan:  &LANURLs{Addresses: []lanaddr.Address{wifi}, Port: 9870},
+			want: []string{
+				"▸ Local  http://localhost:9870",
+				"▸ LAN    http://192.168.1.5:9870  Local network (en0)",
+			},
+			notWant: []string{"▸ Remote"},
+		},
+		{
+			name:    "a tailnet alone carries no HTTP note",
+			lan:     &LANURLs{Addresses: []lanaddr.Address{tailnet}, Port: 9870},
+			want:    []string{"▸ LAN    http://100.101.102.103:9870  Tailscale (utun4)"},
+			notWant: []string{"plain HTTP"},
+		},
+		{
+			name:    "a VPN alone carries no HTTP note",
+			lan:     &LANURLs{Addresses: []lanaddr.Address{addr("10.8.0.2", "utun2", lanaddr.KindVPN)}, Port: 9870},
+			want:    []string{"▸ LAN    http://10.8.0.2:9870  VPN (utun2)"},
+			notWant: []string{"plain HTTP"},
+		},
+		{
+			name:    "a failed read is said, not dropped",
+			lan:     &LANURLs{Port: 9870, Err: errors.New("permission denied")},
+			want:    []string{"▸ LAN    couldn't read this machine's network addresses: permission denied"},
+			notWant: []string{"plain HTTP"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			noColor(t)
+			out := captureStdout(t, func() {
+				PrintBanner(BannerOptions{
+					LocalURL:  "http://localhost:9870",
+					RemoteURL: tt.remote,
+					LAN:       tt.lan,
+					NoColor:   true,
+				})
+			})
+			rest := out
+			for _, want := range tt.want {
+				i := strings.Index(rest, want)
+				if i < 0 {
+					t.Fatalf("missing %q, or out of order, in:\n%s", want, out)
+				}
+				rest = rest[i+len(want):]
+			}
+			for _, notWant := range tt.notWant {
+				if strings.Contains(out, notWant) {
+					t.Errorf("unexpected %q in:\n%s", notWant, out)
+				}
+			}
+		})
+	}
+}
+
+// The QR code shows the Connect panel's first row: the remote URL while there
+// is one, else the first LAN URL — named, since the code used to be Remote's —
+// so a machine without the relay can still be scanned from a phone on its
+// network.
+func TestScanTarget(t *testing.T) {
+	wifi := addr("192.168.1.5", "Wi-Fi", lanaddr.KindLAN)
+	ethernet := addr("10.0.0.7", "Ethernet", lanaddr.KindLAN)
+	tests := []struct {
+		name        string
+		opts        BannerOptions
+		wantURL     string
+		wantCaption string
+	}{
+		{
+			name:        "remote leads",
+			opts:        BannerOptions{RemoteURL: "https://abc123.cloud.pockode.com", LAN: &LANURLs{Addresses: []lanaddr.Address{wifi}, Port: 9870}},
+			wantURL:     "https://abc123.cloud.pockode.com",
+			wantCaption: "Scan to connect",
+		},
+		{
+			name:        "without remote, the first LAN address, named",
+			opts:        BannerOptions{LAN: &LANURLs{Addresses: []lanaddr.Address{wifi, ethernet}, Port: 9870}},
+			wantURL:     "http://192.168.1.5:9870",
+			wantCaption: "Scan to connect · Local network (Wi-Fi)",
+		},
+		{
+			name: "nothing to scan",
+			opts: BannerOptions{LAN: &LANURLs{Port: 9870}},
+		},
+		{
+			name: "no LAN offered",
+			opts: BannerOptions{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			url, caption := scanTarget(tt.opts)
+			if url != tt.wantURL || caption != tt.wantCaption {
+				t.Errorf("scanTarget() = %q, %q; want %q, %q", url, caption, tt.wantURL, tt.wantCaption)
+			}
+		})
+	}
+}
+
+// Dev mode's port serves no app, so it offers no LAN URL at all — not even
+// reading the addresses, whose error would then be noise.
+func TestReadLANURLs(t *testing.T) {
+	wifi := addr("192.168.1.5", "en0", lanaddr.KindLAN)
+	read := func() ([]lanaddr.Address, error) { return []lanaddr.Address{wifi}, nil }
+
+	if got := ReadLANURLs(true, func() ([]lanaddr.Address, error) {
+		t.Fatal("dev mode read the addresses")
+		return nil, nil
+	}, 9870); got != nil {
+		t.Errorf("dev mode: got %+v, want nil", got)
+	}
+
+	got := ReadLANURLs(false, read, 9870)
+	if got == nil || got.Port != 9870 || len(got.Addresses) != 1 || got.Addresses[0] != wifi || got.Err != nil {
+		t.Errorf("got %+v, want the read addresses on port 9870", got)
+	}
+
+	failed := ReadLANURLs(false, func() ([]lanaddr.Address, error) { return nil, errors.New("boom") }, 9870)
+	if failed == nil || failed.Err == nil {
+		t.Errorf("a failed read must reach the banner, got %+v", failed)
 	}
 }

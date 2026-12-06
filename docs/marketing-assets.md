@@ -270,10 +270,14 @@ user, and convert the ANSI to spans. Inputs:
 | Local | `http://localhost:9870` |
 | Remote | `https://your-pc.cloud.pockode.com` |
 | Agents | `claude  codex` (both found) |
+| LAN | none — the field is left unset, so no LAN rows |
 | QR | encodes **`https://pockode.com`** |
 
 The QR deliberately does not encode the Remote line: anyone who scans the
-video lands on the site, not on somebody's relay. The half-block QR is drawn
+video lands on the site, not on somebody's relay. The LAN rows a real banner
+prints ([connect-ui.md](connect-ui.md#the-terminal-banner)) are left out
+because they would change the shot's layout, and a private address in the
+video means nothing to anyone watching it. The half-block QR is drawn
 as text, so the rows must meet with no gaps: each half-block character is
 drawn as a cell 1ch wide and 18px tall, which makes the modules square (at
 line-height 1.0 a 15px font would flatten them to 9×7.5); everything else is

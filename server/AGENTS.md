@@ -84,7 +84,7 @@ rpc/                    # RPC 消息类型定义
 session/                # Session 存储 + 清理
 settings/               # 设置存储
 spa/                    # SPA 静态文件服务：路径解析（缺失的 assets 返回 404，其余回落 index.html）、缓存策略（assets immutable，入口文档 no-cache）与 brotli（客户端接受 br 时发预压缩的 .br 变体；否则发原文件，只有 .br 的则在服务端解码——明文 HTTP 访问局域网地址就是这种客户端），main 与 cluster 共用
-startup/                # 启动横幅（含 cloud 账户行）与 QR 码
+startup/                # 启动横幅（含 cloud 账户行、LAN URL）与 QR 码
 static/                 # 静态文件（构建后的前端资源）
 watch/                  # 实时订阅（WebSocket 通知的分发引擎）
 work/                   # Work 存储, 状态机, 驱动引擎 (engine.go), 命令 (operations.go), activity 派生, 提示词构建器

@@ -613,8 +613,8 @@ the cluster has to serve first.
 
 When cluster mode starts, it displays the same CLI startup interface as normal mode:
 
-- **Banner**: Logo, version, local URL, remote URL (if relay enabled), the [cloud account](code/cloud-account.md#attaching-the-relay) (when this machine is linked: its email, or a warning that the relay could not be attached to it), cloud announcements, and which AI CLIs were found. Cluster mode does not run an AI CLI itself, but a node is this same executable and inherits this environment, so it searches the same PATH and the same install directories — and a node's own banner is never seen, because nodes are started detached with their output going to a log file
-- **QR Code**: Scannable QR code for the remote URL (when relay is enabled)
+- **Banner**: Logo, version, local URL, remote URL (if relay enabled), the cluster's [LAN URLs](connect-ui.md#the-terminal-banner) (except in dev mode), the [cloud account](code/cloud-account.md#attaching-the-relay) (when this machine is linked: its email, or a warning that the relay could not be attached to it), cloud announcements, and which AI CLIs were found. Cluster mode does not run an AI CLI itself, but a node is this same executable and inherits this environment, so it searches the same PATH and the same install directories — and a node's own banner is never seen, because nodes are started detached with their output going to a log file
+- **QR Code**: Scannable QR code for the remote URL, or with no relay for the first LAN URL, which its caption then names ([connect-ui.md](connect-ui.md#the-terminal-banner))
 - **Footer**: "Press Ctrl+C to stop" instruction
 
 This provides a consistent user experience across both deployment modes.
