@@ -178,7 +178,7 @@ ensure_playwright() {
 	shell="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}/chromium_headless_shell-$revision/chrome-headless-shell-linux64/chrome-headless-shell"
 
 	# It also needs a few desktop libraries a server install lacks. Rather than
-	# asking for root, the Ubuntu 24.04 packages that carry them are unpacked
+	# asking for root, the Ubuntu 26.04 packages that carry them are unpacked
 	# here and put on the browser's library path.
 	local libroot="$WALKTHROUGH_DIR/libroot"
 	export LD_LIBRARY_PATH="$libroot/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
