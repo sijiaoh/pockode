@@ -74,7 +74,7 @@ scene that times out is tried once more, unless it had already sent something.
 - **Playwright** (`playwright-core`, pinned in `run.sh`) installed into
   `.walkthrough/node`, outside the workspace, with the headless shell that
   release drives. The shell's missing system libraries, if any, are unpacked
-  from Ubuntu 24.04 packages into `.walkthrough/libroot` — no root needed. On
+  from Ubuntu 26.04 packages into `.walkthrough/libroot` — no root needed. On
   another distribution, install the shell's dependencies the usual way
   (`playwright-core install-deps`) instead.
 
@@ -388,7 +388,7 @@ or closes it if the assets turned out to be up to date after all. A failed run
 uploads the captures and the server logs as the `walkthrough` artifact. Opening
 the pull request needs *Allow GitHub Actions to create and approve pull
 requests* in the repository's Actions settings. The runner is pinned to Ubuntu
-24.04, since the pixels depend on the system the browser draws on — so a
+26.04, since the pixels depend on the system the browser draws on — so a
 render on another system may differ by antialiasing from the committed bytes,
 and committing the workflow's render keeps them from churning.
 
