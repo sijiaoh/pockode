@@ -559,12 +559,13 @@ That last move generalises: when a fix's safety rests on a relationship between
 two values twenty lines apart, assert the relationship. Otherwise the flake comes
 back silently the first time someone edits one of them.
 
-## Red on macOS or Windows only
+## Red on one platform only
 
 A fifth shape, and the one this document's "run it again" advice cannot touch:
-green on every local run and on Linux CI, red on the other two runners. The
-first thing to suspect is a path, because the temporary directory a test works
-in is the one thing that is spelled differently on each platform: macOS hands
+green on one runner, red on another, every time. Usually it is green on every
+local run and on Linux CI and red on the other two runners. The first thing
+to suspect is a path, because the temporary directory a test works in is the
+one thing that is spelled differently on each platform: macOS hands
 out `/var/folders/...`, which is a symlink to `/private/var/folders/...`, and
 Windows hands out an 8.3 short path such as `C:\Users\RUNNER~1\...`. Code that
 compares or keys on path strings, and code that resolves them on one route but
@@ -623,6 +624,24 @@ walk serves the same bytes, which also proves the per-platform constant
 (`dotDotAppliesToText`) the other expectations branch on. Neither Linux nor
 macOS can reproduce this; the Windows runner, or a `workflow_dispatch` run of
 CI on a scratch branch, is the reproduction.
+
+**Red on Linux alone, in a permission a test sets up: check it took.** A
+runner is not a stock install of its OS, and the difference can quietly undo
+the state a setup step thinks it built. `install-sh-install` in
+`.github/workflows/install.yml` needs a directory the runner user cannot write
+to, so that `install.sh` has to suggest `sudo rm` and install with `sudo`. A
+`sudo mkdir` under `/opt` looked like enough, and on macOS it was. On the
+Ubuntu runner, though, `/opt` carries a default ACL granting the `runner` user
+`rwx`, and everything created under it inherits that ACL, even when root
+creates it. The directory was writable, `install.sh` rightly said `rm`, and the
+job was red on Ubuntu from the day it was added. It looked like a bug in the
+script, but the script was right. The fix strips the directory's ACLs
+(`setfacl -b` on Linux, `chmod -N` on macOS), default entries included. It
+then asserts the precondition, as the [silent pass](#four-kinds-of-red) row
+asks: if the user can write to a directory root creates there, the step fails
+and prints `ls -ld`, rather than a later step failing with a misleading diff.
+Before you change the script, look at the state on the runner itself: an
+`ls -ld` and a `getfacl` in a `workflow_dispatch` run on a scratch branch.
 
 ## Shell: a suite neither entry point runs
 
