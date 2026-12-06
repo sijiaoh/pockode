@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { removeClipboard } from "../../test/clipboard";
 import type { Entry } from "../../types/contents";
 import FileEntryMenu from "./FileEntryMenu";
 
@@ -53,6 +54,26 @@ describe("FileEntryMenu", () => {
 		expect(writeText).toHaveBeenCalledWith("../.agent-skills");
 		expect(
 			await screen.findByRole("button", { name: /^Copied link target/ }),
+		).toBeInTheDocument();
+	});
+
+	it("leaves copying a link's target out where the page has no clipboard", () => {
+		removeClipboard();
+		renderMenu({
+			name: "skills",
+			type: "dir",
+			path: ".claude/skills",
+			link: {
+				target: "../.agent-skills",
+				state: "ok",
+				resolved: ".agent-skills",
+			},
+		});
+		expect(
+			screen.queryByRole("button", { name: /^Copy link target/ }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: /^Reveal target/ }),
 		).toBeInTheDocument();
 	});
 

@@ -14,6 +14,7 @@ import { gitWriteActions, useGitWriteStore } from "../../lib/gitWriteStore";
 import { overlayToNavigation } from "../../lib/navigation";
 import { FRESH_VISIT_STATE } from "../../lib/scrollMemory";
 import { getDiffHighlighterFor } from "../../lib/shikiUtils";
+import { removeClipboard } from "../../test/clipboard";
 import type { GitDiffData, GitStatus } from "../../types/git";
 import DiffView from "./DiffView";
 
@@ -1405,6 +1406,22 @@ describe("DiffView line selection", () => {
 		);
 		expect(bar()).toHaveTextContent("Lines 7–13");
 		expect(screen.getByRole("button", { name: "Copy" })).toHaveFocus();
+	});
+
+	// No Copy to land on: the bar's first action is Ask AI.
+	it("moves focus to Ask AI where the page has no clipboard", async () => {
+		const user = userEvent.setup();
+		removeClipboard();
+		showFile();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Select lines 7–13" }),
+		);
+		expect(bar()).toHaveTextContent("Lines 7–13");
+		expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+		expect(
+			screen.getByRole("button", { name: "Ask AI to edit…" }),
+		).toHaveFocus();
 	});
 
 	it("clears on Escape, unless something else already claimed the key", async () => {

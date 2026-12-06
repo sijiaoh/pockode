@@ -1,3 +1,4 @@
+import { canWriteClipboard } from "@pockode/shared";
 import { CodeHighlighter } from "../../lib/shikiUtils";
 import { BlockHeader, HeaderCopyButton } from "./BlockHeader";
 
@@ -17,14 +18,20 @@ export function CodeBlock({
 	code: string;
 	language?: string;
 }) {
+	const copyable = canWriteClipboard();
 	return (
 		<div className="markdown-block markdown-code not-prose">
-			<div className="border-b border-th-border px-4 py-0.5 font-mono text-xs">
-				<BlockHeader
-					label={<span className="truncate">{language}</span>}
-					actions={<HeaderCopyButton text={code} label="Copy code" />}
-				/>
-			</div>
+			{/* An empty bar would be a strip of nothing above the code. */}
+			{(language || copyable) && (
+				<div className="border-b border-th-border px-4 py-0.5 font-mono text-xs">
+					<BlockHeader
+						label={<span className="truncate">{language}</span>}
+						actions={
+							copyable && <HeaderCopyButton text={code} label="Copy code" />
+						}
+					/>
+				</div>
+			)}
 			<div className="overflow-x-auto">
 				<CodeHighlighter language={language} copyable={false}>
 					{code}

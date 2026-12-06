@@ -1,3 +1,4 @@
+import { canWriteClipboard } from "@pockode/shared";
 import { ChevronRight, ChevronsDownUp, Maximize2 } from "lucide-react";
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import {
@@ -167,6 +168,10 @@ export function Section({
 		<span className="truncate">{label}</span>
 	);
 
+	// Decided here rather than left to the button, which draws nothing without
+	// a clipboard: a header with no other action would still lay out an empty
+	// actions box.
+	const headerCopyText = canWriteClipboard() ? copyText : undefined;
 	const header = (
 		<BlockHeader
 			label={
@@ -184,12 +189,12 @@ export function Section({
 				)
 			}
 			actions={
-				(actions || copyText || fullScreenButton || pinned) && (
+				(actions || headerCopyText || fullScreenButton || pinned) && (
 					<>
 						{actions}
-						{copyText && (
+						{headerCopyText && (
 							<HeaderCopyButton
-								text={copyText}
+								text={headerCopyText}
 								label={copyLabel ?? `Copy ${name}`}
 							/>
 						)}

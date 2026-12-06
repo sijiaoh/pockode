@@ -1,4 +1,4 @@
-import { Sheet, Spinner } from "@pockode/shared";
+import { canWriteClipboard, Sheet, Spinner } from "@pockode/shared";
 import { useEffect, useId, useRef, useState } from "react";
 import { generateNodePassword } from "../lib/nodePassword";
 import { NEUTRAL_BUTTON, PRIMARY_BUTTON } from "./buttons";
@@ -42,6 +42,10 @@ export function StartNodeSheet({
 	const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
 		"idle",
 	);
+	// With no clipboard (outside a secure context) Show takes Copy's place:
+	// browsers block copying from a password field, not from a text one.
+	const copyable = canWriteClipboard();
+	const [revealed, setRevealed] = useState(false);
 	const loading = progress !== null;
 	const stopAndStart = variant === "stopAndStart";
 
@@ -54,14 +58,17 @@ export function StartNodeSheet({
 	const handleGenerate = () => {
 		onPasswordChange(generateNodePassword());
 		setCopyState("idle");
+		// A generated password exists nowhere else, so with no Copy to take it
+		// away it is shown at once to be written down. A typed one stays masked.
+		if (!copyable) setRevealed(true);
 		inputRef.current?.focus();
 	};
 
 	// A generated password exists nowhere else, so a copy that fails silently
 	// hands the user a secret they can neither read (the field is masked) nor
 	// retrieve.
-	// `navigator.clipboard` is absent outside a secure context, which is exactly
-	// where a self-hosted cluster is often reached, so this path is real.
+	// The API can exist and still refuse (permissions, focus), so this path is
+	// real even where Copy is offered.
 	const handleCopy = async () => {
 		try {
 			await navigator.clipboard.writeText(password);
@@ -147,7 +154,7 @@ export function StartNodeSheet({
 					<input
 						ref={inputRef}
 						id={inputId}
-						type="password"
+						type={revealed ? "text" : "password"}
 						autoComplete="new-password"
 						value={password}
 						onChange={(e) => {
@@ -166,14 +173,26 @@ export function StartNodeSheet({
 						>
 							Generate
 						</button>
-						<button
-							type="button"
-							onClick={handleCopy}
-							disabled={loading || !password}
-							className={NEUTRAL_BUTTON}
-						>
-							Copy
-						</button>
+						{copyable ? (
+							<button
+								type="button"
+								onClick={handleCopy}
+								disabled={loading || !password}
+								className={NEUTRAL_BUTTON}
+							>
+								Copy
+							</button>
+						) : (
+							<button
+								type="button"
+								onClick={() => setRevealed(!revealed)}
+								aria-pressed={revealed}
+								disabled={loading}
+								className={NEUTRAL_BUTTON}
+							>
+								{revealed ? "Hide" : "Show"}
+							</button>
+						)}
 						{copyState !== "idle" && (
 							<output
 								className={`text-xs ${

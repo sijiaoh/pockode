@@ -1,3 +1,4 @@
+import { canWriteClipboard } from "@pockode/shared";
 import { Check, Copy, X } from "lucide-react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 
@@ -19,6 +20,9 @@ interface Props {
  *
  * Bare of any placement: inside a block's header (`BlockHeader`) or laid over a
  * code block's corner, the caller decides where it sits and how large.
+ *
+ * Absent where the page has no clipboard: every caller shows the text in full,
+ * to be selected by hand.
  */
 export function CopyButton({
 	text,
@@ -27,6 +31,8 @@ export function CopyButton({
 	iconSize = 14,
 }: Props) {
 	const { state, copy } = useCopyToClipboard({ resetAfterMs: 2000 });
+
+	if (!canWriteClipboard()) return null;
 
 	return (
 		<button

@@ -1,3 +1,4 @@
+import { canWriteClipboard } from "@pockode/shared";
 import {
 	Check,
 	Copy,
@@ -86,7 +87,8 @@ function FileEntryMenu({
 	const revealTo = link ? revealPath(link) : null;
 	// The sheet stays up after a copy, so its row can say how it went; the
 	// target is in its description either way, to copy by hand when the
-	// browser has no clipboard (plain http on a LAN address).
+	// copy fails. With no clipboard at all the row is absent: the target is
+	// still on the link page, behind Reveal target, and in the tree's name.
 	const copyTarget = useCopyToClipboard();
 	// Lives with the sheet, so closing it any way — or a worktree switch, which
 	// closes it — cancels a download still being prepared.
@@ -139,18 +141,20 @@ function FileEntryMenu({
 								onClick={() => onRevealTarget(revealTo)}
 							/>
 						)}
-						<MenuRow
-							icon={copyTarget.state === "copied" ? Check : Copy}
-							label={
-								copyTarget.state === "copied"
-									? "Copied link target"
-									: copyTarget.state === "failed"
-										? "Couldn't copy link target"
-										: "Copy link target"
-							}
-							description={link.target}
-							onClick={() => void copyTarget.copy(link.target)}
-						/>
+						{canWriteClipboard() && (
+							<MenuRow
+								icon={copyTarget.state === "copied" ? Check : Copy}
+								label={
+									copyTarget.state === "copied"
+										? "Copied link target"
+										: copyTarget.state === "failed"
+											? "Couldn't copy link target"
+											: "Copy link target"
+								}
+								description={link.target}
+								onClick={() => void copyTarget.copy(link.target)}
+							/>
+						)}
 					</>
 				)}
 				{/* The root is the work directory itself rather than an entry of

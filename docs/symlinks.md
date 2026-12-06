@@ -238,7 +238,10 @@ explains itself rather than looking like a bug.
   loop: a repeat arrow; unsupported: a slashed circle). It is never expandable,
   and tapping it opens the link page.
 - The entry menu: links get "Reveal target" (`ok` / `cycle`) and "Copy link
-  target", whose description is the target text. Rename, move and delete act on
+  target", whose description is the target text. Where the page has no
+  clipboard (plain http on a LAN; [`canWriteClipboard`](cli-login-ui.md#copying)) the copy row is left
+  out, since pressing it could only fail; the target is still on the link page,
+  behind Reveal target, and in the row's name. Rename, move and delete act on
   the link, and the delete confirmation is titled "Delete link?" and says that
   what it points to is not affected (`deleteLinkMessage` in
   `web/src/lib/symlink.ts`, shared with the viewer's Delete link).
@@ -261,7 +264,9 @@ explains itself rather than looking like a bug.
   - the target text in monospace, selectable and copyable;
   - one line of explanation. For `outside`: "Pockode only opens files inside the
     project. Ask the agent if you need what it points to.";
-  - the actions that still apply: `Delete link`, `Copy target`.
+  - the actions that still apply: `Delete link`, `Copy target` — the latter
+    only where the page has a clipboard; without one the target above is
+    selected by hand.
 - **Directory result** (a dir link or any folder opened by URL): instead of a
   blank pane, the folder's entries as a plain list, drawn with the tree's icons
   and link marks (`EntryIcon`). A row opens in the viewer, a folder as another

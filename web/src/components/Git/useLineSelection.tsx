@@ -139,8 +139,8 @@ export function useLineSelection({
 	}, [held, selection, scope, diff]);
 
 	const barRef = useRef<HTMLDivElement>(null);
-	const copyRef = useRef<HTMLButtonElement>(null);
-	const focusCopy = useRef(false);
+	const firstActionRef = useRef<HTMLButtonElement>(null);
+	const focusFirstAction = useRef(false);
 	const select = (range: LineRange | null, by: "pointer" | "button") => {
 		const selected = range && resolveRange(rows, range);
 		if (!range || !selected) {
@@ -161,13 +161,13 @@ export function useLineSelection({
 			const { label } = describeRange(selected, range.view);
 			setAnnouncement(`${capitalize(label)} selected`);
 		} else {
-			focusCopy.current = true;
+			focusFirstAction.current = true;
 		}
 	};
 	useEffect(() => {
-		if (!selection || !focusCopy.current) return;
-		focusCopy.current = false;
-		copyRef.current?.focus();
+		if (!selection || !focusFirstAction.current) return;
+		focusFirstAction.current = false;
+		firstActionRef.current?.focus();
 	}, [selection]);
 
 	// When the bar goes while it holds focus — ✕, Escape, a refresh — focus
@@ -316,7 +316,7 @@ export function useLineSelection({
 			onFocusChange={(focused) => {
 				barHasFocus.current = focused;
 			}}
-			copyRef={copyRef}
+			firstActionRef={firstActionRef}
 			barRef={barRef}
 		/>
 	);

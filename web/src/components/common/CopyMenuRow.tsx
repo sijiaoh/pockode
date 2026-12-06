@@ -1,3 +1,4 @@
+import { canWriteClipboard } from "@pockode/shared";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -17,7 +18,8 @@ interface Props {
 /**
  * A menu sheet's copy row. It says `Copied` before the sheet goes, so the
  * press is seen to work; a failure keeps the sheet, whose title holds the
- * text to copy by hand.
+ * text to copy by hand — as it does for a page with no clipboard, where the
+ * row is absent.
  */
 function CopyMenuRow({ text, label, onCopied }: Props) {
 	const { state, copy } = useCopyToClipboard();
@@ -34,6 +36,8 @@ function CopyMenuRow({ text, label, onCopied }: Props) {
 		);
 		return () => clearTimeout(timer);
 	}, [state]);
+
+	if (!canWriteClipboard()) return null;
 
 	return (
 		<MenuRow

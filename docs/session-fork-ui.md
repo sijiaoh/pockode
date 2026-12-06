@@ -212,10 +212,14 @@ split by a mid-reply message is two messages, each a valid anchor.
   (`min-h-9 pointer-coarse:min-h-11`), so the text above does not move when the
   turn ends — what the user's slot buys by being reserved, this row buys by
   replacing the tail line.
-- **Copy only where there is text.** A message that is only tool calls could
-  never have it, so it is removed rather than disabled. A failed copy (plain
-  http on a LAN has no clipboard) turns the icon into a red `X` labelled *Copy
-  failed*: the text is on screen to select by hand.
+- **Copy only where there is text, and a clipboard.** A message that is only
+  tool calls could never have it, so it is removed rather than disabled; so is
+  a page with no clipboard (plain http on a LAN; [`canWriteClipboard`](cli-login-ui.md#copying)), where a
+  press could only fail and the text is on screen to select by hand. In a
+  session that cannot fork that leaves no row, so the text below moves up a
+  line at settle — as it already did for a tool-only message there; an empty
+  row under every message would cost more. A copy that fails where the
+  clipboard exists turns the icon into a red `X` labelled *Copy failed*.
 - **A blocked fork** is drawn `aria-disabled` at lower opacity but still
   answers a press — by opening the menu, where the disabled row says why in
   words (*Blocked and failed*). An icon cannot say it and a touch device shows

@@ -1,6 +1,7 @@
 import {
 	type CloudLinkFlow,
 	type CloudLinkStatus,
+	canWriteClipboard,
 	displayUserCode,
 	hostOf,
 	isCloudLinkUnavailable,
@@ -11,7 +12,7 @@ import {
 	spokenUserCode,
 	useHasFinePointer,
 } from "@pockode/shared";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { isInvalidParamsRejection, useWSStore } from "../lib/wsStore";
 import { NEUTRAL_BUTTON, PRIMARY_BUTTON, TEXT_BUTTON } from "./buttons";
 import {
@@ -558,9 +559,10 @@ function displayUrl(url: string): string {
 
 /**
  * The approval page's link and "Copy link", for doing the browser half on
- * another device; when copying fails — no clipboard outside a secure
- * context, which a cluster reached over plain HTTP is — the link is shown
- * whole so it can be copied by hand.
+ * another device; when copying fails, the link is shown whole so it can be
+ * copied by hand. With no clipboard at all — outside a secure context, which a
+ * cluster reached over plain HTTP is — "Show link" takes Copy link's place and
+ * swaps the host and path for the whole link, as web's `SignInLink` does.
  */
 function ApprovalLink({
 	url,
@@ -571,16 +573,26 @@ function ApprovalLink({
 	label: string;
 	primary: boolean;
 }) {
+	const copyable = canWriteClipboard();
 	const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+	const [shown, setShown] = useState(false);
+	const linkId = useId();
 	const onCopy = async () => {
 		try {
-			if (!navigator.clipboard) throw new Error("no clipboard");
 			await navigator.clipboard.writeText(url);
 			setCopy("copied");
 		} catch {
 			setCopy("failed");
 		}
 	};
+	const fullLink = (
+		<p
+			id={linkId}
+			className="select-all break-all font-mono text-xs text-th-text-primary"
+		>
+			{url}
+		</p>
+	);
 
 	return (
 		<div className="space-y-1.5">
@@ -594,21 +606,33 @@ function ApprovalLink({
 					{label}
 					<ExternalIcon />
 				</a>
-				<button type="button" onClick={onCopy} className={TEXT_BUTTON}>
-					{copy === "copied" ? "Link copied" : "Copy link"}
-				</button>
+				{copyable ? (
+					<button type="button" onClick={onCopy} className={TEXT_BUTTON}>
+						{copy === "copied" ? "Link copied" : "Copy link"}
+					</button>
+				) : (
+					<button
+						type="button"
+						onClick={() => setShown(!shown)}
+						aria-expanded={shown}
+						aria-controls={linkId}
+						className={TEXT_BUTTON}
+					>
+						{shown ? "Hide link" : "Show link"}
+					</button>
+				)}
 			</div>
 			{copy === "failed" ? (
 				<>
 					<p className="text-xs text-th-error" role="alert">
 						Couldn't copy. Select the link below and copy it by hand.
 					</p>
-					<p className="select-all break-all font-mono text-xs text-th-text-primary">
-						{url}
-					</p>
+					{fullLink}
 				</>
+			) : shown ? (
+				fullLink
 			) : (
-				<p className="break-all text-xs text-th-text-muted">
+				<p id={linkId} className="break-all text-xs text-th-text-muted">
 					{displayUrl(url)}
 				</p>
 			)}

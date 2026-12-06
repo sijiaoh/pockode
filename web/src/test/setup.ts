@@ -1,6 +1,6 @@
 import { cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import { afterEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 import "./waitPolicy";
 
 // Mock ResizeObserver for components that use it
@@ -91,6 +91,22 @@ HTMLElement.prototype.focus = function focus(
 	if (this.closest("[inert]")) return;
 	nativeFocus.call(this, options);
 };
+
+/**
+ * jsdom has no `navigator.clipboard`, which is what a page outside a secure
+ * context looks like — and there every copy control is left out
+ * (`canWriteClipboard`). A test is about the ordinary page unless it says
+ * otherwise, so each starts with a clipboard that accepts; one about the
+ * missing clipboard takes it away with `removeClipboard`.
+ * `userEvent.setup()` lays its own over this one and puts this one back after
+ * the test.
+ */
+beforeEach(() => {
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: { writeText: () => Promise.resolve() },
+	});
+});
 
 afterEach(() => {
 	cleanup();

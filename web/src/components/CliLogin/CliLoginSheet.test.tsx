@@ -8,6 +8,7 @@ import {
 	makeLogin,
 	resetCliLoginStore,
 } from "../../test/cliAuthFixtures";
+import { removeClipboard } from "../../test/clipboard";
 import type { CliLogin, CliLoginFailureReason } from "../../types/cliAuth";
 import CliLoginSheet from "./CliLoginSheet";
 
@@ -509,10 +510,10 @@ describe("CliLoginSheet", () => {
 			expect(await screen.findByText("Code copied")).toBeInTheDocument();
 		});
 
-		// Outside a secure context the browser has no clipboard at all.
 		it("shows the whole link when copying it fails", async () => {
 			const user = userEvent.setup();
-			vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+			const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+			vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
 			server.setStatuses([
 				{ agent: "claude", state: "signing_in", login_id: "claude-1" },
 			]);
@@ -525,6 +526,60 @@ describe("CliLoginSheet", () => {
 			await user.click(screen.getByRole("button", { name: "Copy link" }));
 
 			expect(await screen.findByText(CLAUDE_URL)).toBeInTheDocument();
+		});
+
+		// Outside a secure context the browser has no clipboard at all, and the
+		// link still has to reach another device.
+		describe("with no clipboard", () => {
+			it("shows the whole link on request instead of copying it", async () => {
+				const user = userEvent.setup();
+				removeClipboard();
+				server.setStatuses([
+					{ agent: "claude", state: "signing_in", login_id: "claude-1" },
+				]);
+				server.setLatest(claudeWaiting());
+				render(<CliLoginSheet agent="claude" onClose={vi.fn()} />);
+
+				const show = await screen.findByRole("button", { name: "Show link" });
+				expect(
+					screen.queryByRole("button", { name: "Copy link" }),
+				).not.toBeInTheDocument();
+				expect(screen.queryByText(CLAUDE_URL)).not.toBeInTheDocument();
+
+				await user.click(show);
+				expect(screen.getByText(CLAUDE_URL)).toBeInTheDocument();
+				expect(
+					screen.queryByText("claude.com/cai/oauth/authorize…"),
+				).not.toBeInTheDocument();
+
+				await user.click(screen.getByRole("button", { name: "Hide link" }));
+				expect(
+					screen.getByText("claude.com/cai/oauth/authorize…"),
+				).toBeInTheDocument();
+			});
+
+			// Opening would copy the code, fail, and say so every time.
+			it("offers no copy of the device code, and opens the page in silence", async () => {
+				const user = userEvent.setup();
+				removeClipboard();
+				server.setStatuses([
+					{ agent: "codex", state: "signing_in", login_id: "codex-1" },
+				]);
+				server.setLatest(codexWaiting());
+				render(<CliLoginSheet agent="codex" onClose={vi.fn()} />);
+
+				const link = await screen.findByRole("link", {
+					name: /Open sign-in page/,
+				});
+				expect(screen.getByText("ABCD-12345")).toBeInTheDocument();
+				expect(
+					screen.queryByRole("button", { name: "Copy code" }),
+				).not.toBeInTheDocument();
+				link.addEventListener("click", (e) => e.preventDefault());
+				await user.click(link);
+
+				expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+			});
 		});
 	});
 
@@ -709,18 +764,36 @@ describe("CliLoginSheet", () => {
 		});
 
 		it("offers the message for copying when the input already holds a draft", async () => {
-			vi.stubGlobal("navigator", { clipboard: undefined });
+			const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+			vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
 			const onSendAgain = signInFromChat(true);
 			await finish();
 
 			expect(screen.getByText("Your draft was kept.")).toBeInTheDocument();
 			expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
+			expect(screen.queryByText("fix the build")).not.toBeInTheDocument();
 			await userEvent.click(
 				screen.getByRole("button", { name: "Copy message" }),
 			);
-			// No clipboard: the message is shown in full to copy by hand.
+			// Refused: the message is shown in full to copy by hand.
 			expect(await screen.findByText("fix the build")).toBeInTheDocument();
 			expect(onSendAgain).not.toHaveBeenCalled();
+		});
+
+		it("shows a kept draft's message from the start where there is no clipboard", async () => {
+			removeClipboard();
+			signInFromChat(true);
+			await finish();
+
+			expect(screen.getByText("fix the build")).toBeInTheDocument();
+			expect(
+				screen.queryByRole("button", { name: "Copy message" }),
+			).not.toBeInTheDocument();
+			expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+			// The footer ends on Done alone, as it does with no message to send.
+			expect(screen.getByRole("button", { name: "Done" })).toHaveClass(
+				"bg-th-accent",
+			);
 		});
 
 		// Signed in from a terminal, or from Settings, since the turn failed.

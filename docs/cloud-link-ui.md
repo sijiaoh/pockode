@@ -409,9 +409,12 @@ account you approve with.
 - **The approval link** is `SignInLink`'s layout with its own label: an `<a
   target="_blank" rel="noopener noreferrer">`, **Copy link** beside it
   (`useCopyToClipboard`, its failed state showing the link in full), the host
-  and path under it. `SignInLink` gains a `label` prop and a `primary` flag
-  rather than being copied. On a phone it is **Open approval page**, primary.
-  On a desktop it is **Open on this computer**, secondary: the QR is the path
+  and path under it. With no clipboard (outside a secure context) **Show
+  link** / **Hide link** takes Copy link's place, swapping the host and path
+  for the whole link, selectable — not shown whole from the start, as a long
+  link would bury the sheet. `SignInLink` gains a `label` prop and a
+  `primary` flag rather than being copied. On a phone it is **Open approval
+  page**, primary. On a desktop it is **Open on this computer**, secondary: the QR is the path
   most likely to work there, and leads. Nothing is copied on open: there is
   nothing to paste on the other side.
 - **The QR code** encodes `verification_url`, beside the code on a desktop, and

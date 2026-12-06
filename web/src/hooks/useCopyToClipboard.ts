@@ -14,10 +14,12 @@ interface Options {
 /**
  * Copies text and remembers how it went.
  *
- * `failed` is an ordinary outcome, not a rare one: outside a secure context —
- * Pockode on a LAN address over plain http — the browser has no clipboard API
- * at all. A caller showing it should put the value in full on screen so it can
- * be copied by hand.
+ * Outside a secure context — Pockode on a LAN address over plain http — the
+ * browser has no clipboard API at all; a caller checks `canWriteClipboard`
+ * and offers no copy there rather than one that can only fail. `failed` is
+ * what is left: a clipboard that exists and still refused (permission, a page
+ * without focus). A caller showing it should put the value in full on screen
+ * so it can be copied by hand.
  */
 export function useCopyToClipboard({ resetAfterMs }: Options = {}) {
 	const [state, setState] = useState<CopyState>("idle");

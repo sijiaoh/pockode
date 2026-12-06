@@ -1,3 +1,4 @@
+import { canWriteClipboard } from "@pockode/shared";
 import { Loader2, Trash2 } from "lucide-react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { isUnfollowable, linkPageCopy } from "../../lib/symlink";
@@ -51,17 +52,19 @@ function LinkPage({ link, onDelete, deleting }: Props) {
 				</p>
 			)}
 			<div className="flex flex-wrap justify-center gap-2">
-				<button
-					type="button"
-					onClick={() => void copy(link.link.target)}
-					className={actionClass}
-				>
-					{copyState === "copied"
-						? "Copied"
-						: copyState === "failed"
-							? "Couldn't copy"
-							: "Copy target"}
-				</button>
+				{canWriteClipboard() && (
+					<button
+						type="button"
+						onClick={() => void copy(link.link.target)}
+						className={actionClass}
+					>
+						{copyState === "copied"
+							? "Copied"
+							: copyState === "failed"
+								? "Couldn't copy"
+								: "Copy target"}
+					</button>
+				)}
 				<button
 					type="button"
 					onClick={onDelete}
