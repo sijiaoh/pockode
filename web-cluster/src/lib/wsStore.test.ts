@@ -23,6 +23,7 @@ const TEST_SESSION_TOKEN = "test-session-token";
 // The version the cluster answers auth with. "test" is this build's own
 // (vitest.config.ts); a case that restarts into another version changes it.
 let serverVersion = "test";
+const TEST_REMOTE_URL = "https://abc123.cloud.pockode.com";
 
 let mockWsInstances: MockWebSocket[] = [];
 let currentMockWs: MockWebSocket | null = null;
@@ -50,7 +51,11 @@ class MockWebSocket {
 				this.simulateMessage({
 					jsonrpc: "2.0",
 					id: parsed.id,
-					result: { version: serverVersion, session_token: TEST_SESSION_TOKEN },
+					result: {
+						version: serverVersion,
+						session_token: TEST_SESSION_TOKEN,
+						remote_url: TEST_REMOTE_URL,
+					},
 				});
 			});
 		}
@@ -826,6 +831,52 @@ describe("wsStore lan_addresses subscription", () => {
 		currentMockWs?.simulateMessage({
 			jsonrpc: "2.0",
 			method: "lan_addresses.changed",
+			params: changed,
+		});
+		expect(callback).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("wsStore remote_url", () => {
+	const NEW_URL = "https://def456.cloud.pockode.com";
+
+	// What the page has before any subscription answers, and what a
+	// disconnect puts away with the connection.
+	it("takes the URL from auth and forgets it on disconnect", async () => {
+		const useWSStore = await connectAndAuth();
+		expect(useWSStore.getState().remoteUrl).toBe(TEST_REMOTE_URL);
+
+		useWSStore.getState().actions.disconnect();
+		expect(useWSStore.getState().remoteUrl).toBe("");
+	});
+
+	it("routes remote_url.changed to its subscription and stops after unsubscribe", async () => {
+		const useWSStore = await connectAndAuth();
+		const callback = vi.fn();
+		const subscribed = useWSStore
+			.getState()
+			.actions.remoteUrlSubscribe(callback);
+		const id = answerSubscribe("remote_url.subscribe", {
+			remote_url: TEST_REMOTE_URL,
+		});
+		await expect(subscribed).resolves.toEqual({
+			id,
+			remoteUrl: TEST_REMOTE_URL,
+		});
+
+		const changed = { id, remote_url: NEW_URL };
+		currentMockWs?.simulateMessage({
+			jsonrpc: "2.0",
+			method: "remote_url.changed",
+			params: changed,
+		});
+		expect(callback).toHaveBeenCalledTimes(1);
+		expect(callback).toHaveBeenCalledWith(changed);
+
+		void useWSStore.getState().actions.remoteUrlUnsubscribe(id);
+		currentMockWs?.simulateMessage({
+			jsonrpc: "2.0",
+			method: "remote_url.changed",
 			params: changed,
 		});
 		expect(callback).toHaveBeenCalledTimes(1);

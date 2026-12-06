@@ -9,6 +9,8 @@ import {
 	getWebSocketUrl,
 	type LanAddresses,
 	type LanAddressesChangedNotification,
+	type RemoteUrlChangedNotification,
+	type RemoteUrlSubscribeResult,
 	restartRefusedReason,
 	watchConnectionLiveness,
 } from "@pockode/shared";
@@ -94,6 +96,11 @@ interface AuthResult {
 	version: string;
 	/** What the client stores in place of the password. */
 	session_token: string;
+	/**
+	 * The cluster's own address through the relay as of this connection, `""`
+	 * without remote access; followed after it with `remote_url.subscribe`.
+	 */
+	remote_url: string;
 }
 
 interface RPCActions
@@ -134,6 +141,15 @@ interface RPCActions
 		callback: (params: LanAddressesChangedNotification) => void,
 	) => Promise<{ id: string; lan: LanAddresses }>;
 	lanAddressesUnsubscribe: (id: string) => Promise<void>;
+	/**
+	 * Follow the cluster's remote URL: the reply is the URL now, and `callback`
+	 * gets every `remote_url.changed` after it, each the whole URL — `""` once
+	 * remote access has ended. Dies with the connection, like the cloud link.
+	 */
+	remoteUrlSubscribe: (
+		callback: (params: RemoteUrlChangedNotification) => void,
+	) => Promise<{ id: string; remoteUrl: string }>;
+	remoteUrlUnsubscribe: (id: string) => Promise<void>;
 }
 
 interface WSState {
@@ -161,6 +177,13 @@ interface WSState {
 	 * version causes anyway (docs/restart-ui.md, "While it restarts").
 	 */
 	restartRequestedAt: number | null;
+	/**
+	 * The cluster's address through the relay, `""` without remote access.
+	 * Set at auth and kept current by `useRemoteUrlSubscription`, since the
+	 * relay can move the cluster mid-run. Kept across a reconnect, as in the
+	 * web client: the auth that follows replaces it.
+	 */
+	remoteUrl: string;
 	actions: RPCActions;
 }
 
@@ -185,6 +208,7 @@ const internal: InternalState = {
 interface SubscriptionNotifications {
 	cloud_link: CloudLinkChangedNotification;
 	lan_addresses: LanAddressesChangedNotification;
+	remote_url: RemoteUrlChangedNotification;
 }
 
 type SubscriptionNamespace = keyof SubscriptionNotifications;
@@ -198,6 +222,7 @@ const subscriptionCallbacks: {
 } = {
 	cloud_link: new Map(),
 	lan_addresses: new Map(),
+	remote_url: new Map(),
 };
 
 function clearSubscriptions(): void {
@@ -437,6 +462,7 @@ export const useWSStore = create<WSState>()((set, get) => {
 					version: result.version,
 					errorMessage: null,
 					restartRequestedAt: null,
+					remoteUrl: result.remote_url,
 				});
 				if (internal.socket === socket) watchLiveness(socket, client);
 			} catch (err) {
@@ -547,6 +573,7 @@ export const useWSStore = create<WSState>()((set, get) => {
 		reconnectAttempts: 0,
 		authRetryAt: null,
 		restartRequestedAt: null,
+		remoteUrl: "",
 		actions: {
 			...nodeActions,
 			...cloudLinkActions,
@@ -592,6 +619,7 @@ export const useWSStore = create<WSState>()((set, get) => {
 					errorMessage: null,
 					reconnectAttempts: 0,
 					restartRequestedAt: null,
+					remoteUrl: "",
 				});
 				releaseSocket();
 			},
@@ -611,6 +639,14 @@ export const useWSStore = create<WSState>()((set, get) => {
 				return { id, lan: { addresses: result.addresses, port: result.port } };
 			},
 			lanAddressesUnsubscribe: (id) => closeSubscription("lan_addresses", id),
+			remoteUrlSubscribe: async (callback) => {
+				const { id, result } = await openSubscription<
+					"remote_url",
+					RemoteUrlSubscribeResult
+				>("remote_url", callback);
+				return { id, remoteUrl: result.remote_url };
+			},
+			remoteUrlUnsubscribe: (id) => closeSubscription("remote_url", id),
 			restartServer: async () => {
 				try {
 					await serverActions.serverRestart();

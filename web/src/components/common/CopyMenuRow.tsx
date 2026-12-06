@@ -1,7 +1,6 @@
-import { canWriteClipboard } from "@pockode/shared";
+import { canWriteClipboard, useCopyToClipboard } from "@pockode/shared";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import MenuRow from "./MenuRow";
 
 /** Long enough to read `Copied`, short enough not to feel like a wait. */

@@ -1,6 +1,6 @@
+import type { RemoteUrlChangedNotification } from "@pockode/shared";
 import { useCallback } from "react";
 import { useWSStore } from "../lib/wsStore";
-import type { RemoteUrlChangedNotification } from "../types/message";
 import { useSubscription } from "./useSubscription";
 
 function setRemoteUrl(remoteUrl: string) {

@@ -1,3 +1,4 @@
+export { type CopyState, useCopyToClipboard } from "./useCopyToClipboard.ts";
 export { useMediaQuery } from "./useMediaQuery.ts";
 export { useOutsideClick } from "./useOutsideClick.ts";
 export { showModalBelowOverlays, useOverlayRoot } from "./useOverlayRoot.ts";

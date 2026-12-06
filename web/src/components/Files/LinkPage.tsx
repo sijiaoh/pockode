@@ -1,6 +1,5 @@
-import { canWriteClipboard } from "@pockode/shared";
+import { canWriteClipboard, useCopyToClipboard } from "@pockode/shared";
 import { Loader2, Trash2 } from "lucide-react";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { isUnfollowable, linkPageCopy } from "../../lib/symlink";
 import type { LinkResult } from "../../types/contents";
 import { EntryIcon } from "./EntryIcon";

@@ -1,5 +1,4 @@
-import { canWriteClipboard } from "@pockode/shared";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { canWriteClipboard, useCopyToClipboard } from "@pockode/shared";
 import type { CliLogin } from "../../types/cliAuth";
 import { Spinner } from "../ui";
 import { ExpiryLine, SignInLink, Step, textButtonClass } from "./loginParts";

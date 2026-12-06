@@ -10,6 +10,7 @@ import {
 	Sheet,
 	Spinner,
 	spokenUserCode,
+	useCopyToClipboard,
 	useHasFinePointer,
 } from "@pockode/shared";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -571,17 +572,10 @@ function ApprovalLink({
 	primary: boolean;
 }) {
 	const copyable = canWriteClipboard();
-	const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
+	const { state: copyState, copy } = useCopyToClipboard();
 	const [shown, setShown] = useState(false);
 	const linkId = useId();
-	const onCopy = async () => {
-		try {
-			await navigator.clipboard.writeText(url);
-			setCopy("copied");
-		} catch {
-			setCopy("failed");
-		}
-	};
+	const onCopy = () => copy(url);
 	const fullLink = (
 		<p
 			id={linkId}
@@ -605,7 +599,7 @@ function ApprovalLink({
 				</a>
 				{copyable ? (
 					<button type="button" onClick={onCopy} className={TEXT_BUTTON}>
-						{copy === "copied" ? "Link copied" : "Copy link"}
+						{copyState === "copied" ? "Link copied" : "Copy link"}
 					</button>
 				) : (
 					<button
@@ -619,7 +613,7 @@ function ApprovalLink({
 					</button>
 				)}
 			</div>
-			{copy === "failed" ? (
+			{copyState === "failed" ? (
 				<>
 					<p className="text-xs text-th-error" role="alert">
 						Couldn't copy. Select the link below and copy it by hand.

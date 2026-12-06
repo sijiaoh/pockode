@@ -1,4 +1,4 @@
-import { canWriteClipboard } from "@pockode/shared";
+import { canWriteClipboard, useCopyToClipboard } from "@pockode/shared";
 import {
 	Check,
 	Copy,
@@ -11,7 +11,6 @@ import {
 	Trash2,
 	Upload,
 } from "lucide-react";
-import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useFolderDownload } from "../../hooks/useFileDownload";
 import { opensInPlace, revealPath } from "../../lib/symlink";
 import type { Entry } from "../../types/contents";

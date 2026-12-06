@@ -83,8 +83,7 @@ type RPCHandler struct {
 	passwordGuard         *authguard.Guard
 	sessions              SessionStore
 	version               string
-	remoteURL             func() string // live: renewing the relay credentials can change it
-	remoteURLWatcher      *watch.RemoteURLWatcher
+	remoteURL             *RemoteURL
 	lanAddresses          *LANAddresses
 	previewTickets        PreviewTickets
 	loginTickets          LoginTickets
@@ -173,9 +172,6 @@ func NewRPCHandler(password string, passwordGuard *authguard.Guard, sessions Ses
 	cliUpdateWatcher := watch.NewCLIUpdateWatcher(cliUpdate)
 	cliUpdateWatcher.Start()
 
-	remoteURLWatcher := watch.NewRemoteURLWatcher(remoteURL)
-	remoteURLWatcher.Start()
-
 	return &RPCHandler{
 		conns:                 NewConnections(),
 		streamLimits:          defaultStreamLimits,
@@ -185,8 +181,7 @@ func NewRPCHandler(password string, passwordGuard *authguard.Guard, sessions Ses
 		sessions:              sessions,
 		version:               version,
 		instance:              uuid.NewString(),
-		remoteURL:             remoteURL,
-		remoteURLWatcher:      remoteURLWatcher,
+		remoteURL:             NewRemoteURL(remoteURL),
 		lanAddresses:          NewLANAddresses(lanAddresses, port),
 		previewTickets:        previewTickets,
 		loginTickets:          loginTickets,
@@ -234,7 +229,7 @@ func (h *RPCHandler) Stop() {
 	h.cliLoginWatcher.Stop()
 	h.cliProfileWatcher.Stop()
 	h.cliUpdateWatcher.Stop()
-	h.remoteURLWatcher.Stop()
+	h.remoteURL.Stop()
 	h.lanAddresses.Stop()
 	h.cloudLink.Stop()
 }
@@ -243,7 +238,7 @@ func (h *RPCHandler) Stop() {
 // The relay calls it, through relay.Config.OnRemoteURLChange, whenever the URL
 // moves or remote access ends; it never blocks.
 func (h *RPCHandler) RemoteURLChanged() {
-	h.remoteURLWatcher.Changed()
+	h.remoteURL.Changed()
 }
 
 // LANAddressesChanged pushes this machine's LAN addresses to every client
@@ -637,10 +632,10 @@ func (h *rpcMethodHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req 
 		h.handleRawCapability(ctx, conn, req)
 		return
 	case "remote_url.subscribe":
-		h.handleRemoteURLSubscribe(ctx, conn, req)
+		h.remoteURL.HandleSubscribe(ctx, conn, req, h.state.getNotifier(), h.state.subscriptions, h.log)
 		return
 	case "remote_url.unsubscribe":
-		h.handleWatcherUnsubscribe(ctx, conn, req, h.remoteURLWatcher, "remote url")
+		h.remoteURL.HandleUnsubscribe(ctx, conn, req, h.state.subscriptions, h.log)
 		return
 	case "lan_addresses.subscribe":
 		h.lanAddresses.HandleSubscribe(ctx, conn, req, h.state.getNotifier(), h.state.subscriptions, h.log)
@@ -1033,7 +1028,7 @@ func (h *rpcMethodHandler) handleAuth(ctx context.Context, conn *jsonrpc2.Conn, 
 		Title:               title,
 		WorkDir:             wt.WorkDir,
 		WorktreeName:        wt.Name,
-		RemoteURL:           h.remoteURL(),
+		RemoteURL:           h.remoteURL.Current(),
 		MaxUploadSize:       filetransfer.MaxUploadSize,
 		MaxAttachmentSize:   attachments.MaxSize,
 		MaxImagePreviewSize: contents.MaxImageSize,

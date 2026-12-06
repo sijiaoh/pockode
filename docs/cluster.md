@@ -423,18 +423,25 @@ alternatives that were rejected on the way to it, are in
   background and catches up the moment it returns. Each poll asks the host about
   every registered project directory, and nobody is reading a hidden tab.
 - **A node card's primary button** is **Open** for a running node, **Start** for
-  a stopped or stale one. Open goes to `remote_url` when the cluster has one,
-  since a phone on mobile data cannot reach `localhost`; `Local` appears beside
-  it only when both URLs exist. A plain click on either opens the node already
-  logged in: the panel opens a blank tab within the click, cuts its opener, asks
+  a stopped or stale one. Where Open goes follows from where the page is: on
+  an `http:` page — `localhost`, a LAN address, any name that reached the
+  machine directly — the node at the page's own hostname and the node's port;
+  on an `https:` page, which only the relay (or a proxy) serves, `remote_url`,
+  with **Local network ↗** (or **Tailscale ↗** / **VPN ↗**) beside it for the
+  node's LAN URL while the cluster has a LAN address; on an `https:` page
+  with no `remote_url`, the LAN URL. The table and its reasons are
+  [connect-ui.md](connect-ui.md#opening-a-node-from-where-the-page-is). A plain
+  click on either opens the node already logged in: the panel opens a blank
+  tab within the click, cuts its opener, asks
   `node.login_ticket`, and sends the tab to the address with
   `#login_ticket=<ticket>` — in the fragment, so it reaches no server, relay log
   or `Referer`. The links' `href` stays the plain address, so a middle or
   modifier click, a long press or a copied address is never a login; a blocked
   tab, a failed request or an older node's `unsupported` lands on the plain
-  address, whose password page still lets the user in. A running node that
-  reported no address at all says so rather than offering a button that leads
-  nowhere. Restart and Stop
+  address, whose password page still lets the user in. A running node this
+  device has no address for — no port reported, or an `https:` page with
+  neither a remote nor a LAN URL — says so rather than offering a button that
+  leads nowhere. Restart and Stop
   (running only), Edit and Delete live in the card's overflow menu.
 - **Stale nodes are a recoverable state**: the card says the server exited
   without cleaning up and that nothing is running, and offers **Start** (which
@@ -477,6 +484,13 @@ alternatives that were rejected on the way to it, are in
   another version than the page was built for. The screens and their copy are
   [restart-ui.md](restart-ui.md#web-cluster-the-header) and
   [self-update-ui.md](self-update-ui.md#web-cluster-the-header).
+- **Connect another device** is a phone icon button, first in the header. It
+  opens the **Connect** sheet: the cluster's remote and LAN URLs and a QR code,
+  the shared `ConnectPanel` `web`'s Settings → Connect draws, saying "this
+  cluster". There is no such view per node: a node's address asks for the
+  node's password, which the user rarely has, while the cluster's leads to
+  Open, which signs them in. The screens and their reasons are
+  [connect-ui.md](connect-ui.md#the-cluster-panel).
 - **The cloud account** is a cloud icon button in the header, before the
   version. It opens the **Cloud account** sheet: whether this machine is linked
   and to which account, whether this cluster is in the account's list, **Link**
@@ -563,8 +577,9 @@ After authentication:
 | `node.cleanup` | Removes a stale node's leftover `server.json` (params: `{id}`); returns the node's status |
 | `node.restart` | Asks a running node to restart itself into the installed executable (params: `{id}`); returns the node's status — `restarting` — once it has been asked. Refusals and the status it reports meanwhile: [Restarting from the cluster](#restarting-from-the-cluster) |
 | `node.login_ticket` | Fetches a one-time login to a running node's web app from the node itself (params: `{id}`; result `{ticket}`), so the browser the panel opens on it skips the node password. Contract and refusals: [WebSocket JSON-RPC → Logging In from the Cluster](code/websocket-rpc.md#logging-in-from-the-cluster) |
-| `cloud_link.*` | Links this machine to a cloud account, or unlinks it, with the cluster running the device flow against its own `-cloud-url` — the same methods and handler as the main server ([Cloud Account Linking](code/cloud-account.md#the-cloud_link-rpc)); the header's cloud button is their client. `cloud_link.subscribe` is one of the two subscriptions a cluster connection holds; both are given back when the connection closes |
-| `lan_addresses.*` | Follows the addresses other devices reach the cluster's machine at, and the cluster's port — the same methods and handler as the main server ([WebSocket JSON-RPC → LAN Addresses](code/websocket-rpc.md#lan-addresses)); what they make of a node is [LAN URLs](#lan-urls) |
+| `cloud_link.*` | Links this machine to a cloud account, or unlinks it, with the cluster running the device flow against its own `-cloud-url` — the same methods and handler as the main server ([Cloud Account Linking](code/cloud-account.md#the-cloud_link-rpc)); the header's cloud button is their client. `cloud_link.subscribe` is one of the three subscriptions a cluster connection holds, with `lan_addresses.subscribe` and `remote_url.subscribe`; all are given back when the connection closes |
+| `lan_addresses.*` | Follows the addresses other devices reach the cluster's machine at, and the cluster's port — the same methods and handler as the main server ([WebSocket JSON-RPC → LAN Addresses](code/websocket-rpc.md#lan-addresses)); what they make of a node is [LAN URLs](#lan-urls). The node list holds the page's one subscription, for the cards' links and the header's Connect sheet |
+| `remote_url.*` | Follows the cluster's own remote URL as the relay moves it or stops for good (`""`) — the same methods and handler as the main server ([WebSocket JSON-RPC → Following the Remote URL](code/websocket-rpc.md#following-the-remote-url)); the `auth` reply carries the first value. `App` follows it into `wsStore.remoteUrl`, which the header's Connect sheet reads |
 
 ### LAN URLs
 
@@ -584,13 +599,14 @@ location.hostname)`: the one the panel's own page was opened on, when it was
 opened over one of them, and the list's best otherwise. A phone that reached
 the cluster at `192.168.1.5` has proved that address reachable from where it
 stands; the machine's default route — the list's first — may be another
-network the phone is not on. This is also what a node's **Open** needs on a
-page opened over the LAN with no relay: `local_url` is `localhost`, which on
-the phone is the phone.
+network the phone is not on.
 
-The cluster's own addresses are meant for the same `ConnectPanel` as `web`'s
-Settings → Connect, which needs the cluster's remote URL as well;
-[connect-ui.md → The cluster panel](connect-ui.md#the-cluster-panel) says what
+A node's **Open** on a page the machine served directly (`http:`) does not
+need the list at all: it is the page's own hostname with the node's port,
+which is that same proven address on a LAN page and also covers names the list
+cannot hold (`mac.local`, MagicDNS). The list is what a *relay* page offers
+beside Open, and what the cluster's Connect sheet shows; both are in
+[connect-ui.md → The cluster panel](connect-ui.md#the-cluster-panel), with what
 the cluster has to serve first.
 
 ## Startup Output
