@@ -55,6 +55,7 @@ export default function NotesTab() {
 				<ul className="space-y-2">
 					{notes.map((note, i) => (
 						<li
+							// biome-ignore lint/suspicious/noArrayIndexKey: notes are bare strings that may repeat, and a row holds no state to lose
 							key={`${i}-${note}`}
 							className="flex items-start gap-2 rounded-lg bg-th-bg-secondary p-3"
 						>

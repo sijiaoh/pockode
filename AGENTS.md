@@ -207,6 +207,13 @@ import { Spinner, ConfirmDialog, useIsExpanded, createAuthStore, getWebSocketUrl
       that it has no business reformatting. `format` is `biome check --write` with the
       linter off, not `biome format`: import order is an assist action, so plain
       `biome format` leaves a failure that `lint` reports and cannot fix itself.
+    - What the root `biome.json` turns off, since JSON leaves no room to say why
+      there: Markdown is excluded, because nearly all of it (`docs/`, `site/`) lies
+      outside the three directories and would otherwise follow two styles;
+      `noComponentHookFactories` is off in `*.test.*`, because a component declared in
+      a test body is declared once per test, not once per render; and
+      `noSvgWithoutTitle` is off for standalone `.svg` files, which are named by the
+      `alt` or label of what shows them, never by a `<title>` inside.
     - The projects deliberately have no `lint` / `format` script of their own. A
       forwarding script would quietly check the *other* frontend too, so instead
       `pnpm run lint` inside `web/` fails with `Missing script: lint` — and pnpm's

@@ -76,6 +76,7 @@ describe("the diff library's styles in the cascade", () => {
 				<div style={{ width: 900 }}>
 					<span data-reference className="text-th-text-primary" />
 					<span data-reference-bg className="bg-th-bg-tertiary" />
+					<span data-reference-muted className="text-th-text-muted" />
 					<DiffViewer
 						fileName="a.txt"
 						hunks={[`--- a/a.txt\n+++ b/a.txt\n${hunk(10, "ten")}\n`]}
@@ -108,6 +109,13 @@ describe("the diff library's styles in the cascade", () => {
 			const themed = style("[data-reference]").color;
 			expect(getComputedStyle(bar).color).toBe(themed);
 			expect(style("[data-bar] [data-icon]").color).toBe(themed);
+			// The diff's own text is the theme's too, not the black or white
+			// the library puts on each row.
+			expect(style('[data-state="diff"]').color).toBe(themed);
+			// While the hunk header keeps its own, muted.
+			expect(style(".diff-line-hunk-content > div").color).toBe(
+				style("[data-reference-muted]").color,
+			);
 			// Our theme's `--diff-*` values beat the library's own.
 			expect(style(".diff-line-hunk-content").backgroundColor).toBe(
 				style("[data-reference-bg]").backgroundColor,

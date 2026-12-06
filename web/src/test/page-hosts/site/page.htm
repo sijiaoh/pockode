@@ -9,12 +9,13 @@
 <a id="up" href="../up.htm">Up</a>
 <a id="outside" href="http://{{OTHER}}/src/test/page-hosts/landed.htm">Outside</a>
 <script>
-	addEventListener("message", function (e) {
-		var d = e.data || {};
+	addEventListener("message", (e) => {
+		const d = e.data || {};
+		// biome-ignore lint/suspicious/noGlobalAssign: assigning location is one of the ways a page navigates
 		if (d.go) location = d.go;
 		if (d.click) document.getElementById(d.click).click();
 		if (d.submit) {
-			var f = document.createElement("form");
+			const f = document.createElement("form");
 			f.method = "get";
 			f.action = d.submit;
 			document.body.appendChild(f);
@@ -22,12 +23,12 @@
 		}
 		if (d.open) open(d.open, "_self");
 		if (d.embed) {
-			var frame = document.createElement("iframe");
+			const frame = document.createElement("iframe");
 			frame.src = d.embed;
 			document.body.appendChild(frame);
 		}
 		if (d.post) {
-			for (var w = window; w !== w.parent; w = w.parent) {
+			for (let w = window; w !== w.parent; w = w.parent) {
 				w.parent.postMessage(d.post, "*");
 			}
 		}

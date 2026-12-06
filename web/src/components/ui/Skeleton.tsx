@@ -24,7 +24,6 @@ export default function Skeleton({ className, animated = true, label }: Props) {
 	// inside buttons and paragraphs, neither of which may contain a `<div>`.
 	const classes = `block ${animated ? "animate-pulse " : ""}bg-th-text-muted/20 ${className}`;
 	return label ? (
-		// biome-ignore lint/a11y/useSemanticElements: not a form output; role="status" is here to name the value being waited on
 		<span role="status" aria-label={label} className={classes} />
 	) : (
 		<span aria-hidden="true" className={classes} />

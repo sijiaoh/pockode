@@ -50,7 +50,7 @@ export function sendAgainMessage(
 	const last = messages.at(-1);
 	if (!last || !failedOnRefusal(last)) return undefined;
 	const asked = messages.findLast((message) => message.role === "user");
-	if (!asked || asked.role !== "user") return undefined;
+	if (asked?.role !== "user") return undefined;
 	const isTarget =
 		last.id === target.messageId ||
 		(target.askedSeq !== undefined && asked.anchorSeq === target.askedSeq);

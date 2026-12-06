@@ -67,7 +67,6 @@ export function RunningGlyph({
 	muted?: boolean;
 }) {
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: not a form's output, as in Spinner itself
 		<span
 			role="status"
 			aria-label={label}

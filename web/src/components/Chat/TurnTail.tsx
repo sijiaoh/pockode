@@ -466,7 +466,6 @@ function TurnTail({ messageId, writing, placeholder, awaitedFetch }: Props) {
 			    is up: announced when it appears, not on every switch between
 			    working and thinking, which codex makes around almost every call. */}
 			{writing && (
-				// biome-ignore lint/a11y/useSemanticElements: a live announcement, not a form output
 				<span role="status" className="sr-only">
 					{shown && announceable ? ACTIVITY_VIEW.running.ariaLabel : ""}
 				</span>

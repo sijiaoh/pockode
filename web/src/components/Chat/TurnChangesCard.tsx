@@ -169,8 +169,7 @@ function FileBody({
 			    there is nothing to compose a net diff from that could be trusted. */}
 			{file.edits.map((edit, index) => (
 				<EditSection
-					// The run alone does not tell edits apart: a Codex payload may list
-					// one path twice.
+					// biome-ignore lint/suspicious/noArrayIndexKey: the run alone does not tell edits apart (a Codex payload may list one path twice), and a run's edits never reorder
 					key={`${edit.run.id}:${index}`}
 					edit={edit}
 					index={index}

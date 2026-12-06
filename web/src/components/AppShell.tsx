@@ -1080,7 +1080,6 @@ function AppShell() {
 		}
 
 		return (
-			// biome-ignore lint/a11y/useSemanticElements: loading indicator is not a form output
 			<div
 				className="flex min-h-dvh items-center justify-center bg-th-bg-primary"
 				role="status"

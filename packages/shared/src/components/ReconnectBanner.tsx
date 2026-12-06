@@ -65,7 +65,6 @@ export function ReconnectBanner({
 	}
 
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: status banner is not a form output
 		<div
 			className="flex items-center justify-center gap-2 bg-th-accent/20 px-4 py-1 text-sm text-th-text-primary"
 			role="status"

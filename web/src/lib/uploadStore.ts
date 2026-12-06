@@ -289,7 +289,7 @@ function mayHaveLeftFiles(folder: FolderUpload | undefined): boolean {
  */
 function reportProgress(id: string, fraction: number): void {
 	const item = itemById(id);
-	if (!item || item.status !== "uploading") return;
+	if (item?.status !== "uploading") return;
 	// The end is always kept, whatever it rounds to: a body sent in full is
 	// what tells a folder the server may have stored it (mayHoldUnreported).
 	if (
@@ -656,7 +656,7 @@ export const uploadActions = {
 		// file; a count that moves in steps reads just as well (reportProgress).
 		if (readCount % READ_COUNT_STEP !== 0) return;
 		const item = folderItem(id);
-		if (!item || item.status !== "reading") return;
+		if (item?.status !== "reading") return;
 		patchItem(id, { folder: { ...item.folder, readCount } });
 	},
 
@@ -670,7 +670,7 @@ export const uploadActions = {
 	 */
 	holdFolder: (id: string, contents: FolderContents): boolean => {
 		const item = folderItem(id);
-		if (!item || item.status !== "reading") return false;
+		if (item?.status !== "reading") return false;
 		controllers.delete(id);
 		patchItem(id, {
 			status: "held",
@@ -710,7 +710,7 @@ export const uploadActions = {
 		changes: { name?: string; overwrite?: boolean } = {},
 	) => {
 		const item = itemById(id);
-		if (!item || item.status !== "held") return;
+		if (item?.status !== "held") return;
 		patchItem(id, { ...changes, status: "queued" });
 		pump();
 	},
