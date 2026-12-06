@@ -56,6 +56,7 @@ Method names use the `namespace.method` format with namespaces.
 | `port_preview.*` | app | `ws/rpc_port_preview.go` |
 | `raw.*` | app | `ws/rpc_raw.go` |
 | `remote_url.*` | app | `ws/rpc_remote_url.go` |
+| `lan_addresses.*` | app | `ws/rpc_lan_addresses.go` |
 
 - **worktree scope**: Methods bound to the current worktree
 - **app scope**: Methods independent of any worktree

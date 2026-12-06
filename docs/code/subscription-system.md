@@ -1441,7 +1441,7 @@ places, and that the names never say "loading" where nothing is loading.
 | SessionDetail | 64 | Same store events as SessionList; see [above](#why-a-session-is-two-subscriptions) |
 | Settings | 16 | Low frequency; settings rarely change |
 | CLILogin, CLIUpdate | none | A set of CLIs with a pending change instead of a queue (`watch/cli_record.go`): every notification is the whole sign-in or update as it is when sent, so changes collapse and none is ever dropped ([cli-auth.md](cli-auth.md#signing-in), [cli-update.md](cli-update.md#the-rpc)) |
-| RemoteURL, CloudLink | 1 (wake only) | No queue (`watch/latest.go`): the value is read when sent, so a dropped wake loses nothing ([watcher.md](../watcher.md#event-driven)) |
+| RemoteURL, LANAddress, CloudLink | 1 (wake only) | No queue (`watch/latest.go`): the value is read when sent, so a dropped wake loses nothing ([watcher.md](../watcher.md#event-driven)) |
 
 These values were chosen empirically. The key insight: buffer overflow triggers full sync, which is more expensive than the incremental update but still correct. Thus, buffers should be large enough to handle typical bursts, but not so large that they consume excessive memory.
 

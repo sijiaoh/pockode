@@ -60,6 +60,7 @@ A preview login is an ordinary app session: it expires after 30 days unused, end
 - **Previews cannot call or frame each other.** `-5173` and `-8080` are different origins. A frontend that fetches its API on another port directly is refused (403); route it through the dev server's own proxy instead (Vite's `server.proxy`), which never leaves the machine and is unaffected.
 - **No page can embed a preview in a frame**, the Pockode app included. A preview framing itself (a Storybook canvas) is fine.
 - **Links into a preview work; requests from other pages do not.** Every user's app and previews share the relay domain, so any request a preview did not make itself — fetches, scripts, images, form posts, WebSockets — is refused, except for plain link navigation.
+- **Previews go through the relay only.** There is no LAN form of a preview: an app opened at its LAN address ([LAN Addresses](code/websocket-rpc.md#lan-addresses)) still previews through the relay while the relay is running, and has no previews when it is not. This is by design: a preview is told apart by its own host under the relay's domain (`-<port>` in the first label), and its login cookie is a `__Host-` `Secure` cookie, which a plain-HTTP address cannot hold.
 - **A slow first response is a 502.** The local server has 30 s to start answering. A dev server compiling a route on first request can exceed it; reloading usually succeeds.
 
 ## When Something Goes Wrong

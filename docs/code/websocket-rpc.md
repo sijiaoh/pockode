@@ -50,6 +50,7 @@ Method names are organized using the `namespace.method` format, solving two prob
 | `port_preview.*` | app | `ws/rpc_port_preview.go` |
 | `raw.*` | app | `ws/rpc_raw.go` |
 | `remote_url.*` | app | `ws/rpc_remote_url.go` |
+| `lan_addresses.*` | app | `ws/rpc_lan_addresses.go`; a cluster serves the same methods from `cluster/ws.go` ([below](#lan-addresses)) |
 | `server.*` | app | `ws/rpc_server.go` and `ws/rpc_server_update.go`; a cluster serves the same methods from `cluster/ws.go` |
 
 `auth` and `ping` take no namespace: `auth` opens every connection
@@ -322,6 +323,49 @@ the snapshot and every notification into `wsStore.remoteUrl`, which is what
 keeps the value instead of clearing it: opening a preview needs no connection,
 and clearing would flicker the entry away on every reconnect. The snapshot that
 follows the reconnect replaces it.
+
+### LAN Addresses
+
+Both servers listen on every interface, so a phone on the same Wi-Fi can
+already open them; what it lacks is the address. `lan_addresses.subscribe`
+takes the usual `{ id }` and answers `{ addresses, port }`;
+`lan_addresses.changed` carries `{ id, addresses, port }` whenever the list
+changes. Each address is `{ ip, interface, kind }` with `kind` one of `lan`,
+`tailscale`, `vpn`. The list is best first and `[]`, never absent, on no
+network. Which addresses are offered — IPv4 only, no container bridges, no
+link-local, no `hostname.local` — and why is the package comment of
+`server/internal/lanaddr`.
+
+The port is sent beside the list because a URL needs both and the page cannot
+read it from its own location when it was reached through the relay. A client
+builds each URL with `lanUrl` from `@pockode/shared` (`http://<ip>:<port>`);
+the types are there too, so that web-cluster reads the same shape. A cluster
+serves this namespace for its own machine, with its own port, through the same
+`ws.LANAddresses`; how a node's LAN URL follows from it is
+[Cluster Mode → LAN URLs](../cluster.md#lan-urls).
+
+Push rather than a one-off request, because the addresses move under an open
+screen — a DHCP lease, another Wi-Fi network, a VPN coming up — and a QR code
+for a dead address is the failure this exists to prevent. No OS offers a
+portable interface-change event, so a `lanaddr.Monitor` per process polls every
+5 s and wakes the watcher (`watch/latest.go`, as for the remote URL, including
+the resend after the reply); a subscribe reads the interfaces afresh, so a
+screen that opens is current even between polls. A change of order alone is a
+change: the first address is the one a client offers.
+
+Both frontends follow it only while a screen needs it
+(`useLanAddressesSubscription` in each, which holds the read locally rather
+than in `wsStore`). A reset keeps the list on screen; the next snapshot
+replaces it.
+
+A LAN URL is plain HTTP, so the page it opens is not a secure context. That is
+a path the app already runs on, not a new one: what the browser withholds there
+and what stands in for it is documented where each is used —
+`crypto.randomUUID` ([subscription-system.md](subscription-system.md#why-the-id-is-generated-by-hand-without-cryptorandomuuid)),
+`crypto.subtle` ([authentication.md](authentication.md#why-the-browser-does-not-hash-the-password)), the clipboard
+([cli-login-ui.md](../cli-login-ui.md#copying)). Port previews are not among
+the things a LAN URL gives: a preview is a host under the relay's domain and
+exists only while the relay does ([port-preview.md](../port-preview.md#limitations)).
 
 ### Frontend Implementation Pattern
 
@@ -665,6 +709,7 @@ This pattern ensures:
 | `work.detail.subscribe` | ✅ Full details, with `children` / `parent` / `schedule` | `onSubscribed` replaces state |
 | `settings.subscribe` | ✅ Full settings | `onSubscribed` replaces state |
 | `remote_url.subscribe` | ✅ Current remote URL | `onSubscribed` replaces state; a reset keeps it ([why](#following-the-remote-url)) |
+| `lan_addresses.subscribe` | ✅ Current addresses and port | `onSubscribed` replaces state; a reset keeps it ([LAN addresses](#lan-addresses)) |
 | `cli_profile.subscribe` | ✅ Every CLI's profile list and availability | `onSubscribed` replaces state |
 | `agent_role.list.subscribe` | ✅ Full list | `onSubscribed` replaces state |
 | `schedule.list.subscribe` | ✅ Full list, each with its latest run | `onSubscribed` replaces state |
