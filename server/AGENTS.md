@@ -68,6 +68,7 @@ git/                    # Git 操作
 htmlpage/               # 代理在聊天里画的页面（html_render 等）：按 session 存不可变快照，id 为 p1、p2…；结果记录上的 html_page 由 process 打上；页面发给代理的 action（`Action` / `ActionText`，chat.html_action 用）也在这里（见 docs/code/work-system.md#rendering-tool）
 internal/cmd/marketingbanner/  # 打印启动横幅供营销视频截取（不是服务器的一部分；放在本模块里是为了让 CI 的 vet/build 覆盖它，见 docs/marketing-assets.md §3.3）
 internal/cmd/thirdpartynotices/  # 打印服务器二进制的第三方许可声明：按 `go list -deps` 得出的实际链接模块 + Go 标准库 + 手工条目（`manual.go`，fzf 移植）；许可证无法识别时非零退出（不是服务器的一部分，licensecheck 不进二进制；来龙去脉与报错处理见 scripts/README.md「Third-party notices」）
+internal/lanaddr/       # 其他设备能连到本机的地址（只给 IPv4，排除容器/VM 桥与 link-local，按 lan → tailscale → vpn 排序）与每进程一个、5 秒轮询的 Monitor；经 `lan_addresses.*` 推给前端（见 docs/code/websocket-rpc.md#lan-addresses）
 localapi/               # 本机代码凭 server.json token 调用的路由（`/api/pockode-local/*`：集群取一次性 app 登录 ticket）+ 与 MCP API 共用的 token 校验
 logger/                 # 结构化日志 (slog)
 mcp/                    # MCP：stdio 代理客户端 + 服务端 Executor/APIHandler

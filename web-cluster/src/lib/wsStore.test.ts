@@ -733,25 +733,27 @@ describe("wsStore restartServer", () => {
 	});
 });
 
-describe("wsStore cloud_link subscription", () => {
-	/** Answers the next `cloud_link.subscribe` the socket sends with `status`. */
-	function answerSubscribe(status: unknown) {
-		const ws = currentMockWs;
-		const calls = ws?.send.mock.calls ?? [];
-		const frame = calls
-			.map(([data]) => JSON.parse(String(data)))
-			.findLast((f) => f.method === "cloud_link.subscribe");
-		ws?.simulateMessage({ jsonrpc: "2.0", id: frame.id, result: { status } });
-		return frame.params.id as string;
-	}
+/** Answers the last `method` request the socket sent with `result`. */
+function answerSubscribe(method: string, result: unknown) {
+	const ws = currentMockWs;
+	const calls = ws?.send.mock.calls ?? [];
+	const frame = calls
+		.map(([data]) => JSON.parse(String(data)))
+		.findLast((f) => f.method === method);
+	ws?.simulateMessage({ jsonrpc: "2.0", id: frame.id, result });
+	return frame.params.id as string;
+}
 
+describe("wsStore cloud_link subscription", () => {
 	it("routes cloud_link.changed to the subscription it names, and only while its connection lives", async () => {
 		const useWSStore = await connectAndAuth();
 		const callback = vi.fn();
 		const subscribed = useWSStore
 			.getState()
 			.actions.cloudLinkSubscribe(callback);
-		const id = answerSubscribe({ credential: "none" });
+		const id = answerSubscribe("cloud_link.subscribe", {
+			status: { credential: "none" },
+		});
 		await expect(subscribed).resolves.toEqual({
 			id,
 			status: { credential: "none" },
@@ -780,6 +782,50 @@ describe("wsStore cloud_link subscription", () => {
 		currentMockWs?.simulateMessage({
 			jsonrpc: "2.0",
 			method: "cloud_link.changed",
+			params: changed,
+		});
+		expect(callback).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("wsStore lan_addresses subscription", () => {
+	const WIFI = { ip: "192.168.1.5", interface: "en0", kind: "lan" };
+	const ETHERNET = { ip: "10.0.0.7", interface: "en7", kind: "lan" };
+
+	it("routes lan_addresses.changed to its subscription and stops after unsubscribe", async () => {
+		const useWSStore = await connectAndAuth();
+		const callback = vi.fn();
+		const subscribed = useWSStore
+			.getState()
+			.actions.lanAddressesSubscribe(callback);
+		const id = answerSubscribe("lan_addresses.subscribe", {
+			addresses: [WIFI],
+			port: 9871,
+		});
+		await expect(subscribed).resolves.toEqual({
+			id,
+			lan: { addresses: [WIFI], port: 9871 },
+		});
+
+		const changed = { id, addresses: [ETHERNET, WIFI], port: 9871 };
+		currentMockWs?.simulateMessage({
+			jsonrpc: "2.0",
+			method: "lan_addresses.changed",
+			params: changed,
+		});
+		// The two namespaces do not cross, even under the same id.
+		currentMockWs?.simulateMessage({
+			jsonrpc: "2.0",
+			method: "cloud_link.changed",
+			params: { id, status: { credential: "none" } },
+		});
+		expect(callback).toHaveBeenCalledTimes(1);
+		expect(callback).toHaveBeenCalledWith(changed);
+
+		void useWSStore.getState().actions.lanAddressesUnsubscribe(id);
+		currentMockWs?.simulateMessage({
+			jsonrpc: "2.0",
+			method: "lan_addresses.changed",
 			params: changed,
 		});
 		expect(callback).toHaveBeenCalledTimes(1);

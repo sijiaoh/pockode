@@ -22,6 +22,7 @@ import (
 	"github.com/pockode/server/command"
 	"github.com/pockode/server/contents"
 	"github.com/pockode/server/filetransfer"
+	"github.com/pockode/server/internal/lanaddr"
 	"github.com/pockode/server/internal/restart"
 	"github.com/pockode/server/logger"
 	"github.com/pockode/server/password"
@@ -84,6 +85,7 @@ type RPCHandler struct {
 	version               string
 	remoteURL             func() string // live: renewing the relay credentials can change it
 	remoteURLWatcher      *watch.RemoteURLWatcher
+	lanAddresses          *LANAddresses
 	previewTickets        PreviewTickets
 	loginTickets          LoginTickets
 	rawCapabilities       RawCapabilities
@@ -126,7 +128,7 @@ type RPCHandler struct {
 	instance string
 }
 
-func NewRPCHandler(password string, passwordGuard *authguard.Guard, sessions SessionStore, version string, remoteURL func() string, previewTickets PreviewTickets, loginTickets LoginTickets, rawCapabilities RawCapabilities, devMode bool, commandStore *command.Store, worktreeManager *worktree.Manager, settingsStore *settings.Store, workStore work.Store, workOps *work.Operations, workEngine *work.Engine, agentRoleStore agentrole.Store, scheduleStore schedule.Store, scheduler *schedule.Scheduler, cliAuth *cliauth.Service, cliProfiles *cliprofile.Store, cliUpdate *cliupdate.Service, cloudLink *cloudlogin.Service, restarter *restart.Restarter, updater *Updater) *RPCHandler {
+func NewRPCHandler(password string, passwordGuard *authguard.Guard, sessions SessionStore, version string, remoteURL func() string, lanAddresses func() ([]lanaddr.Address, error), port int, previewTickets PreviewTickets, loginTickets LoginTickets, rawCapabilities RawCapabilities, devMode bool, commandStore *command.Store, worktreeManager *worktree.Manager, settingsStore *settings.Store, workStore work.Store, workOps *work.Operations, workEngine *work.Engine, agentRoleStore agentrole.Store, scheduleStore schedule.Store, scheduler *schedule.Scheduler, cliAuth *cliauth.Service, cliProfiles *cliprofile.Store, cliUpdate *cliupdate.Service, cloudLink *cloudlogin.Service, restarter *restart.Restarter, updater *Updater) *RPCHandler {
 	settingsWatcher := watch.NewSettingsWatcher(settingsStore)
 	settingsWatcher.Start()
 
@@ -185,6 +187,7 @@ func NewRPCHandler(password string, passwordGuard *authguard.Guard, sessions Ses
 		instance:              uuid.NewString(),
 		remoteURL:             remoteURL,
 		remoteURLWatcher:      remoteURLWatcher,
+		lanAddresses:          NewLANAddresses(lanAddresses, port),
 		previewTickets:        previewTickets,
 		loginTickets:          loginTickets,
 		rawCapabilities:       rawCapabilities,
@@ -232,6 +235,7 @@ func (h *RPCHandler) Stop() {
 	h.cliProfileWatcher.Stop()
 	h.cliUpdateWatcher.Stop()
 	h.remoteURLWatcher.Stop()
+	h.lanAddresses.Stop()
 	h.cloudLink.Stop()
 }
 
@@ -240,6 +244,13 @@ func (h *RPCHandler) Stop() {
 // moves or remote access ends; it never blocks.
 func (h *RPCHandler) RemoteURLChanged() {
 	h.remoteURLWatcher.Changed()
+}
+
+// LANAddressesChanged pushes this machine's LAN addresses to every client
+// following them. It is the onChange of the lanaddr.Monitor whose Addresses
+// the handler was built with; it never blocks.
+func (h *RPCHandler) LANAddressesChanged() {
+	h.lanAddresses.Changed()
 }
 
 // clientCompression negotiates permessage-deflate with the browser.
@@ -630,6 +641,12 @@ func (h *rpcMethodHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req 
 		return
 	case "remote_url.unsubscribe":
 		h.handleWatcherUnsubscribe(ctx, conn, req, h.remoteURLWatcher, "remote url")
+		return
+	case "lan_addresses.subscribe":
+		h.lanAddresses.HandleSubscribe(ctx, conn, req, h.state.getNotifier(), h.state.subscriptions, h.log)
+		return
+	case "lan_addresses.unsubscribe":
+		h.lanAddresses.HandleUnsubscribe(ctx, conn, req, h.state.subscriptions, h.log)
 		return
 	case "settings.subscribe":
 		h.handleSettingsSubscribe(ctx, conn, req)

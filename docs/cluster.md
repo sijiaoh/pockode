@@ -563,7 +563,30 @@ After authentication:
 | `node.cleanup` | Removes a stale node's leftover `server.json` (params: `{id}`); returns the node's status |
 | `node.restart` | Asks a running node to restart itself into the installed executable (params: `{id}`); returns the node's status — `restarting` — once it has been asked. Refusals and the status it reports meanwhile: [Restarting from the cluster](#restarting-from-the-cluster) |
 | `node.login_ticket` | Fetches a one-time login to a running node's web app from the node itself (params: `{id}`; result `{ticket}`), so the browser the panel opens on it skips the node password. Contract and refusals: [WebSocket JSON-RPC → Logging In from the Cluster](code/websocket-rpc.md#logging-in-from-the-cluster) |
-| `cloud_link.*` | Links this machine to a cloud account, or unlinks it, with the cluster running the device flow against its own `-cloud-url` — the same methods and handler as the main server ([Cloud Account Linking](code/cloud-account.md#the-cloud_link-rpc)); the header's cloud button is their client. `cloud_link.subscribe` is the one subscription a cluster connection holds; it is given back when the connection closes |
+| `cloud_link.*` | Links this machine to a cloud account, or unlinks it, with the cluster running the device flow against its own `-cloud-url` — the same methods and handler as the main server ([Cloud Account Linking](code/cloud-account.md#the-cloud_link-rpc)); the header's cloud button is their client. `cloud_link.subscribe` is one of the two subscriptions a cluster connection holds; both are given back when the connection closes |
+| `lan_addresses.*` | Follows the addresses other devices reach the cluster's machine at, and the cluster's port — the same methods and handler as the main server ([WebSocket JSON-RPC → LAN Addresses](code/websocket-rpc.md#lan-addresses)); what they make of a node is [LAN URLs](#lan-urls) |
+
+### LAN URLs
+
+A node is a process on the cluster's machine, listening on every interface as
+the cluster does, so the machine's addresses are the node's too: a node's LAN
+URL is `lanUrl(address, node.status.port)` for an address from the cluster's
+`lan_addresses.subscribe`, and the cluster's own is the same address with the
+`port` that subscription carries. Nodes report no addresses of their own and
+`NodeStatus` carries none: there is one machine and one `lanaddr.Monitor`, in
+the cluster, and an address list folded into each status would go stale in
+every `node.list` the panel holds between polls while the subscription is
+pushed. A node has a LAN URL only while it has a port, which is while it is
+running.
+
+Which address to offer first is `preferredLanAddress(addresses,
+location.hostname)`: the one the panel's own page was opened on, when it was
+opened over one of them, and the list's best otherwise. A phone that reached
+the cluster at `192.168.1.5` has proved that address reachable from where it
+stands; the machine's default route — the list's first — may be another
+network the phone is not on. This is also what a node's **Open** needs on a
+page opened over the LAN with no relay: `local_url` is `localhost`, which on
+the phone is the phone.
 
 ## Startup Output
 

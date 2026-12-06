@@ -35,6 +35,7 @@ import (
 	"github.com/pockode/server/git"
 	"github.com/pockode/server/htmlpage"
 	"github.com/pockode/server/internal/fsperm"
+	"github.com/pockode/server/internal/lanaddr"
 	"github.com/pockode/server/internal/netutil"
 	"github.com/pockode/server/internal/pathutil"
 	"github.com/pockode/server/internal/restart"
@@ -616,7 +617,11 @@ Flags:
 	if cloudCredentials != nil {
 		cloudLinks = cloudlogin.NewService(cloudURL, cloudCredentials, cloudlogin.RelayOf(relayManager), slog.Default())
 	}
-	wsHandler = ws.NewRPCHandler(cred.Password, passwordGuard, sessions, version, remoteURL, previewTickets, appLoginTickets, rawHandler, devMode, commandStore, worktreeManager, settingsStore, workStore, workOps, workEngine, agentRoleStore, scheduleStore, scheduler, cliAuth, cliProfiles, cliUpdate, cloudLinks, restarter, updater)
+	// Polls the network interfaces for the LAN URLs clients offer; started
+	// only once wsHandler, which its onChange wakes, is assigned.
+	lanMonitor := lanaddr.NewMonitor(func() { wsHandler.LANAddressesChanged() })
+	wsHandler = ws.NewRPCHandler(cred.Password, passwordGuard, sessions, version, remoteURL, lanMonitor.Addresses, port, previewTickets, appLoginTickets, rawHandler, devMode, commandStore, worktreeManager, settingsStore, workStore, workOps, workEngine, agentRoleStore, scheduleStore, scheduler, cliAuth, cliProfiles, cliUpdate, cloudLinks, restarter, updater)
+	lanMonitor.Start()
 
 	if relayManager != nil {
 		url, err := relayManager.Start(context.Background())
@@ -682,6 +687,7 @@ Flags:
 		// its replacement (or its replacement awaited), so closing them does
 		// not wait out its timeout on a handler still installing.
 		updater.Close()
+		lanMonitor.Stop()
 		wsHandler.Stop()
 		// Before the worktree manager: a firing in progress is still starting
 		// a session through it.

@@ -4,6 +4,8 @@ import {
 	type CloudLinkChangedNotification,
 	type CloudLinkStatus,
 	type ConnectionLiveness,
+	type LanAddresses,
+	type LanAddressesChangedNotification,
 	restartRefusedReason,
 	UPDATE_RPC_TIMEOUT_MS,
 	type UpdateCandidate,
@@ -348,6 +350,11 @@ export interface WatchActions {
 		callback: (params: CloudLinkChangedNotification) => void,
 	) => Promise<WatchSubscribeResult<CloudLinkStatus>>;
 	cloudLinkUnsubscribe: (id: string) => Promise<void>;
+	/** This machine's LAN addresses and the port, as they are now. */
+	lanAddressesSubscribe: (
+		callback: (params: LanAddressesChangedNotification) => void,
+	) => Promise<WatchSubscribeResult<LanAddresses>>;
+	lanAddressesUnsubscribe: (id: string) => Promise<void>;
 }
 
 type RPCActions = ConnectionActions &
@@ -507,6 +514,10 @@ const cloudLinkWatchCallbacks = new Map<
 	string,
 	(params: CloudLinkChangedNotification) => void
 >();
+const lanAddressesWatchCallbacks = new Map<
+	string,
+	(params: LanAddressesChangedNotification) => void
+>();
 
 /**
  * Clear worktree-scoped watch subscriptions. Called when switching worktrees.
@@ -547,6 +558,7 @@ function clearAllWatchSubscriptions(): void {
 	cliUpdateWatchCallbacks.clear();
 	remoteUrlWatchCallbacks.clear();
 	cloudLinkWatchCallbacks.clear();
+	lanAddressesWatchCallbacks.clear();
 }
 
 /**
@@ -1009,6 +1021,11 @@ const watchNotificationHandlers: Record<string, WatchNotificationHandler> = {
 	"remote_url.changed": (params) => {
 		const changedParams = params as RemoteUrlChangedNotification;
 		remoteUrlWatchCallbacks.get(changedParams.id)?.(changedParams);
+		return true;
+	},
+	"lan_addresses.changed": (params) => {
+		const changedParams = params as LanAddressesChangedNotification;
+		lanAddressesWatchCallbacks.get(changedParams.id)?.(changedParams);
 		return true;
 	},
 	"cloud_link.changed": (params) => {
@@ -1929,6 +1946,25 @@ export const useWSStore = create<WSState>((set, get) => ({
 
 		cloudLinkUnsubscribe: (id: string) =>
 			closeSubscription("cloud_link.unsubscribe", id, cloudLinkWatchCallbacks),
+
+		lanAddressesSubscribe: async (
+			callback: (params: LanAddressesChangedNotification) => void,
+		) => {
+			const { id, result } = await openSubscription(
+				"lan_addresses.subscribe",
+				{},
+				lanAddressesWatchCallbacks,
+				callback,
+			);
+			return { id, initial: result as LanAddresses };
+		},
+
+		lanAddressesUnsubscribe: (id: string) =>
+			closeSubscription(
+				"lan_addresses.unsubscribe",
+				id,
+				lanAddressesWatchCallbacks,
+			),
 
 		// Spread namespace-specific actions
 		...agentActions,
