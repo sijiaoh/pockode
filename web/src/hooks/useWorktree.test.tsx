@@ -16,7 +16,10 @@ const route = vi.hoisted(() => ({
 	search: {} as Record<string, string>,
 	navigate: vi.fn(),
 }));
-vi.mock("@tanstack/react-router", () => ({
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+	replaceEqualDeep: (
+		await importOriginal<typeof import("@tanstack/react-router")>()
+	).replaceEqualDeep,
 	useNavigate: () => route.navigate,
 	useMatch: ({ from }: { from: string }) =>
 		from === route.from
