@@ -22,8 +22,8 @@ const WAIT_TIMEOUT_MS = 5_000;
 
 /**
  * Runner tuning shared by every frontend Vitest config, the jsdom entries and
- * `web`'s real-browser one alike — there `maxWorkers` caps how many test files
- * run at once per browser.
+ * `web`'s real-browser one alike — there `maxWorkers` caps how many test pages
+ * are open at once across all the browsers, which share it between them.
  *
  * Lives outside `src` because it needs Node types, which the browser package
  * deliberately does not have — the same reason `web/vitest.setup.ts` sits
@@ -31,11 +31,12 @@ const WAIT_TIMEOUT_MS = 5_000;
  *
  * Plain JavaScript, unlike everything else here, because a `vitest.config.ts`
  * is not part of the bundle it configures: vite bundles the config file but
- * leaves bare imports external, so node itself loads this one. Node only strips
- * types from 22.18 on, while the frontends' `engines` admit any 22, so a `.ts`
- * here fails the whole suite at startup on an older 22 even though it passes
- * on the node `.node-version` pins. There is no type syntax to lose —
- * `erasableSyntaxOnly` already rules it out for the configs that import this.
+ * leaves bare imports external, so node itself loads this one. That was forced
+ * while the frontends' `engines` admitted a 22 older than 22.18, the first to
+ * strip types; their floor is now 22.22.2 (jsdom's), so a `.ts` would load
+ * everywhere they admit — staying JavaScript is now a choice, not a constraint.
+ * There is no type syntax to lose — `erasableSyntaxOnly` already rules it out
+ * for the configs that import this.
  */
 export const vitestRuntimeOptions = {
 	/**

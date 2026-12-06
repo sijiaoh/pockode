@@ -23,8 +23,9 @@ dist-ssr
 *.sln
 *.sw?
 
-# Vitest browser mode drops a screenshot beside every failing *.browser.test
-__screenshots__
+# Vitest browser mode's attachments, among them a screenshot of every failing
+# *.browser.test (under .vitest/attachments/failure-screenshots)
+.vitest
 
 # Output of the streaming-cost benchmark (vitest.bench.config.ts)
 bench-results

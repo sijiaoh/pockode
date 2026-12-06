@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Plugin } from "vite";
-import { otherHost } from "./src/test/testServerHosts";
+import { otherHost } from "./src/test/testServerHosts.ts";
 
 const HERE = new URL("./src/test/page-hosts/", import.meta.url);
 

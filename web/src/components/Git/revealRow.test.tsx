@@ -1,10 +1,12 @@
 import { render } from "@testing-library/react";
 import { useRef } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { scrollSpanIntoView, useRevealLitRow } from "./revealRow";
 
 // jsdom lays nothing out, so the scroller's height and offset are given here;
 // that the rows really end up on screen is HistoryList.browser.test.tsx's.
+// The scroller is still put in the document: a detached element has no
+// computed style, so the pinned header would not read as sticky.
 
 /** A 200px-tall scroller, scrolled to `scrollTop`, over 2000px of content. */
 function makeScroller(scrollTop: number, pinnedHeight = 0) {
@@ -23,6 +25,8 @@ function makeScroller(scrollTop: number, pinnedHeight = 0) {
 		Object.defineProperty(header, "offsetHeight", { value: pinnedHeight });
 		scroller.append(header);
 	}
+	document.body.append(scroller);
+	onTestFinished(() => scroller.remove());
 	return scroller;
 }
 

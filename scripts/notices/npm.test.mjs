@@ -62,6 +62,7 @@ test("a package's notice is its declared license and every license file", () => 
 			LICENSE: "Apache text\r\n",
 			"LICENSE.md": "Apache text",
 			NOTICE: "Copyright A\n",
+			"THIRD-PARTY-LICENSE": "Derived from B\n",
 			"README.md": "no",
 			"license-update.mjs": "code",
 			"LICENSES/MIT.txt": "a directory",
@@ -75,6 +76,7 @@ test("a package's notice is its declared license and every license file", () => 
 		files: [
 			{ name: "LICENSE", text: "Apache text" },
 			{ name: "NOTICE", text: "Copyright A" },
+			{ name: "THIRD-PARTY-LICENSE", text: "Derived from B" },
 		],
 	});
 	const legacy = fixture(
@@ -153,11 +155,35 @@ test("the notices are sorted by name, then version", () => {
 	]);
 });
 
-/** Runs the collector over a fake bundle, as Rollup would at generateBundle. */
-function collect(viteRoot, bundle, watchFiles = []) {
+/**
+ * Runs the collector over a fake build: `moduleIds` are what the bundler
+ * loaded, `watchFiles` what another plugin asked it to watch — Tailwind, for
+ * the stylesheets it inlines — and `bundle` what it wrote.
+ */
+function collect(viteRoot, bundle, { moduleIds = [], watchFiles = [] } = {}) {
 	const collector = shippedPackages(viteRoot);
+	// Both hook shapes Vite accepts, a bare function and an object with a
+	// handler, each asking for half of the files.
+	const half = Math.ceil(watchFiles.length / 2);
+	const asFunction = {
+		load() {
+			for (const file of watchFiles.slice(0, half)) this.addWatchFile(file);
+		},
+	};
+	const asObject = {
+		transform: {
+			handler() {
+				for (const file of watchFiles.slice(half)) this.addWatchFile(file);
+			},
+		},
+	};
+	collector.plugin.configResolved({
+		plugins: [asFunction, asObject, collector.plugin],
+	});
+	asFunction.load.call({ addWatchFile() {} });
+	asObject.transform.handler.call({ addWatchFile() {} });
 	collector.plugin.generateBundle.call(
-		{ getWatchFiles: () => watchFiles },
+		{ getModuleIds: () => moduleIds[Symbol.iterator]() },
 		{},
 		bundle,
 	);
@@ -176,10 +202,14 @@ const chunk = (modules) => ({
 	),
 });
 
-test("only packages with code left in a chunk ship, plus Vite for its helpers", () => {
+test("only packages with code left in a chunk ship, plus Vite and its bundler for their helpers", () => {
 	const app = join(TMP, "app");
 	const nm = join(app, "node_modules");
 	const vite = dirname(write(join(nm, "vite/package.json"), "{}"));
+	// Where pnpm puts a dependency of Vite's: beside it, not in the app's reach.
+	const rolldown = dirname(
+		write(join(nm, "vite/node_modules/rolldown/package.json"), "{}"),
+	);
 	const kept = write(join(nm, "kept/index.js"), "");
 	const shaken = write(join(nm, "shaken/index.js"), "");
 	const own = write(join(app, "src/main.js"), "");
@@ -189,9 +219,10 @@ test("only packages with code left in a chunk ship, plus Vite for its helpers", 
 			[shaken]: 0,
 			[own]: 5,
 			"\0vite/preload-helper.js": 3,
+			"\0rolldown/runtime.js": 4,
 		}),
 	});
-	assert.deepEqual(roots, [join(nm, "kept"), vite]);
+	assert.deepEqual(roots, [join(nm, "kept"), vite, rolldown]);
 	assert.deepEqual(problems, []);
 });
 
@@ -254,12 +285,14 @@ test("Tailwind's stylesheets and the packages they @plugin ship", () => {
 		join(app, "src/index.css"),
 		'@source "../lib/*.tsx";\n@plugin "@tw/typography";\n/**/@import "tailwindcss";\n@import "@ws/shared/fonts.css";\n@import "./local.css";\n@import "https://fonts.example/x.css";\n@source "../lib";\n',
 	);
-	const { roots, problems } = collect(app, {}, [
-		css,
-		sharedCss,
-		`${tw}?direct`,
-		join(nm, "tailwindcss/x.js"),
-	]);
+	const { roots, problems } = collect(
+		app,
+		{},
+		{
+			moduleIds: [css],
+			watchFiles: [sharedCss, `${tw}?direct`, join(nm, "tailwindcss/x.js")],
+		},
+	);
 	assert.deepEqual(roots, [
 		join(shared, "node_modules/font"),
 		join(nm, "@tw/typography"),

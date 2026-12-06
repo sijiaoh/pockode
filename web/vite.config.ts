@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import compression from "vite-plugin-compression";
-import { diffHighlighterAlias } from "./vite.alias";
+import { diffHighlighterAlias } from "./vite.alias.ts";
 
 const serverPort = process.env.SERVER_PORT || "8080";
 const webPort = Number(process.env.WEB_PORT) || 5173;

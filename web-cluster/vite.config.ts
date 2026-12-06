@@ -38,10 +38,10 @@ export default defineConfig({
 		},
 	},
 	build: {
-		rollupOptions: {
+		rolldownOptions: {
 			output: {
 				// Single bundle for embedded binary simplicity
-				manualChunks: undefined,
+				codeSplitting: false,
 			},
 		},
 	},

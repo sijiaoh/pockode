@@ -1,8 +1,8 @@
 import { vitestRuntimeOptions } from "@pockode/shared/vitest";
 import react from "@vitejs/plugin-react";
 import { configDefaults, defineConfig } from "vitest/config";
-import { diffHighlighterAlias } from "./vite.alias";
-import { BROWSER_TEST_FILES } from "./vitest.files";
+import { diffHighlighterAlias } from "./vite.alias.ts";
+import { BROWSER_TEST_FILES } from "./vitest.files.ts";
 
 export default defineConfig({
 	...diffHighlighterAlias,

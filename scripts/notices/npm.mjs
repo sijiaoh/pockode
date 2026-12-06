@@ -4,11 +4,13 @@
 // listed there may be build tooling (tailwindcss's Vite plugin sits in web's
 // `dependencies`) or tree-shaken away entirely, and a devDependency may still
 // put code in the output (`@plugin "@tailwindcss/typography"`). The sources:
-// - every module Rollup rendered into a chunk with at least one byte left;
-// - Vite's own helpers, which arrive as virtual `\0` modules with no path;
+// - every module the bundler rendered into a chunk with at least one byte left;
+// - the helpers Vite and its bundler, Rolldown, inject, which arrive as
+//   virtual `\0` modules with no path;
 // - the CSS Tailwind compiles, which never enters the module graph: its
-//   stylesheets show up only as watch files, and its `@plugin` packages not
-//   even there, so the directives are read from the stylesheets themselves;
+//   stylesheets show up only as the files it asks the build to watch, and its
+//   `@plugin` packages not even there, so the directives are read from the
+//   stylesheets themselves;
 // - for a file the bundler took in without parsing (a `?raw` import, a copied
 //   asset), its package's whole production dependency tree, because such a
 //   file may be a prebuilt bundle of them: web ships Mermaid's self-contained
@@ -30,15 +32,21 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
-// Virtual modules Vite injects into the output: the module preload polyfill,
-// the dynamic import preload helper, and the helpers of the CommonJS plugin
-// Vite bundles. Vite's LICENSE.md carries that plugin's notice too.
-const VITE_VIRTUAL = /^\0(vite\/|commonjsHelpers\.js$)/;
+// Virtual modules Vite injects into the output: the module preload polyfill
+// and the dynamic import preload helper.
+const VITE_VIRTUAL = /^\0vite\//;
+
+// The runtime Rolldown, Vite's bundler, injects: its module wrappers and
+// CommonJS interop helpers. They derive from esbuild's, whose license Rolldown
+// carries in its THIRD-PARTY-LICENSE.
+const ROLLDOWN_VIRTUAL = /^\0rolldown\//;
 
 // License, licence, copying and Apache's NOTICE, with or without a suffix
-// (LICENSE-MIT.txt, LICENSE.BSD), but not code named after them: some
-// packages ship a license-update.mjs.
-const NOTICE_FILE = /^(licen[cs]e|copying|notice)([.\-_].*)?$/i;
+// (LICENSE-MIT.txt, LICENSE.BSD) or a third-party prefix (Rolldown's
+// THIRD-PARTY-LICENSE), but not code named after them: some packages ship a
+// license-update.mjs.
+const NOTICE_FILE =
+	/^(third[-_]?party[-_]?)?(licen[cs]e|copying|notice)([.\-_].*)?$/i;
 const CODE_FILE = /\.([cm]?[jt]sx?|json|map)$/i;
 
 // Tailwind directives that pull a package's output into the stylesheet. A
@@ -97,8 +105,24 @@ export function shippedPackages(viteRoot) {
 	// Real paths of the files under node_modules that ship, for their maps.
 	const shippedFiles = new Set();
 	const bundled = new Map();
+	// What every plugin asked the build to watch beyond the modules themselves.
+	// Rolldown's plugin context has no getWatchFiles() to read them back, so
+	// they are taken down as they are asked for, by wrapping the hooks a plugin
+	// reads files in.
+	const watchFiles = new Set();
 	const plugin = {
 		name: "pockode:shipped-packages",
+		configResolved(config) {
+			for (const other of config.plugins) {
+				for (const name of WATCHING_HOOKS) {
+					const hook = other[name];
+					if (typeof hook === "function")
+						other[name] = recordingWatchFiles(hook, watchFiles);
+					else if (typeof hook?.handler === "function")
+						hook.handler = recordingWatchFiles(hook.handler, watchFiles);
+				}
+			}
+		},
 		generateBundle(_, bundle) {
 			for (const output of Object.values(bundle)) {
 				if (output.type === "chunk") {
@@ -106,6 +130,13 @@ export function shippedPackages(viteRoot) {
 						if (mod.renderedLength === 0) continue;
 						if (VITE_VIRTUAL.test(id)) {
 							add(findPackage(viteRoot, "vite"), "vite");
+							continue;
+						}
+						if (ROLLDOWN_VIRTUAL.test(id)) {
+							// Vite's dependency, not the frontend's: looked up from
+							// where Vite is installed.
+							const vite = findPackage(viteRoot, "vite");
+							add(vite && findPackage(vite, "rolldown"), "rolldown");
 							continue;
 						}
 						const file = id.replace(/^\0/, "").replace(/\?.*$/, "");
@@ -142,7 +173,7 @@ export function shippedPackages(viteRoot) {
 					}
 				}
 			}
-			for (const file of this.getWatchFiles()) {
+			for (const file of [...this.getModuleIds(), ...watchFiles]) {
 				if (!/\.css(\?|$)/.test(file)) continue;
 				const css = realpathSync(file.replace(/\?.*$/, ""));
 				const root = packageRootOf(css);
@@ -182,6 +213,25 @@ export function shippedPackages(viteRoot) {
 	// `bundled` holds what a source map names but no installed package
 	// matches, by the id its manual entry is keyed by.
 	return { plugin, roots, problems, bundled };
+}
+
+const WATCHING_HOOKS = ["buildStart", "resolveId", "load", "transform"];
+
+function recordingWatchFiles(hook, watchFiles) {
+	return function (...args) {
+		const context = new Proxy(this, {
+			get(target, key) {
+				if (key === "addWatchFile")
+					return (id) => {
+						watchFiles.add(id);
+						return target.addWatchFile(id);
+					};
+				const value = Reflect.get(target, key, target);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		return hook.apply(context, args);
+	};
 }
 
 const manifests = new Map();

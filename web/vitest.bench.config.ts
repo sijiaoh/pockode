@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config";
-import browserConfig from "./vitest.browser.config";
+import browserConfig from "./vitest.browser.config.ts";
 
 /**
  * The streaming-cost benchmark (`src/bench/`), kept out of both test entries:
