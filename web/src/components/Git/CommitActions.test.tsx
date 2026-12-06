@@ -3,6 +3,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { gitBranchesQueryKey } from "../../hooks/gitQueries";
+import { removeClipboard } from "../../test/clipboard";
 import { makeHead, makeSync } from "../../test/gitFixtures";
 import type { GitBranchCreateParams, GitStatus } from "../../types/git";
 import CommitActions, { type CommitMenuTarget } from "./CommitActions";
@@ -106,6 +107,17 @@ describe("CommitActions", () => {
 
 		expect(rowNames()).toEqual([
 			"Copy hash",
+			"Amend this commit",
+			"Create branch here…",
+			"Ask AI to revert",
+		]);
+	});
+
+	// The hash stays in the sheet's subtitle, to select by hand.
+	it("leaves copy out where the page has no clipboard", () => {
+		removeClipboard();
+		renderMenu(target({ refs: HEAD_REFS }));
+		expect(rowNames()).toEqual([
 			"Amend this commit",
 			"Create branch here…",
 			"Ask AI to revert",

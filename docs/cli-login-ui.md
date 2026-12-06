@@ -255,10 +255,13 @@ Sign in to Codex                                    ✕
   the user in the browser with the code ready to paste. The copy result stays on
   screen until the sheet changes phase — "Code copied" — rather than flashing
   for two seconds while the user is in another app. If the copy fails, the link
-  still opens, and the line reads "Copy the code above by hand."
+  still opens, and the line reads "Copy the code above by hand." With no
+  clipboard at all (*Copying*) opening copies nothing and says nothing.
 - **Copy** beside the code and **Copy link** beside the button are secondary
   text buttons, `min-h-9 pointer-coarse:min-h-11`. Copy link is for doing the
   browser half on another device.
+- With no clipboard, Copy is not drawn and the code takes the row's width;
+  Copy link becomes **Show link** (*Copying*).
 - The URL is printed under the button, host and path, `text-xs
   text-th-text-muted`, `break-all`. A user about to type a code into a page
   deserves to see which page before tapping.
@@ -324,11 +327,49 @@ has a copy on every code block and block header (`CopyButton`,
 `web/src/components/ui/`). One hook, `useCopyToClipboard`, serves all of them:
 it returns `copy(text)` and a state of idle / copied / failed.
 
-Failed is a real state, not a rare one: outside a secure context — Pockode on a
-LAN address over plain http — the browser has no clipboard API at all. On
-failure the value is shown in full and selected so it can be copied by hand,
-the same answer [cluster.md](cluster.md) gives for the node password. The device
-code is always in full already; the link expands from its short form.
+**With no clipboard, no copy.** Outside a secure context — Pockode on a LAN
+address over plain http — the browser has no clipboard API at all, and
+`canWriteClipboard()` (`@pockode/shared`) says so before anything is pressed.
+That is a fact about the page, fixed for its lifetime, so it is read during
+render and every copy control follows the same rules, in both frontends and on
+any screen added later:
+
+- **Absent, not disabled.** A press there could only fail, and nothing the user
+  does makes it work, so the control is not drawn. `MenuRow`'s rule that an
+  action which could have applied is never dropped is about something
+  *temporarily* unavailable; this is the environment, like `Upload folder` in a
+  browser that cannot pick a folder. `CopyButton` and `CopyMenuRow` return
+  nothing on their own; a caller that decides from its copy text whether to
+  draw a header or a row at all treats that text as absent too, so no empty box
+  is left behind.
+- **The value stays on screen, selectable.** Selecting and copying by hand
+  works over plain http, so whatever the control would have copied is already
+  shown in a form that can be selected — a code block, a path in a sheet's
+  title, a hash, a device code in `select-all`.
+- **What has to be taken away is revealed on request.** A value that is not
+  shown whole by default — a long link, a masked password — gets a **Show** /
+  **Hide** in the copy's place, with the same size and position, rather than
+  being shown whole from the start: the sign-in link here and the cloud
+  approval link ([cloud-link-ui.md](cloud-link-ui.md)), the node password
+  ([cluster.md](cluster.md)). *Send again*'s kept draft, which the sheet's
+  note has room for, is shown in full from the start instead.
+- **Nothing copies on its own.** A copy that would have happened as a side
+  effect (opening the sign-in page) is skipped, rather than failing and
+  reporting it every time.
+
+Here that means the code's Copy is not drawn (the code is in full and
+`select-all` already), opening the sign-in page does not try to copy it, and
+Copy link becomes **Show link** — the same text button, with `aria-expanded`,
+that swaps the short form for the whole link, `select-all break-all
+font-mono`, and back with **Hide link**. Not whole from the start: a Claude
+sign-in link runs to hundreds of characters and would bury the sheet, and it
+has to be taken to another device, so it cannot simply go.
+
+Where the clipboard exists, failed is still a state — a permission refused, a
+page without focus. On failure the value is shown in full and selected so it
+can be copied by hand, the same answer [cluster.md](cluster.md) gives for the
+node password. The device code is always in full already; the link expands
+from its short form.
 
 ### Signed in
 
@@ -542,7 +583,11 @@ restored.)
 If the input box already has text, **Send again** does not overwrite it. The
 button reads **Copy message** instead and copies the text (`useCopyToClipboard`,
 with its failed state showing the text in full), and the sheet's body says "Your
-draft was kept." under the signed-in account. Losing an unsent draft to a login is the one outcome worse than
+draft was kept." under the signed-in account. With no clipboard there is no
+Copy message: the footer is the primary **Done** alone, as when there is
+nothing to send, and the note shows from the start "Select the message below to
+copy it." over the message in full — the failed state's block, without the
+error colour or the alert. Losing an unsent draft to a login is the one outcome worse than
 retyping.
 
 The session itself is untouched throughout: nothing is deleted, the transcript
@@ -605,6 +650,9 @@ drawn without:
   failure screen with *Start again*.
 - Each failure reason renders its title, body and actions.
 - A failed copy shows the value in full.
+- With no clipboard: no Copy beside the code and no copy on open; Show link
+  reveals the whole link and Hide link puts the short form back; a kept draft's
+  message is shown from the start, under Done alone.
 - An auth-marked error draws the notice instead of the red line and hides the
   turn's auth-marked warnings; an unmarked one renders as today. A running
   turn draws it on its latest auth-marked retry. No button for an externally

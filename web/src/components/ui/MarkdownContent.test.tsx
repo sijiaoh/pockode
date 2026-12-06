@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { removeClipboard } from "../../test/clipboard";
 import { MarkdownContent } from "./MarkdownContent";
 
 describe("MarkdownContent", () => {
@@ -26,6 +27,22 @@ describe("MarkdownContent", () => {
 
 			expect(container.querySelectorAll("pre")).toHaveLength(1);
 			expect(screen.getAllByRole("button", { name: "Copy code" })).toHaveLength(
+				1,
+			);
+		});
+
+		// Plain http on a LAN: the code is there to select by hand.
+		it("offers no copy where the page has no clipboard, nor an empty header", () => {
+			removeClipboard();
+			const { container } = render(
+				<MarkdownContent content={"```\nplain\n```"} />,
+			);
+
+			expect(
+				screen.queryByRole("button", { name: "Copy code" }),
+			).not.toBeInTheDocument();
+			// Only the code: a header with no language and no copy is a bare strip.
+			expect(container.querySelector(".markdown-code")?.children).toHaveLength(
 				1,
 			);
 		});

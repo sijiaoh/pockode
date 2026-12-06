@@ -412,7 +412,7 @@ export default function CliLoginSheet({
 				{`Switch to ${account?.name}`}
 			</button>
 		</>
-	) : sendAgain ? (
+	) : sendAgainParts.button ? (
 		<>
 			{closeButton("Done")}
 			{sendAgainParts.button}

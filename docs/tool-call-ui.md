@@ -774,7 +774,7 @@ format*).
   changed files (the card has them), while an agents chip holds the row's
   right end (above), when the count may have been cut (`calls` undefined: alone it would
   claim a size it does not know), or when there is no row at all — no text to
-  copy and a session that cannot fork, which for a turn that ended on a call is
+  copy (or no clipboard) and a session that cannot fork, which for a turn that ended on a call is
   rare.
 
 Otherwise every turn that made calls has its size at its bottom edge, in one
@@ -2437,7 +2437,9 @@ is most of a command. `CodeHighlighter`'s corner button is turned off
 is `resultCopyText`: the text a reader would select, so a `Read` without its
 line numbers, a command's output without its colour codes, and a refused call
 without its `<tool_use_error>` tag ([above](#the-second-line-problem-1)); a diff
-or a checklist has no button. The actions run in one order — the block's own
+or a checklist has no button, and on a page with no clipboard no block has one
+([the rule](cli-login-ui.md#copying)): `Section` then treats its copy text as
+absent, so no empty action box is drawn. The actions run in one order — the block's own
 (the wrap switch), copy, the [full screen](#full-screen) ⤢, and the pinned
 collapse control while there is one — so ⤢, the last that stays, sits at the
 same place in every header, and the one that comes and goes is outside it. All
@@ -2452,7 +2454,8 @@ path (*File tools*, below), which carries its copy button at the end of its own
 line. `BlockHeader` is meant for any block of content, not only tool sections: a
 fenced code block in the agent's text (`CodeBlock`, `components/ui/`) is the
 same bar, with the language on the left and the copy on the right, over code
-that scrolls sideways in its own box so the bar stays put. The text around it is
+that scrolls sideways in its own box so the bar stays put. With no language
+and no clipboard the bar would hold nothing, so it is not drawn. The text around it is
 `prose-sm` brought in for a conversation (`prose-message`, `web/src/index.css`):
 headings one step above the body rather than four, tighter paragraphs, a table
 in tight rows that scrolls in its own box when it is wider than the phone — the

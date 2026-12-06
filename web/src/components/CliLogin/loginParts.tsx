@@ -1,5 +1,12 @@
+import { canWriteClipboard } from "@pockode/shared";
 import { ChevronRight, Clock, ExternalLink } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import {
+	type MouseEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useState,
+} from "react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { CollapsibleBody } from "../ui";
 
@@ -38,14 +45,19 @@ export function useSendAgainParts(
 ): { button: ReactNode; note: ReactNode } {
 	const { state: messageCopy, copy: copyMessage } = useCopyToClipboard();
 	if (!sendAgain) return { button: null, note: null };
+	// With no clipboard at all a kept draft gets no button, and the note shows
+	// the message from the start.
+	const copyable = canWriteClipboard();
 	const button = sendAgain.draftKept ? (
-		<button
-			type="button"
-			onClick={() => void copyMessage(sendAgain.text)}
-			className={`${primaryButtonClass} flex-1`}
-		>
-			{messageCopy === "copied" ? "Message copied" : "Copy message"}
-		</button>
+		copyable && (
+			<button
+				type="button"
+				onClick={() => void copyMessage(sendAgain.text)}
+				className={`${primaryButtonClass} flex-1`}
+			>
+				{messageCopy === "copied" ? "Message copied" : "Copy message"}
+			</button>
+		)
 	) : (
 		<button
 			type="button"
@@ -55,18 +67,30 @@ export function useSendAgainParts(
 			Send again
 		</button>
 	);
+	const message = (
+		<p className="select-all whitespace-pre-wrap break-words rounded-md bg-th-bg-tertiary p-3 text-sm text-th-text-primary">
+			{sendAgain.text}
+		</p>
+	);
 	const note = sendAgain.draftKept && (
 		<div className="space-y-1">
 			<p className="text-sm text-th-text-secondary">Your draft was kept.</p>
-			{messageCopy === "failed" && (
+			{!copyable ? (
 				<>
-					<p className="text-xs text-th-error" role="alert">
-						Couldn't copy. Select the message below and copy it by hand.
+					<p className="text-xs text-th-text-muted">
+						Select the message below to copy it.
 					</p>
-					<p className="select-all whitespace-pre-wrap break-words rounded-md bg-th-bg-tertiary p-3 text-sm text-th-text-primary">
-						{sendAgain.text}
-					</p>
+					{message}
 				</>
+			) : (
+				messageCopy === "failed" && (
+					<>
+						<p className="text-xs text-th-error" role="alert">
+							Couldn't copy. Select the message below and copy it by hand.
+						</p>
+						{message}
+					</>
+				)
 			)}
 		</div>
 	);
@@ -151,6 +175,10 @@ function displayUrl(url: string): string {
  * page" by default — and "Copy link", with the page named under them. Copy
  * link is for doing the browser half on another device; when it fails, the
  * link is shown whole so it can be copied by hand.
+ *
+ * With no clipboard, "Show link" takes Copy link's place: it swaps the named
+ * page for the whole link, selectable. Not shown whole from the start — a
+ * sign-in link runs to hundreds of characters and would bury the sheet.
  */
 export function SignInLink({
 	url,
@@ -166,6 +194,17 @@ export function SignInLink({
 	primary?: boolean;
 }) {
 	const { state: copyState, copy } = useCopyToClipboard();
+	const copyable = canWriteClipboard();
+	const [shown, setShown] = useState(false);
+	const linkId = useId();
+	const fullLink = (
+		<p
+			id={linkId}
+			className="select-all break-all font-mono text-xs text-th-text-primary"
+		>
+			{url}
+		</p>
+	);
 
 	return (
 		<div className="space-y-1.5">
@@ -180,25 +219,37 @@ export function SignInLink({
 					{label}
 					<ExternalLink className="h-4 w-4" aria-hidden="true" />
 				</a>
-				<button
-					type="button"
-					onClick={() => copy(url)}
-					className={textButtonClass}
-				>
-					{copyState === "copied" ? "Link copied" : "Copy link"}
-				</button>
+				{copyable ? (
+					<button
+						type="button"
+						onClick={() => copy(url)}
+						className={textButtonClass}
+					>
+						{copyState === "copied" ? "Link copied" : "Copy link"}
+					</button>
+				) : (
+					<button
+						type="button"
+						onClick={() => setShown(!shown)}
+						aria-expanded={shown}
+						aria-controls={linkId}
+						className={textButtonClass}
+					>
+						{shown ? "Hide link" : "Show link"}
+					</button>
+				)}
 			</div>
 			{copyState === "failed" ? (
 				<>
 					<p className="text-xs text-th-error" role="alert">
 						Couldn't copy. Select the link below and copy it by hand.
 					</p>
-					<p className="select-all break-all font-mono text-xs text-th-text-primary">
-						{url}
-					</p>
+					{fullLink}
 				</>
+			) : shown ? (
+				fullLink
 			) : (
-				<p className="break-all text-xs text-th-text-muted">
+				<p id={linkId} className="break-all text-xs text-th-text-muted">
 					{displayUrl(url)}
 				</p>
 			)}

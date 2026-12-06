@@ -1,3 +1,4 @@
+import { canWriteClipboard } from "@pockode/shared";
 import { Check, Copy, GitBranch, X } from "lucide-react";
 import { memo, type ReactNode, useState } from "react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -71,7 +72,9 @@ function MessageActions({
 		resetAfterMs: 2000,
 	});
 
-	const hasActions = !!copyText || !!onFork;
+	// No Copy without a clipboard: the text is on screen to select by hand.
+	const copyable = !!copyText && canWriteClipboard();
+	const hasActions = copyable || !!onFork;
 	if (!hasActions && !aside) return null;
 	const figures =
 		!aside && work?.calls !== undefined ? { work, files: 0 } : undefined;
@@ -87,7 +90,7 @@ function MessageActions({
 					aria-label="Message actions"
 					className="-ml-2.5 flex items-center gap-1 pointer-coarse:-ml-3.5 pointer-coarse:gap-2"
 				>
-					{copyText && (
+					{copyable && (
 						<button
 							type="button"
 							onClick={() => copy(copyText)}

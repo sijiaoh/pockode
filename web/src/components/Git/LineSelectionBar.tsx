@@ -1,3 +1,4 @@
+import { canWriteClipboard } from "@pockode/shared";
 import { Check, Loader2, Sparkles, X } from "lucide-react";
 import { type Ref, useEffect } from "react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -12,8 +13,12 @@ interface Props {
 	/** A session is being created for the text. */
 	asking: boolean;
 	onClear: () => void;
-	/** Focus goes here when the selection was made with a hunk's Select button. */
-	copyRef?: Ref<HTMLButtonElement>;
+	/**
+	 * Given to the bar's first action — Copy, or Ask AI where the page has no
+	 * clipboard — for focus to go to when the selection was made with a hunk's
+	 * Select button.
+	 */
+	firstActionRef?: Ref<HTMLButtonElement>;
 	barRef?: Ref<HTMLDivElement>;
 	/** Whether focus is in the bar, for the page to put it back when the bar goes. */
 	onFocusChange?: (focused: boolean) => void;
@@ -33,6 +38,9 @@ const buttonClass =
  * (docs/git-changes-ui.md#the-selection-bar). Docked above the page's bottom
  * bar rather than beside the selection, and not portalled, so it goes with
  * the page.
+ *
+ * With no clipboard there is no Copy: these lines are not a native selection,
+ * so Ask AI is what is left.
  */
 function LineSelectionBar({
 	label,
@@ -40,7 +48,7 @@ function LineSelectionBar({
 	onAsk,
 	asking,
 	onClear,
-	copyRef,
+	firstActionRef,
 	barRef,
 	onFocusChange,
 }: Props) {
@@ -52,6 +60,7 @@ function LineSelectionBar({
 		const timer = setTimeout(reset, COPIED_MS);
 		return () => clearTimeout(timer);
 	}, [copyState, reset]);
+	const copyable = canWriteClipboard();
 
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls, and these are actions
@@ -88,24 +97,27 @@ function LineSelectionBar({
 						? "Copy failed"
 						: ""}
 			</span>
+			{copyable && (
+				<button
+					ref={firstActionRef}
+					type="button"
+					onClick={() => copy(copyText())}
+					className={`${buttonClass} min-w-24`}
+				>
+					{copyState === "copied" ? (
+						<>
+							<Check className="h-4 w-4" aria-hidden="true" />
+							Copied
+						</>
+					) : copyState === "failed" ? (
+						"Copy failed"
+					) : (
+						"Copy"
+					)}
+				</button>
+			)}
 			<button
-				ref={copyRef}
-				type="button"
-				onClick={() => copy(copyText())}
-				className={`${buttonClass} min-w-24`}
-			>
-				{copyState === "copied" ? (
-					<>
-						<Check className="h-4 w-4" aria-hidden="true" />
-						Copied
-					</>
-				) : copyState === "failed" ? (
-					"Copy failed"
-				) : (
-					"Copy"
-				)}
-			</button>
-			<button
+				ref={copyable ? undefined : firstActionRef}
 				type="button"
 				onClick={asking ? undefined : onAsk}
 				aria-busy={asking || undefined}

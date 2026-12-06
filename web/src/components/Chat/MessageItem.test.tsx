@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { layOutClamp } from "../../test/clampLayout";
+import { removeClipboard } from "../../test/clipboard";
 import type {
 	AssistantMessage,
 	Message,
@@ -1759,15 +1760,32 @@ describe("MessageItem", () => {
 			expect(screen.getByRole("button", { name: "Copied" })).toBeVisible();
 		});
 
-		// Plain http on a LAN has no clipboard at all, and that must be visible.
 		it("says so when copying fails", async () => {
 			const user = userEvent.setup();
-			vi.stubGlobal("navigator", { ...navigator, clipboard: undefined });
+			const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+			vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
 			render(<MessageItem sessionId="session-1" message={settled()} />);
 
 			await user.click(screen.getByRole("button", { name: "Copy message" }));
 
 			expect(screen.getByRole("button", { name: "Copy failed" })).toBeVisible();
+		});
+
+		// Plain http on a LAN has no clipboard at all: a Copy there could only
+		// fail, and the text is on screen to select.
+		it("offers no copy where the page has no clipboard", () => {
+			removeClipboard();
+			render(
+				<MessageItem
+					sessionId="session-1"
+					message={settled()}
+					onForkMessage={vi.fn()}
+				/>,
+			);
+			const row = within(actions() as HTMLElement);
+			expect(
+				row.getAllByRole("button").map((b) => b.getAttribute("aria-label")),
+			).toEqual(["Fork from here"]);
 		});
 
 		// Copy is an action a message with no text could never have.

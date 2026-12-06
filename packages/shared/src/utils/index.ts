@@ -6,6 +6,7 @@ export {
 	authRetryAfterMs,
 	credentialParams,
 } from "./auth.ts";
+export { canWriteClipboard } from "./clipboard.ts";
 export {
 	type CloudLinkChangedNotification,
 	type CloudLinkCredential,

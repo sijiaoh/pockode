@@ -9,6 +9,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { JSONRPCErrorCode, JSONRPCErrorException } from "json-rpc-2.0";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { removeClipboard } from "../test/clipboard";
 import { CloudLink } from "./CloudLink";
 
 // The header's Cloud sheet (docs/cloud-link-ui.md, which web's Settings card
@@ -319,6 +320,35 @@ describe("CloudLink: linking", () => {
 		expect(
 			screen.getByRole("link", { name: "Open on this computer" }),
 		).toBeVisible();
+	});
+
+	// Outside a secure context there is no clipboard, so a Copy link could only
+	// fail. The link is for another device, so it cannot simply go: it is
+	// shown whole on request instead.
+	it("offers Show link in place of Copy link where there is no clipboard", async () => {
+		setFinePointer(false);
+		server.snapshot = status({ flow: waiting() });
+		const user = await openSheet();
+		removeClipboard();
+
+		await user.click(await screen.findByRole("button", { name: "Continue" }));
+		const sheet = await screen.findByRole("dialog", {
+			name: "Link this machine",
+		});
+		const url = `${CLOUD}/link#BCDFGHJK`;
+		expect(
+			within(sheet).queryByRole("button", { name: "Copy link" }),
+		).not.toBeInTheDocument();
+		const show = within(sheet).getByRole("button", { name: "Show link" });
+		expect(show).toHaveAttribute("aria-expanded", "false");
+		expect(within(sheet).queryByText(url)).not.toBeInTheDocument();
+
+		await user.click(show);
+
+		expect(within(sheet).getByText(url)).toBeVisible();
+		expect(
+			within(sheet).getByRole("button", { name: "Hide link" }),
+		).toHaveAttribute("aria-expanded", "true");
 	});
 
 	it("resumes a running flow without starting another, and closing leaves it running", async () => {

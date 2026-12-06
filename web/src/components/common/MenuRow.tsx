@@ -27,6 +27,11 @@ interface Props {
 	 * dropped from the menu, because a control that is not there teaches the
 	 * user nothing.
 	 *
+	 * That is for an action unavailable *for now*. One this browser can never
+	 * run — a copy with no clipboard, an upload of a folder it cannot pick — is
+	 * a property of the environment, and its row is left out instead: pressing
+	 * it could never teach anything but that.
+	 *
 	 * `aria-disabled` rather than the native attribute. A natively disabled
 	 * button cannot take focus and screen readers routinely skip past it — which
 	 * would hide the `description` that is the whole reason for saying no in

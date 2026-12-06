@@ -1,5 +1,5 @@
 import { getDiffViewHighlighter } from "@git-diff-view/shiki";
-import { useIsExpanded } from "@pockode/shared";
+import { canWriteClipboard, useIsExpanded } from "@pockode/shared";
 import type { Element, ElementContent } from "hast";
 import * as React from "react";
 import { useShikiHighlighter } from "react-shiki";
@@ -646,7 +646,7 @@ export function CodeHighlighter({
 	lineNumbers = false,
 	mark,
 	onMarkEnd,
-	copyable = true,
+	copyable: copyableProp = true,
 }: {
 	children: string;
 	language?: string;
@@ -659,6 +659,9 @@ export function CodeHighlighter({
 	copyable?: boolean;
 } & CodeLayout) {
 	const isExpanded = useIsExpanded();
+	// Decided here rather than left to the button, which draws nothing without
+	// a clipboard: a wrapped block would still keep the corner's room clear.
+	const copyable = copyableProp && canWriteClipboard();
 	const lineCount = React.useMemo(
 		() => (lineNumbers ? fileLineCount(children) : 0),
 		[lineNumbers, children],

@@ -471,9 +471,10 @@ than to a `node.restart` bound to be refused.
   Windows shutdown event, then the 5 s grace — and only once it has succeeded
   does `node.start` run with the typed password. Nothing is ever signalled with
   the restart request.
-- **The password field is the Start sheet's**, Generate, Copy and the
-  copy-failed reveal included: the sheet *is* `StartNodeSheet`, in a variant
-  with this title, paragraph and button, rather than a copy of it. It is held
+- **The password field is the Start sheet's**, Generate, Copy (or Show where
+  there is no clipboard) and the copy-failed reveal included: the sheet *is*
+  `StartNodeSheet`, in a variant with this title, paragraph and button, rather
+  than a copy of it. It is held
   by the list, not the card, because the stop moves the card to the Stopped
   section and mounts it afresh, and the sheet has to outlive that. The same rules hold: never prefilled, never kept.
 - **In flight**: "Stopping..." then "Starting...", not dismissible.

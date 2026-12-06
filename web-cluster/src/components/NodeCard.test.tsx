@@ -8,6 +8,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InstalledVersionState } from "../hooks/useInstalledVersion";
+import { removeClipboard } from "../test/clipboard";
 import type { NodeStatus, NodeWithStatus } from "../types/node";
 import { NodeCard } from "./NodeCard";
 
@@ -322,21 +323,6 @@ const submitStart = (user: ReturnType<typeof userEvent.setup>) =>
 	);
 
 describe("NodeCard: the start password", () => {
-	// Captured before anything stubs it, so the one test that installs a
-	// refusing clipboard cannot leak it into the tests that follow.
-	const pristineClipboard = Object.getOwnPropertyDescriptor(
-		navigator,
-		"clipboard",
-	);
-
-	afterEach(() => {
-		if (pristineClipboard) {
-			Object.defineProperty(navigator, "clipboard", pristineClipboard);
-		} else {
-			Reflect.deleteProperty(navigator, "clipboard");
-		}
-	});
-
 	it("asks for a password, and generates one on request", async () => {
 		const user = userEvent.setup();
 		const { onStart } = renderCard(makeNode("stopped"));
@@ -413,9 +399,8 @@ describe("NodeCard: the start password", () => {
 	});
 
 	// The generated password exists nowhere else and the field is masked, so a
-	// clipboard that is simply absent — every non-secure context, which is where
-	// a self-hosted cluster often lives — would otherwise lose a secret the user
-	// needs again to sign in to the server it starts.
+	// clipboard that refuses would otherwise lose a secret the user needs again
+	// to sign in to the server it starts.
 	it("shows the password to be written down when the clipboard refuses", async () => {
 		const user = userEvent.setup();
 		Object.defineProperty(navigator, "clipboard", {
@@ -450,6 +435,52 @@ describe("NodeCard: the start password", () => {
 		expect(await screen.findByText("Copied")).toBeInTheDocument();
 		expect(screen.queryByText(generated)).not.toBeInTheDocument();
 		expect(await navigator.clipboard.readText()).toBe(generated);
+	});
+	// Outside a secure context — where a self-hosted cluster is often reached —
+	// there is no clipboard at all, so a Copy could only ever fail. The field
+	// itself becomes the way out: unmasked, it can be selected and copied.
+	describe("with no clipboard", () => {
+		it("offers Show in place of Copy, and reveals a generated password at once", async () => {
+			const user = userEvent.setup();
+			removeClipboard();
+			renderCard(makeNode("stopped"));
+
+			await user.click(screen.getByRole("button", { name: "Start" }));
+			expect(
+				screen.queryByRole("button", { name: "Copy" }),
+			).not.toBeInTheDocument();
+			const field = screen.getByLabelText("Node password");
+			expect(field).toHaveAttribute("type", "password");
+
+			await user.click(screen.getByRole("button", { name: "Generate" }));
+
+			expect(field).toHaveAttribute("type", "text");
+			expect(screen.getByRole("button", { name: "Hide" })).toHaveAttribute(
+				"aria-pressed",
+				"true",
+			);
+		});
+
+		it("keeps a typed password masked until asked, and masks it again", async () => {
+			const user = userEvent.setup();
+			removeClipboard();
+			renderCard(makeNode("stopped"));
+
+			await user.click(screen.getByRole("button", { name: "Start" }));
+			const field = screen.getByLabelText("Node password");
+			await user.type(field, "hunter2hunter2");
+			expect(field).toHaveAttribute("type", "password");
+
+			await user.click(screen.getByRole("button", { name: "Show" }));
+			expect(field).toHaveAttribute("type", "text");
+
+			await user.click(screen.getByRole("button", { name: "Hide" }));
+			expect(field).toHaveAttribute("type", "password");
+			expect(screen.getByRole("button", { name: "Show" })).toHaveAttribute(
+				"aria-pressed",
+				"false",
+			);
+		});
 	});
 });
 

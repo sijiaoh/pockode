@@ -296,7 +296,7 @@ With either on, **no graph**: rows keep their height and text, the graph column 
 
 - **Title**: `Commit a1b2c3d`, the same while the commit loads and if it cannot be read — the hash comes from the route — and no subtitle. The subject is the page's content, not its name: it is said once, in full and wrapping, under the header. The hash is said twice, short in the title to name the page and full in the body to copy.
 - **Refs**: all of them, chips wrapping onto further lines; no `+N` here, there is room to say everything.
-- **Hash**: the full hash in mono with a copy button.
+- **Hash**: the full hash in mono with a copy button — none on a page with no clipboard, where the hash is selected by hand ([the rule](cli-login-ui.md#copying)).
 - **Parents**: one `min-h-[44px]` row each — short hash, subject (the subject is a skeleton until known, then `git.show`'s answer for that parent) — opening that commit (push; Back returns here). Its `←` goes up to the list instead, as any commit's does ([up is not Back](project-ui.md#51-back-up-and-replace)). A merge numbers them, `1` and `2` (and on for an octopus), with the accessible names `First parent` / `Merged-in parent 2`. A root commit says `No parents — this is the first commit.`
 - **Files**: the commit's changed files. For a merge the heading says `vs parent 1` — the files are its diff against its first parent, which is what the merge brought into the line. A file opens its diff as this commit made it (`CommitDiffView`, [git-ui.md](git-ui.md#viewing-a-file-from-a-commit)), read like the review's, with its lines selectable by number and per hunk for `Copy` and `Ask AI to edit…` — whose draft names this commit, since the lines are history ([git-changes-ui.md](git-changes-ui.md#where-it-is-offered)).
 - **`⋯` in the header**, at the right of the title (`PageHeader`'s `actions`), named `Actions for commit a1b2c3d`: the same commit menu as the list row's, shown once the commit is read. There is no bottom bar: with the short hash in the title, it would be a whole strip for one button. The cost is a menu out of reach of the thumb holding the phone.
@@ -310,7 +310,7 @@ A `Sheet` titled with the short hash and subject, opened by a row's `⋯` or the
 
 | Row | Icon | Offered | Does |
 |---|---|---|---|
-| `Copy hash` | `Copy` | always | Copies the full hash; the row says `Copied` and the sheet closes a second later (`ChangedFileMenu`'s rule). A failed copy keeps the sheet; the full hash is under its title to copy by hand |
+| `Copy hash` | `Copy` | wherever the page has a clipboard ([the rule](cli-login-ui.md#copying)) | Copies the full hash; the row says `Copied` and the sheet closes a second later (`ChangedFileMenu`'s rule). A failed copy keeps the sheet; the full hash is under its title to copy by hand |
 | `Amend this commit` | `PencilLine` | the commit is HEAD, and the status says no operation is in progress (not while it is still being read) | Closes the menu and opens `GitCommitSheet` with Amend on — the existing flow, its force-push warning included ([git-ui.md](git-ui.md#amend)) |
 | `Create branch here…` | `GitBranchPlus` | always | Opens `NewBranchSheet` ([below](#create-branch-here)); paused, not absent, during an operation |
 | `Ask AI to revert` | `Sparkles` | unless the commit is known **not** to be in HEAD's history | The prefill handoff ([below](#ask-ai-to-revert)) |

@@ -59,6 +59,7 @@ export {
 	type CloudLinkUnlinked,
 	type ConnectionLiveness,
 	type ConnectionLivenessOptions,
+	canWriteClipboard,
 	createLayerHistory,
 	credentialParams,
 	displayUserCode,
