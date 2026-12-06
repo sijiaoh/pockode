@@ -61,6 +61,30 @@
         "node"
       ],
       "groupName": "Node"
+    },
+    {
+      "description": "highlight.js stays within lowlight's own highlight.js range (lowlight 3.3.0 asks for ~11.11.0): the diff fallback highlighter registers highlight.js grammars into lowlight's core, so web pins the release lowlight runs on, and a version outside that range would install a second copy. Without this cap Renovate keeps proposing a PR that can never be merged. Grouped with lowlight so the two move in one PR",
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "highlight.js"
+      ],
+      "allowedVersions": "~11.11.0",
+      "groupName": "lowlight"
+    },
+    {
+      "description": "Renovate cannot read lowlight's highlight.js range, so the PR that moves lowlight asks for the cap above to follow it",
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "lowlight"
+      ],
+      "groupName": "lowlight",
+      "prBodyNotes": [
+        "If this lowlight release changes its `highlight.js` dependency range, set highlight.js's `allowedVersions` in renovate.json to that range: the matching highlight.js then joins this PR, and only one copy stays installed."
+      ]
     }
   ]
 }

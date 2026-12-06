@@ -22,7 +22,7 @@
 		"@tailwindcss/vite": "^4.1.18",
 		"@tanstack/react-query": "^5.90.12",
 		"@tanstack/react-router": "^1.144.0",
-		"@tanstack/react-virtual": "3.14.13",
+		"@tanstack/react-virtual": "3.14.32",
 		"ansi_up": "^6.0.6",
 		"diff": "^9.0.0",
 		"highlight.js": "11.11.1",
