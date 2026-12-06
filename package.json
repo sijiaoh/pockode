@@ -2,7 +2,7 @@
   "name": "pockode",
   "version": "0.0.0",
   "private": true,
-  "packageManager": "pnpm@10.34.9",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "dev": "concurrently --kill-others -n server,web -c blue,green \"pnpm:dev:server\" \"pnpm:dev:web\"",
     "dev:server": "cd server && go run .",
@@ -21,7 +21,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
     "@lhci/cli": "^0.16.0",
-    "concurrently": "^9.2.1",
+    "concurrently": "^10.0.0",
     "tm-grammars": "^1.32.22",
     "tm-themes": "^1.12.12",
     "yaml": "^2.9.1"

@@ -1,8 +1,13 @@
 # Stage 1: Build frontend
-FROM node:24.23.0-alpine AS frontend-builder
+FROM node:26.14.0-alpine AS frontend-builder
 
 WORKDIR /app
-RUN npm install -g pnpm@10
+
+# The pnpm that CI and every developer run is the one packageManager pins, so
+# the image installs exactly that rather than a version of its own that drifts.
+# Corepack would read the field too, but Node 25 stopped bundling it.
+COPY package.json ./
+RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
 
 # Installed from the workspace root, not from web/: web depends on
 # @pockode/shared through pnpm-workspace.yaml, and only the root lockfile

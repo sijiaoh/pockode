@@ -2,8 +2,6 @@ packages:
   - "packages/*"
   - "web"
   - "web-cluster"
-allowBuilds:
-  esbuild: true
 overrides:
   # @git-diff-view/shiki 0.1.8 (the latest) still declares shiki ^3, which
   # would ship a second shiki beside web's own. It only calls createHighlighter,
