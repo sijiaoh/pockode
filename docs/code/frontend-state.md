@@ -487,9 +487,10 @@ Before the trail, `router.tsx` wraps that history in the layers'
 [project-ui.md §5.2](../project-ui.md#52-back-closes-the-topmost-layer)): a
 push made while a sheet or a drawer holds an entry waits until the entries are
 gone back over, a replace under one keeps the entry the layer's, and a reload
-under one strips the marker from the entry the app starts on. The trail sees
-a layer's entry as any other — it has the page's href, so `←`'s walk passes it
-as a duplicate of the page — and the strip is a `replaceState` that keeps the
+under one strips the marker from the entry the app starts on. `←` is a
+`go()`, which the wrapper does not hold, so `useGoToParent` waits for the
+layers itself (`unwind`) and walks from the page's own entry. The trail sees
+a layer's entry as any other, and the strip is a `replaceState` that keeps the
 entry's key, because a router replace would give it a new one and the trail
 would no longer know what is behind the page.
 

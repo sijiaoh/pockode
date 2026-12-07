@@ -984,15 +984,19 @@ silent step between the new page and the old one.
   already open, tapped in the drawer, would otherwise land as a second entry
   of the same page. Once the layers are gone back over, a push whose href and
   state are the page's own is made as a replace.
-- **`useGoToParent`** is not held: its ← is a `go()` or a replace, never a
-  push. Its walk passes over a layer's entry as it passes any duplicate of
-  the page it starts from — the entry has the page's href — and the layers
-  close on the traversal like on any other. A ← is not reachable under a
-  modal layer. Under a dropdown it is, in two untested corners: a walk that
-  lands on the page's own entry with a setting replaced under the dropdown,
-  where the carry-down and the walk's rewrite of that entry could race; and a
-  ← that replaces (nothing known behind the page), whose replace keeps the
-  layer's marker, so the parent is drawn under a dropdown still up.
+- **`useGoToParent`** waits for the layers as a push does: its ← is a `go()`
+  or a replace, never a push, so the history's hold does not catch it, and
+  it holds itself. Asked for while a layer entry is up, being pushed or being
+  gone back over (`busy`) — a delete confirmed in its `ConfirmDialog`, the
+  detail of a schedule or a role turning to "not found" as the list drops the
+  item before the delete answers, its dialog's entry still on its way out —
+  it first goes back over every layer entry (`unwind`, closing what is still
+  up and carrying any setting down) and walks from the page's own entry once
+  that has landed. Walking from a layer's entry instead raced the layer's own
+  way back: two traversals under way at once, landing back on the deleted
+  item's page or one entry past its list. The page asking must be on screen
+  both before the unwind and after it, or nothing moves; a second ← while the
+  unwind is under way is dropped, as one while the walk's `go()` is.
 - **The scroll memory** sees nothing: a layer's entry is keyed as the page's
   own under it, so a sheet going up or down is the same visit
   ([frontend-state.md](code/frontend-state.md#why-a-pages-scroll-position-outlives-the-page)).
