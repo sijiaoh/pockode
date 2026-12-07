@@ -1,6 +1,12 @@
-import { type AnyRouter, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+	type AnyRouter,
+	type RouterHistory,
+	useNavigate,
+	useRouter,
+} from "@tanstack/react-router";
 import { useCallback } from "react";
 import { entryKeyOf, historyTrailFor } from "../lib/historyTrail";
+import { layerHistoryFor } from "../lib/layerHistory";
 import { buildNavigation, overlayToNavigation } from "../lib/navigation";
 import { routeKeyOf } from "../lib/routes";
 import { FRESH_VISIT_STATE } from "../lib/scrollMemory";
@@ -15,6 +21,9 @@ import { routeInfoOf } from "./useRouteState";
 
 /** The entry a `go()` has been issued from and has not left yet. */
 let goingFrom: string | undefined;
+
+/** Whether a ← is waiting for the layers' entries to be gone back over. */
+let unwinding = false;
 
 /**
  * How far back a walk goes. Chrome and Firefox keep 50 entries a tab and drop
@@ -85,6 +94,111 @@ function alreadySays(
 	);
 }
 
+/** The walk up from the page's own entry (`useGoToParent`). */
+function goUp(
+	router: AnyRouter,
+	navigate: ReturnType<typeof useNavigate>,
+	from: Page,
+	to: OverlayState | undefined,
+) {
+	const history: RouterHistory = router.history;
+	const left = entryKeyOf(history.location);
+	if (left === goingFrom) return;
+	// Read afresh: the reader may have moved on while the layers were gone
+	// back over.
+	const here = pageAt(router, history.location.href);
+	if (!here || !samePage(here, from)) return;
+	const up = to === undefined ? parentOf(here.overlay) : to;
+	if (up === undefined) return;
+	const parent: Page = { worktree: here.worktree, overlay: up };
+	const target = up
+		? overlayToNavigation(up, here.worktree, here.sessionId)
+		: buildNavigation(
+				here.sessionId
+					? {
+							type: "session",
+							worktree: here.worktree,
+							sessionId: here.sessionId,
+						}
+					: { type: "home", worktree: here.worktree },
+			);
+	// Fresh unless it is the parent's own entry being brought up to date:
+	// what the page it stands in for was scrolled to is not the parent's.
+	const replaceWithParent = (fresh = true) =>
+		navigate({
+			...target,
+			replace: true,
+			...(fresh ? { state: FRESH_VISIT_STATE } : {}),
+		});
+	const targetHref = router.buildLocation(target).href;
+
+	const trail = historyTrailFor(history);
+	const index = trail.index;
+	if (index === undefined) {
+		replaceWithParent();
+		return;
+	}
+	let landing = index;
+	let parentEntry: PageAt | undefined;
+	for (let i = index - 1; i >= Math.max(0, index - MAX_STEPS_BACK); i--) {
+		const entry = trail.at(i);
+		const page = entry && pageAt(router, entry.href);
+		if (!page) break;
+		if (samePage(page, parent)) {
+			landing = i;
+			parentEntry = page;
+			break;
+		}
+		if (!isUnder(page, parent)) break;
+		landing = i;
+	}
+	if (landing === index) {
+		replaceWithParent();
+		return;
+	}
+	const landed = trail.at(landing);
+	if (!landed) return;
+	const isParent = parentEntry !== undefined;
+	const rewrite =
+		!parentEntry ||
+		(landed.href !== targetHref &&
+			!alreadySays(parentEntry, up, here.sessionId));
+	// An entry from before a reload belongs to a document that is gone:
+	// going to it loads the app afresh, and only the trail, reading
+	// storage as it starts, can still put the parent there.
+	if (rewrite) trail.rewriteOnArrival(landed.key, targetHref);
+	const crossDocument = landed.doc !== trail.document;
+
+	goingFrom = left;
+	const settle = () => {
+		goingFrom = undefined;
+		clearTimeout(fallback);
+		stop();
+	};
+	const fallback = setTimeout(() => {
+		settle();
+		if (!crossDocument) trail.cancelRewrite();
+		if (entryKeyOf(history.location) === left) replaceWithParent();
+	}, GO_TIMEOUT_MS);
+	const stop = history.subscribe(({ location, action }) => {
+		// The entry left, corrected while the move is under way.
+		if (action.type === "REPLACE") return;
+		settle();
+		trail.cancelRewrite();
+		// A push is somewhere else the reader went: the move is theirs.
+		if (action.type === "PUSH") return;
+		if (!rewrite || entryKeyOf(location) !== landed.key) return;
+		// After the router has had the move: a navigation from inside
+		// the history's own notification would race the one it starts.
+		queueMicrotask(() => {
+			if (entryKeyOf(history.location) === landed.key) {
+				replaceWithParent(!isParent);
+			}
+		});
+	});
+	history.go(landing - index);
+}
+
 /**
  * The in-app ← of a page: up to its parent (`parentOf`), never back along
  * whatever the reader did (docs/project-ui.md). The browser's Back retraces;
@@ -112,9 +226,18 @@ function alreadySays(
  * so a page the URL cannot place under `to` stops the walk, and is replaced
  * rather than gone back to — never a loop.
  *
+ * Asked for over a layer — a delete confirmed in its dialog — or while a
+ * layer's entry is still being pushed or gone back over, it first goes back
+ * over every layer entry (`LayerHistory.unwind`, closing what is still up)
+ * and walks from the page's own entry once that has landed. Walking from a
+ * layer's entry instead would race the layer's own way back as it closes: two
+ * traversals under way at once, which land on the page left or one entry
+ * past the parent.
+ *
  * A second ← before the first `go()` has landed — a double tap, a commit
  * answering while a discard does — is dropped while the window is still on
- * the entry left: it would go up from where the first one is already going.
+ * the entry left, or the layers are still being gone back over: it would go
+ * up from where the first one is already going.
  */
 export function useGoToParent(): (from: Page, to?: OverlayState) => void {
 	const router = useRouter();
@@ -122,103 +245,23 @@ export function useGoToParent(): (from: Page, to?: OverlayState) => void {
 	// From the first render on: a trail first asked for at the press would
 	// know nothing behind it. The app's router has made it already.
 	historyTrailFor(router.history);
+	const layers = layerHistoryFor(router.history);
 	return useCallback(
 		(from, to) => {
-			const { history } = router;
-			const left = entryKeyOf(history.location);
-			if (left === goingFrom) return;
-			const here = pageAt(router, history.location.href);
+			const { location } = router.history;
+			if (unwinding || entryKeyOf(location) === goingFrom) return;
+			const here = pageAt(router, location.href);
 			if (!here || !samePage(here, from)) return;
-			const up = to === undefined ? parentOf(here.overlay) : to;
-			if (up === undefined) return;
-			const parent: Page = { worktree: here.worktree, overlay: up };
-			const target = up
-				? overlayToNavigation(up, here.worktree, here.sessionId)
-				: buildNavigation(
-						here.sessionId
-							? {
-									type: "session",
-									worktree: here.worktree,
-									sessionId: here.sessionId,
-								}
-							: { type: "home", worktree: here.worktree },
-					);
-			// Fresh unless it is the parent's own entry being brought up to date:
-			// what the page it stands in for was scrolled to is not the parent's.
-			const replaceWithParent = (fresh = true) =>
-				navigate({
-					...target,
-					replace: true,
-					...(fresh ? { state: FRESH_VISIT_STATE } : {}),
-				});
-			const targetHref = router.buildLocation(target).href;
-
-			const trail = historyTrailFor(history);
-			const index = trail.index;
-			if (index === undefined) {
-				replaceWithParent();
+			if (!layers.busy) {
+				goUp(router, navigate, from, to);
 				return;
 			}
-			let landing = index;
-			let parentEntry: PageAt | undefined;
-			for (let i = index - 1; i >= Math.max(0, index - MAX_STEPS_BACK); i--) {
-				const entry = trail.at(i);
-				const page = entry && pageAt(router, entry.href);
-				if (!page) break;
-				if (samePage(page, parent)) {
-					landing = i;
-					parentEntry = page;
-					break;
-				}
-				if (!isUnder(page, parent)) break;
-				landing = i;
-			}
-			if (landing === index) {
-				replaceWithParent();
-				return;
-			}
-			const landed = trail.at(landing);
-			if (!landed) return;
-			const isParent = parentEntry !== undefined;
-			const rewrite =
-				!parentEntry ||
-				(landed.href !== targetHref &&
-					!alreadySays(parentEntry, up, here.sessionId));
-			// An entry from before a reload belongs to a document that is gone:
-			// going to it loads the app afresh, and only the trail, reading
-			// storage as it starts, can still put the parent there.
-			if (rewrite) trail.rewriteOnArrival(landed.key, targetHref);
-			const crossDocument = landed.doc !== trail.document;
-
-			goingFrom = left;
-			const settle = () => {
-				goingFrom = undefined;
-				clearTimeout(fallback);
-				stop();
-			};
-			const fallback = setTimeout(() => {
-				settle();
-				if (!crossDocument) trail.cancelRewrite();
-				if (entryKeyOf(history.location) === left) replaceWithParent();
-			}, GO_TIMEOUT_MS);
-			const stop = history.subscribe(({ location, action }) => {
-				// The entry left, corrected while the move is under way.
-				if (action.type === "REPLACE") return;
-				settle();
-				trail.cancelRewrite();
-				// A push is somewhere else the reader went: the move is theirs.
-				if (action.type === "PUSH") return;
-				if (!rewrite || entryKeyOf(location) !== landed.key) return;
-				// After the router has had the move: a navigation from inside
-				// the history's own notification would race the one it starts.
-				queueMicrotask(() => {
-					if (entryKeyOf(history.location) === landed.key) {
-						replaceWithParent(!isParent);
-					}
-				});
+			unwinding = true;
+			void layers.unwind().then(() => {
+				unwinding = false;
+				goUp(router, navigate, from, to);
 			});
-			history.go(landing - index);
 		},
-		[router, navigate],
+		[router, navigate, layers],
 	);
 }

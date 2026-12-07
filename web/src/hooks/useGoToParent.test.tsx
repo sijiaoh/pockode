@@ -7,6 +7,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { entryKeyOf, historyTrailFor } from "../lib/historyTrail";
+import { overlayToNavigation } from "../lib/navigation";
 import { FRESH_VISIT_STATE } from "../lib/scrollMemory";
 import { routeTree } from "../router";
 import { memoryStorage } from "../test/memoryStorage";
@@ -64,7 +65,9 @@ function setup(visited: string[]) {
 	};
 	const press = (overlay: OverlayState) =>
 		act(() => result.current({ worktree: "A", overlay }));
-	return { history, up, press, here, behind };
+	const hrefOf = (overlay: NonNullable<OverlayState>) =>
+		router.buildLocation(overlayToNavigation(overlay, "A", "a1")).href;
+	return { history, up, press, here, behind, hrefOf };
 }
 
 const diffOf = (path: string): OverlayState => ({
@@ -298,6 +301,34 @@ describe("useGoToParent", () => {
 
 		await up(diffOf("a.ts"));
 		expect(here()).toBe(CHANGES);
+	});
+
+	// Where a delete from the detail ends (useGoToParent.browser.test.tsx
+	// holds the dialog it is confirmed in).
+	it.each<[string, NonNullable<OverlayState>, NonNullable<OverlayState>]>([
+		[
+			"work",
+			{ type: "work-detail", workId: "w1", segment: "current" },
+			{ type: "work-list", segment: "current" },
+		],
+		[
+			"schedule",
+			{ type: "schedule-detail", scheduleId: "s1" },
+			{ type: "schedule-list" },
+		],
+		[
+			"agent role",
+			{ type: "agent-role-detail", roleId: "r1" },
+			{ type: "agent-role-list" },
+		],
+	])("goes back from a %s's detail to its list", async (_, detail, list) => {
+		const { up, here, behind, history, hrefOf } = setup([CHAT]);
+		history.push(hrefOf(list));
+		history.push(hrefOf(detail));
+
+		await up(detail);
+		expect(here()).toBe(hrefOf(list));
+		expect(behind()).toEqual([CHAT]);
 	});
 
 	// Without a session the chat is the worktree's home.
