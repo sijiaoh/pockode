@@ -5,7 +5,11 @@ import {
 	useGitBranchActions,
 	useGitBranches,
 } from "../../hooks/useGitBranches";
-import { type BranchRow, findBranchRow } from "../../lib/gitBranches";
+import {
+	type BranchRow,
+	branchCreateBlocked,
+	findBranchRow,
+} from "../../lib/gitBranches";
 import { branchSwitchPausedReason } from "../../lib/gitOperation";
 import { BottomActionBar, Spinner } from "../ui";
 import { PinnedBranchFailures, useBranchActions } from "./BranchActions";
@@ -114,7 +118,11 @@ function BranchesSection({
 					<button
 						type="button"
 						onClick={() => setCreating(true)}
-						disabled={isSwitching || handingOff !== null || paused !== null}
+						disabled={branchCreateBlocked({
+							operation,
+							switching: isSwitching,
+							handingOff: handingOff !== null,
+						})}
 						aria-describedby={paused ? pausedId : undefined}
 						className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-th-accent px-4 text-sm font-medium text-th-accent-text hover:bg-th-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-offset-2 focus-visible:ring-offset-th-bg-secondary disabled:cursor-not-allowed disabled:opacity-50"
 					>

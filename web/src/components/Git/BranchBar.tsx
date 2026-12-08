@@ -1,17 +1,27 @@
-import { GitBranch } from "lucide-react";
+import { ChevronDown, GitBranch } from "lucide-react";
 import { useState } from "react";
 import type { BranchMergeHandoff } from "../../hooks/useBranchMergeHandoff";
-import { useGitBranches } from "../../hooks/useGitBranches";
+import {
+	useGitBranchActions,
+	useGitBranches,
+} from "../../hooks/useGitBranches";
 import { useGitStatus } from "../../hooks/useGitStatus";
-import { gitCheckoutActions, useCheckoutRun } from "../../lib/gitCheckoutStore";
-import { rebasingBranch } from "../../lib/gitOperation";
+import { gitCheckoutActions } from "../../lib/gitCheckoutStore";
+import {
+	branchSwitchPausedReason,
+	rebasingBranch,
+} from "../../lib/gitOperation";
 import { gitSyncActions, useSyncRun } from "../../lib/gitSyncStore";
 import { useWorktreeStore } from "../../lib/worktreeStore";
 import type { GitHead } from "../../types/git";
 import { describeSyncStatus, hasSyncStatus } from "../../utils/gitSyncStatus";
+import { Spinner } from "../ui";
+import { useBranchCheckout } from "./BranchActions";
 import BranchName from "./BranchName";
+import BranchSwitchSheet from "./BranchSwitchSheet";
 import ErrorBanner from "./ErrorBanner";
 import HeadPlaceholder from "./HeadPlaceholder";
+import NewBranchSheet from "./NewBranchSheet";
 import SyncChip from "./SyncChip";
 import SyncSheet from "./SyncSheet";
 
@@ -21,8 +31,14 @@ interface Props {
 	 * branch failures itself; under any other list they are shown here.
 	 */
 	branchFailureSurface: boolean;
-	/** Its failure follows the same rule as a switch's. */
-	mergeHandoff: Pick<BranchMergeHandoff, "error" | "dismissError">;
+	/**
+	 * Its failure follows the same rule as a switch's; while it waits, the
+	 * Switch branch sheet waits too.
+	 */
+	mergeHandoff: Pick<
+		BranchMergeHandoff,
+		"error" | "dismissError" | "handingOff"
+	>;
 }
 
 /**
@@ -30,21 +46,26 @@ interface Props {
  * and the sync chip. A detail goes without it; what it reports is kept until
  * the list is on screen again.
  *
- * The name is not pressable: the segment control right under the bar is the
- * way to Branches, and the bar names and reports rather than navigates.
+ * The bar names and reports; it never navigates. Each of the two opens the
+ * sheet that acts on what it names: the name, Switch branch; the chip, Sync.
+ * The way to Branches is the segment control right under the bar.
  *
  * It renders outside the lists' loading/error branches on purpose — a failing
  * git.status must not take branch identity down with it.
  */
 function BranchBar({ branchFailureSurface, mergeHandoff }: Props) {
 	const { data: branches, isLoading, error } = useGitBranches();
+	const { createMutation } = useGitBranchActions();
 	const [syncSheetOpen, setSyncSheetOpen] = useState(false);
+	// Sheets do not nest: `New branch…` closes the switch sheet as it opens.
+	const [branchSheet, setBranchSheet] = useState<"switch" | "new" | null>(null);
 	const worktree = useWorktreeStore((s) => s.current);
 	const run = useSyncRun(worktree);
 	const { outcome } = run;
-	const checkoutRun = useCheckoutRun(worktree);
+	const checkoutRun = useBranchCheckout();
+	const operation = useGitStatus().data?.operation;
 	// A rebase detaches HEAD: `detached @ hash` would be true and useless.
-	const rebasing = rebasingBranch(useGitStatus().data?.operation);
+	const rebasing = rebasingBranch(operation);
 
 	const head = branches?.head;
 	const sync = branches?.sync;
@@ -93,9 +114,13 @@ function BranchBar({ branchFailureSurface, mergeHandoff }: Props) {
 				{!head ? (
 					<HeadPlaceholder isLoading={isLoading} error={error} />
 				) : (
-					<div className="flex min-w-0 flex-1 items-center gap-2 px-2 text-th-text-primary">
-						<CurrentBranch head={head} rebasing={rebasing} />
-					</div>
+					<CurrentBranch
+						head={head}
+						rebasing={rebasing}
+						switchingTo={checkoutRun.switchingTo}
+						open={branchSheet === "switch"}
+						onOpen={() => setBranchSheet("switch")}
+					/>
 				)}
 
 				{showChip && sync && (
@@ -107,6 +132,29 @@ function BranchBar({ branchFailureSurface, mergeHandoff }: Props) {
 
 				{syncSheetShown && sync && (
 					<SyncSheet sync={sync} onClose={() => setSyncSheetOpen(false)} />
+				)}
+
+				{branchSheet === "switch" && branches && (
+					<BranchSwitchSheet
+						branches={branches}
+						checkout={checkoutRun}
+						operation={operation?.kind ?? null}
+						handingOff={mergeHandoff.handingOff !== null}
+						onClose={() => setBranchSheet(null)}
+						onNewBranch={() => setBranchSheet("new")}
+					/>
+				)}
+
+				{branchSheet === "new" && head && (
+					<NewBranchSheet
+						base={headLabel(head)}
+						paused={operation ? branchSwitchPausedReason(operation.kind) : null}
+						onClose={() => setBranchSheet(null)}
+						onCreate={async (name) => {
+							await createMutation.mutateAsync({ name });
+							setBranchSheet(null);
+						}}
+					/>
 				)}
 			</div>
 
@@ -147,23 +195,64 @@ function BranchBar({ branchFailureSurface, mergeHandoff }: Props) {
 	);
 }
 
-/** The branch icon and HEAD's name, as plain text. */
+/**
+ * HEAD's name, as the trigger of the Switch branch sheet — the worktree
+ * switcher's treatment, the header picker right above it. Sized to its
+ * content, so the stretch between it and the chip switches nothing.
+ *
+ * While a switch runs its spinner takes the icon's slot, wherever it was
+ * pressed: the sheet closed at the press, and on any segment but Branches
+ * nothing else would show it. The name stays HEAD's until the switch lands.
+ */
 function CurrentBranch({
 	head,
 	rebasing,
+	switchingTo,
+	open,
+	onOpen,
 }: {
 	head: GitHead;
 	rebasing: string | null;
+	switchingTo: string | null;
+	open: boolean;
+	onOpen: () => void;
 }) {
+	const where = rebasing
+		? `rebasing ${rebasing}`
+		: head.detached
+			? headLabel(head)
+			: `current branch ${head.branch}`;
+	const label = `Switch branch, ${where}${
+		switchingTo ? `, switching to ${switchingTo}` : ""
+	}`;
+
 	return (
-		<>
-			<GitBranch
-				className="h-4 w-4 shrink-0 text-th-text-muted"
+		<button
+			type="button"
+			onClick={onOpen}
+			aria-label={label}
+			aria-haspopup="dialog"
+			aria-expanded={open}
+			className="group mr-auto flex min-h-9 min-w-9 items-center gap-1.5 rounded-lg px-2 text-th-text-primary transition-colors hover:bg-th-bg-tertiary aria-expanded:bg-th-bg-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+		>
+			{switchingTo ? (
+				<Spinner
+					variant="current"
+					srText={null}
+					className="shrink-0 text-th-text-muted"
+				/>
+			) : (
+				<GitBranch
+					className="h-4 w-4 shrink-0 text-th-text-muted"
+					aria-hidden="true"
+				/>
+			)}
+			<HeadName head={head} rebasing={rebasing} />
+			<ChevronDown
+				className="size-3.5 shrink-0 text-th-text-muted group-hover:text-th-text-primary"
 				aria-hidden="true"
 			/>
-			<span className="sr-only">Current branch: </span>
-			<HeadName head={head} rebasing={rebasing} />
-		</>
+		</button>
 	);
 }
 

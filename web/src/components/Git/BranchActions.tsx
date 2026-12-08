@@ -50,9 +50,10 @@ export interface BranchCheckout extends CheckoutRun {
 
 /**
  * This worktree's switch and delete and how they ended. The runs themselves
- * are gitCheckoutStore's, so they outlive the page that started them.
+ * are gitCheckoutStore's, so they outlive the page that started them — and
+ * the top bar's Switch branch sheet, which closes at the press.
  */
-function useBranchCheckout(): BranchCheckout {
+export function useBranchCheckout(): BranchCheckout {
 	const worktree = useWorktreeStore((s) => s.current);
 	const run = useCheckoutRun(worktree);
 	const { checkoutMutation, deleteMutation } = useGitBranchActions();

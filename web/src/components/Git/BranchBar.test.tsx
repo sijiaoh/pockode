@@ -1,17 +1,33 @@
+import { MEDIA_QUERIES } from "@pockode/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BranchMergeHandoff } from "../../hooks/useBranchMergeHandoff";
 import { gitCheckoutActions } from "../../lib/gitCheckoutStore";
 import { gitSyncActions } from "../../lib/gitSyncStore";
-import { makeBranches, makeHead, makeSync } from "../../test/gitFixtures";
+import {
+	makeBranch,
+	makeBranches,
+	makeHead,
+	makeRemoteBranch,
+	makeSync,
+} from "../../test/gitFixtures";
 import type { GitBranches, GitStatus } from "../../types/git";
 import BranchBar from "./BranchBar";
 
 const pull = vi.fn();
+const checkout = vi.fn();
+const createBranch = vi.fn();
 const wsState = {
-	actions: { fetchRemote: vi.fn(), pull, push: vi.fn() },
+	actions: {
+		fetchRemote: vi.fn(),
+		pull,
+		push: vi.fn(),
+		checkout,
+		createBranch,
+		deleteBranch: vi.fn(),
+	},
 };
 vi.mock("../../lib/wsStore", () => ({
 	useWSStore: Object.assign(
@@ -26,12 +42,16 @@ vi.mock("../../hooks/useGitStatus", () => ({
 }));
 
 let branches: GitBranches | undefined;
-vi.mock("../../hooks/useGitBranches", () => ({
+vi.mock("../../hooks/useGitBranches", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../hooks/useGitBranches")>()),
 	useGitBranches: () => ({ data: branches, isLoading: false, error: null }),
 }));
 
 const dismissHandoffError = vi.fn();
-let mergeHandoff: Pick<BranchMergeHandoff, "error" | "dismissError">;
+let mergeHandoff: Pick<
+	BranchMergeHandoff,
+	"error" | "dismissError" | "handingOff"
+>;
 
 function bar(branchFailureSurface = false) {
 	return (
@@ -61,7 +81,11 @@ async function failedPull() {
 beforeEach(() => {
 	status = undefined;
 	dismissHandoffError.mockReset();
-	mergeHandoff = { error: null, dismissError: dismissHandoffError };
+	mergeHandoff = {
+		error: null,
+		dismissError: dismissHandoffError,
+		handingOff: null,
+	};
 	gitSyncActions.reset();
 	gitCheckoutActions.reset();
 });
@@ -261,6 +285,7 @@ describe("BranchBar switch feedback", () => {
 		mergeHandoff = {
 			error: { summary: "Couldn't start a new chat", detail: null },
 			dismissError: dismissHandoffError,
+			handingOff: null,
 		};
 		const { rerender } = renderBar(true);
 		expect(screen.queryByRole("alert")).toBeNull();
@@ -303,20 +328,323 @@ describe("BranchBar during a rebase", () => {
 	});
 });
 
+/** The sheet's rows, few enough that naming each by role stays cheap. */
+function switchSheet() {
+	return within(screen.getByRole("dialog", { name: "Switch branch" }));
+}
+
+async function openSwitchSheet(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(screen.getByRole("button", { name: /^Switch branch,/ }));
+	return switchSheet();
+}
+
+/** The primary pointer the sheet reads at open; fine unless a test says. */
+function usePrimaryPointer(coarse: boolean) {
+	const original = window.matchMedia;
+	window.matchMedia = (query: string) =>
+		query === MEDIA_QUERIES.primaryCoarsePointer
+			? ({ ...original(query), matches: coarse } as MediaQueryList)
+			: original(query);
+	return () => {
+		window.matchMedia = original;
+	};
+}
+
 describe("BranchBar's branch name", () => {
-	// The segment control under the bar is the way to Branches; the name only
-	// says where the user is.
-	it("is plain text, leaving the sync chip the bar's only control", () => {
+	beforeEach(() => {
+		checkout.mockReset();
+		createBranch.mockReset();
 		branches = makeBranches({
 			head: makeHead({ branch: "feature/x" }),
+			local: [
+				makeBranch("feature/x", { current: true }),
+				makeBranch("topic"),
+				makeBranch("main", { worktree: "main worktree" }),
+			],
+			remote_only: [makeRemoteBranch("release")],
 			sync: makeSync({ behind: 2 }),
+		});
+	});
+
+	// It names the branch and opens the sheet that changes it, the chip's
+	// model; it never navigates.
+	it("opens the Switch branch sheet", async () => {
+		const user = userEvent.setup();
+		renderBar();
+
+		const trigger = screen.getByRole("button", {
+			name: "Switch branch, current branch feature/x",
+		});
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
+		await user.click(trigger);
+
+		expect(
+			screen.getByRole("dialog", { name: "Switch branch" }),
+		).toBeInTheDocument();
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
+	});
+
+	// Opening the sheet was the deliberate step: a row acts on press, and the
+	// sheet closes before the switch settles, leaving the bar to report it.
+	it("switches on a row's press, closes, and shows the run on the bar", async () => {
+		const user = userEvent.setup();
+		checkout.mockReturnValue(new Promise(() => {}));
+		renderBar();
+
+		const sheet = await openSwitchSheet(user);
+		await user.click(sheet.getByRole("button", { name: "topic" }));
+
+		expect(checkout.mock.calls[0]?.[0]).toBe("topic");
+		expect(screen.queryByRole("dialog")).toBeNull();
+		expect(
+			screen.getByRole("button", {
+				name: "Switch branch, current branch feature/x, switching to topic",
+			}),
+		).toBeInTheDocument();
+	});
+
+	// The server creates the tracking branch, as from the list's `⋯`.
+	it("switches to a remote-only branch by its local name", async () => {
+		const user = userEvent.setup();
+		checkout.mockResolvedValue(undefined);
+		renderBar();
+
+		const sheet = await openSwitchSheet(user);
+		await user.click(
+			sheet.getByRole("button", {
+				name: "origin/release, creates a local release that tracks it",
+			}),
+		);
+
+		expect(checkout.mock.calls[0]?.[0]).toBe("release");
+	});
+
+	// Unavailable rows stay focusable so their reason can be read, and a press
+	// on one leaves the sheet up.
+	it("holds the current and occupied branches, saying why", async () => {
+		const user = userEvent.setup();
+		renderBar();
+
+		const sheet = await openSwitchSheet(user);
+		const current = sheet.getByRole("button", { name: "feature/x, current" });
+		const held = sheet.getByRole("button", {
+			name: "main, in main worktree, Checked out in main worktree.",
+		});
+		expect(current).toHaveAttribute("aria-disabled", "true");
+		expect(held).toHaveAttribute("aria-disabled", "true");
+
+		await user.click(current);
+		await user.click(held);
+		expect(checkout).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole("dialog", { name: "Switch branch" }),
+		).toBeInTheDocument();
+	});
+
+	// The reason that holds every row is said once, and `New branch…` stops
+	// for it too.
+	it("says once why switching is paused during an operation", async () => {
+		const user = userEvent.setup();
+		status = {
+			staged: [],
+			unstaged: [],
+			operation: { kind: "merge" },
+		};
+		renderBar();
+
+		const sheet = await openSwitchSheet(user);
+		expect(
+			sheet.getByText(
+				"Branch switching is paused during the merge. Abort it, or let the agent finish it.",
+			),
+		).toBeInTheDocument();
+		const topic = sheet.getByRole("button", { name: /^topic,/ });
+		expect(topic).toHaveAttribute("aria-disabled", "true");
+		await user.click(topic);
+		expect(checkout).not.toHaveBeenCalled();
+		expect(sheet.getByRole("button", { name: "New branch…" })).toBeDisabled();
+	});
+
+	// Someone who reopens the sheet mid-switch sees where it is going.
+	it("names a running switch's target and holds every row", async () => {
+		const user = userEvent.setup();
+		checkout.mockReturnValue(new Promise(() => {}));
+		renderBar();
+
+		await user.click(
+			(await openSwitchSheet(user)).getByRole("button", { name: "topic" }),
+		);
+		const sheet = await openSwitchSheet(user);
+
+		expect(sheet.getByText("Switching to topic…")).toBeInTheDocument();
+		expect(
+			sheet.getByRole("button", {
+				name: /^origin\/release,.*Wait for the branch switch to finish\.$/,
+			}),
+		).toHaveAttribute("aria-disabled", "true");
+	});
+
+	// The one reason a row's state word does not say is said under its name;
+	// the rest of the sheet stays switchable.
+	it("holds a branch being deleted, saying so on its row", async () => {
+		const user = userEvent.setup();
+		gitCheckoutActions.startDelete("", "topic", () => new Promise(() => {}));
+		renderBar();
+
+		const sheet = await openSwitchSheet(user);
+		expect(
+			sheet.getByRole("button", {
+				name: "topic, Wait for the branch delete to finish.",
+			}),
+		).toHaveAttribute("aria-disabled", "true");
+		expect(
+			sheet.getByText("Wait for the branch delete to finish."),
+		).toBeInTheDocument();
+		expect(
+			sheet.getByRole("button", { name: /^origin\/release,/ }),
+		).not.toHaveAttribute("aria-disabled");
+	});
+
+	it("waits for a merge handoff's new chat", async () => {
+		const user = userEvent.setup();
+		mergeHandoff = { ...mergeHandoff, handingOff: "local:topic" };
+		renderBar();
+
+		const sheet = await openSwitchSheet(user);
+		expect(
+			sheet.getByText("Wait for the new chat to open."),
+		).toBeInTheDocument();
+		expect(
+			sheet.getByRole("button", { name: /^origin\/release,/ }),
+		).toHaveAttribute("aria-disabled", "true");
+		expect(sheet.getByRole("button", { name: "New branch…" })).toBeDisabled();
+	});
+
+	// Sheets do not nest: the switch sheet gives way to the existing one.
+	it("hands New branch… to the New branch sheet", async () => {
+		const user = userEvent.setup();
+		renderBar();
+
+		const sheet = await openSwitchSheet(user);
+		await user.click(sheet.getByRole("button", { name: "New branch…" }));
+
+		expect(screen.queryByRole("dialog", { name: "Switch branch" })).toBeNull();
+		expect(
+			screen.getByRole("dialog", { name: "New branch" }),
+		).toHaveTextContent("Branches from feature/x");
+	});
+
+	it("says there is nothing else to switch to", async () => {
+		const user = userEvent.setup();
+		branches = makeBranches({
+			head: makeHead({ branch: "main" }),
+			local: [makeBranch("main", { current: true })],
 		});
 		renderBar();
 
-		expect(screen.getByText("Current branch:")).toBeInTheDocument();
-		expect(screen.getByTitle("feature/x")).toBeInTheDocument();
-		expect(screen.getAllByRole("button")).toEqual([
-			screen.getByRole("button", { name: /Sync with remote/ }),
-		]);
+		const sheet = await openSwitchSheet(user);
+		expect(sheet.getByText("No other branches yet.")).toBeInTheDocument();
+	});
+
+	// Detached is where a switch is most useful; rebasing opens to say why
+	// it cannot.
+	it("is pressable on a detached HEAD and during a rebase", () => {
+		branches = makeBranches({
+			head: makeHead({ branch: "", detached: true, hash: "4be1f20" }),
+		});
+		const { rerender } = renderBar();
+		expect(
+			screen.getByRole("button", {
+				name: "Switch branch, detached @ 4be1f20",
+			}),
+		).toBeInTheDocument();
+
+		status = {
+			staged: [],
+			unstaged: [],
+			operation: { kind: "rebase", branch: "feature/git-ui" },
+		};
+		rerender(bar());
+		expect(
+			screen.getByRole("button", {
+				name: "Switch branch, rebasing feature/git-ui",
+			}),
+		).toBeInTheDocument();
+	});
+
+	it("offers nothing to press while there is no HEAD", () => {
+		branches = undefined;
+		renderBar();
+
+		expect(screen.getByText("Branch unavailable")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /Switch branch/ })).toBeNull();
+	});
+});
+
+describe("BranchBar's Switch branch filter", () => {
+	let restorePointer: () => void = () => {};
+
+	beforeEach(() => {
+		checkout.mockReset();
+		// Past FILTER_THRESHOLD, so the filter is shown.
+		const others = Array.from({ length: 9 }, (_, i) =>
+			makeBranch(`spike-${i}`),
+		);
+		branches = makeBranches({
+			head: makeHead({ branch: "main" }),
+			local: [
+				makeBranch("main", { current: true }),
+				makeBranch("topic-held", { worktree: "other" }),
+				makeBranch("topic"),
+				...others,
+			],
+		});
+	});
+
+	afterEach(() => restorePointer());
+
+	// Type-to-switch for a keyboard; Enter takes the first match it can.
+	it("is focused with a fine pointer, and Enter switches to the first available match", async () => {
+		const user = userEvent.setup();
+		checkout.mockResolvedValue(undefined);
+		restorePointer = usePrimaryPointer(false);
+		renderBar();
+
+		await openSwitchSheet(user);
+		const filter = screen.getByRole("textbox", { name: "Filter branches" });
+		expect(filter).toHaveFocus();
+
+		await user.type(filter, "topic{Enter}");
+		expect(checkout.mock.calls[0]?.[0]).toBe("topic");
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	// A CJK user confirming a candidate must not move HEAD.
+	it("never switches on an Enter that ends an IME composition", async () => {
+		const user = userEvent.setup();
+		restorePointer = usePrimaryPointer(false);
+		renderBar();
+
+		await openSwitchSheet(user);
+		const filter = screen.getByRole("textbox", { name: "Filter branches" });
+		fireEvent.change(filter, { target: { value: "topic" } });
+		fireEvent.keyDown(filter, { key: "Enter", isComposing: true });
+
+		expect(checkout).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole("dialog", { name: "Switch branch" }),
+		).toBeInTheDocument();
+	});
+
+	// The keyboard would cover the Recent rows most switches come from.
+	it("is not focused with a coarse pointer", async () => {
+		const user = userEvent.setup();
+		restorePointer = usePrimaryPointer(true);
+		renderBar();
+
+		await openSwitchSheet(user);
+		expect(
+			screen.getByRole("textbox", { name: "Filter branches" }),
+		).not.toHaveFocus();
 	});
 });

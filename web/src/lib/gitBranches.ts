@@ -237,6 +237,19 @@ export function branchSwitchUnavailableReason(
 }
 
 /**
+ * Whether `New branch…` is held, wherever it is offered — the Branches page
+ * and the Switch branch sheet. Creating one checks it out, so it waits on
+ * what a switch waits on; the line that says why is the caller's.
+ */
+export function branchCreateBlocked(state: {
+	operation: GitOperationKind | null;
+	switching: boolean;
+	handingOff: boolean;
+}): boolean {
+	return state.operation !== null || state.switching || state.handingOff;
+}
+
+/**
  * Why `Delete branch` cannot run now, the first reason that holds, or null
  * when it can (docs/git-branches-ui.md#the-branchs-menu-). Any operation in
  * progress stops it, not only one on this branch: during a rebase the branch
