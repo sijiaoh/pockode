@@ -486,6 +486,54 @@ What to know before comparing two runs:
   record, with how many layout objects each pass touched. That is how the
   per-row layout containment in `MessageList` was found.
 
+## Frontend: a CommonJS dependency's default import
+
+Vite 8 (Rolldown) follows Node's interop rule, in dev and build alike: a
+module in a `"type": "module"` package — both frontends and
+`packages/shared` are — gets the whole `module.exports` as a CommonJS
+module's default import, even when that module sets `__esModule`. TypeScript's
+`bundler` resolution and the package's own types say the default import is
+`exports.default`. So for a package that ships only CommonJS compiled from
+`export default` (`react-simple-code-editor` is one), the import type-checks
+and then hands the app an object; rendered as a component, that is React
+error #130. Turning on `legacy.inconsistentCjsInterop` would bring the old
+behavior back, but globally, and with dev and build disagreeing again; we do
+not.
+
+**The rule.** From such a package, read `.default` off the default import, as
+`web/src/components/Files/FileEditor.tsx` does, or use named imports. A
+CommonJS package that does *not* set `__esModule` (`react`,
+`textarea-caret`) is unaffected: its default import has always been
+`module.exports`, and its types say so.
+
+**What holds it.** Both frontends' `vitest.config.ts` set
+`deps.interopDefault: false`. Vitest's default unwraps an `__esModule`
+package's `.default`, so a component test rendered what the bundle could not;
+with it off, a test gets the same `module.exports` the bundle does, and a test
+that renders or calls the import fails where the app would. For
+`react-simple-code-editor` that is `FileEditor.test.tsx`.
+`web/vitest.browser.config.ts` needs no such setting: it serves dependencies
+through Vite's pre-bundling, which already follows the bundle's rule.
+
+**Its limit.** Nothing inspects the imports themselves: an import that no test
+renders or calls is not checked at all, and type-checking cannot help, since
+the types are what is wrong. So after adding a dependency — or upgrading Vite,
+which is where the rule came from — either make sure a test exercises the new
+import, or open what uses it in the app (`pnpm run dev`, or a `pnpm run build`
+served) and look. `pnpm run build` passing alone proves nothing here: the
+bundle builds fine and breaks at runtime.
+
+**Reading a failure.** For a component, the test fails with React's
+
+```text
+Element type is invalid: expected a string (for built-in components) or a class/function (for composite components) but got: object.
+```
+
+(in a production bundle, minified React error #130 with `args[]=object`). For
+a function, it is a `… is not a function` TypeError. Either way, check whether
+the dependency is CommonJS that sets `__esModule`, and fix the import as
+above.
+
 ## Go: there is no equivalent knob
 
 There is no repository-level concurrency setting to correct on the Go side. Test
@@ -1025,6 +1073,14 @@ evidence.
   and now runs `tsc -b` like `web`'s. Both projects' `tsconfig.node.json` list
   `vitest.config.ts`, so the test config is covered as well — but only through
   that reference, which is exactly what bare `tsc` skips.
+- **A component test can render what the bundle cannot.** Vitest's default
+  interop unwraps a CommonJS dependency's `.default` when it sets `__esModule`;
+  Vite 8's bundle, like Node, hands a default import the whole `module.exports`.
+  `react-simple-code-editor` is such a package: its default import was an
+  object in the app (React error #130 on opening the editor) while
+  `FileEditor.test.tsx` rendered it fine. The tests now use the bundle's
+  interop, so a test that renders such an import fails as the app does — see
+  [Frontend: a CommonJS dependency's default import](#frontend-a-commonjs-dependencys-default-import).
 - **`biome check` exits 0 on warnings.** Several recommended rules —
   `noUnusedVariables` among them — are warnings, not errors, and a run that
   reports them still exits 0: the diagnostic is printed and the gate is green.

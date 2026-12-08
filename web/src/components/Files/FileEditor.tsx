@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Eye } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import Editor from "react-simple-code-editor";
+import editorModule from "react-simple-code-editor";
 import { contentsQueryKey, useContents } from "../../hooks/useContents";
 import { useGoToParent } from "../../hooks/useGoToParent";
 import { useCurrentWorktree, useRouteState } from "../../hooks/useRouteState";
@@ -27,6 +27,15 @@ import {
 	PrimaryActionButton,
 	ViewToolbar,
 } from "../ui";
+
+// The package ships only CommonJS compiled from `export default`, so the
+// component is `module.exports.default`. Vite 8 follows Node here: an ES
+// module in a `"type": "module"` package gets the whole `module.exports` as
+// the default import, in dev and build alike, `__esModule` notwithstanding
+// (and so do the tests: see `deps.interopDefault` in `vitest.config.ts`).
+// TypeScript's bundler resolution still types the import as that `.default`.
+const Editor = (editorModule as unknown as { default: typeof editorModule })
+	.default;
 
 interface Props {
 	path: string;

@@ -14,5 +14,9 @@ export default defineConfig({
 		environment: "jsdom",
 		setupFiles: ["./src/test/setup.ts"],
 		include: ["src/**/*.test.{ts,tsx}"],
+		// Hand a default import of a CommonJS dependency the whole
+		// `module.exports`, as the bundle does, so a component test catches
+		// a default import the app would break on — see web's vitest.config.ts.
+		deps: { interopDefault: false },
 	},
 });

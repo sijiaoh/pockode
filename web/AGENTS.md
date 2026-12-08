@@ -135,6 +135,10 @@ describe("MyComponent", () => {
 
 build target 只管语法：比底线新的**运行时 API** 不会被转译或 polyfill，用之前先做特性检测并留退路（如 `scrollend`、`navigator.userActivation`）。
 
+## CommonJS 依赖的 default import
+
+设了 `__esModule` 的 CommonJS 包，default import 在 bundle 里是整个 `module.exports`，不是它类型声明的那个值（`tsc` 不报，运行时才坏）。Vitest 配了 `deps.interopDefault: false`，测试拿到的形状与 bundle 相同，渲染或调用到它的测试会像 app 一样失败；没有测试用到的 import 则没有任何东西拦下。新增依赖或升级 Vite 后，确认有测试覆盖到它，或在 app 里打开用到它的地方看一眼。规则与报错长什么样见 [docs/testing.md](../docs/testing.md#frontend-a-commonjs-dependencys-default-import)（写法见 `components/Files/FileEditor.tsx`）。
+
 ## 边界
 
 ✅ **Always**: `pnpm -w run lint` + `pnpm run build` + `pnpm run test` · 函数组件 · Props 定义类型 · 直接调 HTTP API 时用 `lib/api.ts` 的 `apiUrl()` / `authHeaders()` / `fetchWithAuth()`，401 走 `logoutIfUnauthorized()`（凭证拼装与登出规则全站只有这一处） · 显示日期/时间一律用 `utils/dateTime.ts`（时长与「几分钟前」用 `utils/relativeTime.ts`），按设备时区显示（schedule 自己的时间除外）、没有时区设置；别处自己格式化日期会被 `tests/dateFormatting.test.ts` 拦下（形状与理由见 [docs/time-display-ui.md](../docs/time-display-ui.md)） · 从聊天之外把一段文字交给 agent（Git 工作区等）一律用 `hooks/usePrefillComposer.ts`：只写草稿、永不发送、永不覆盖（`prefill` 追加整条消息；`insert` 把引用的代码插在用户放置的光标处），输入框已在页面上（Git 详情层，以及 sidebar Git 列表旁（`expanded`）或抽屉下的聊天；`overlayKeepsComposer(mainAreaOverlay(…))`）时原地写入、不跳转，hook 放在能活过这次按下的 surface（页面或 bar）上，不放在选中即关闭的菜单行里；不要自己写 `inputStore`（契约见 [docs/agent-handoff-ui.md §1](../docs/agent-handoff-ui.md#1-prefill-handoff)）

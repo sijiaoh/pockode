@@ -19,5 +19,12 @@ export default defineConfig({
 		// Node would load the diff library itself, and its import of
 		// `@git-diff-view/lowlight` would never see the alias.
 		server: { deps: { inline: [/@git-diff-view\//] } },
+		// Hand a default import of a CommonJS dependency the whole
+		// `module.exports`, as Node and Vite 8 do in dev and build. Vitest's
+		// own interop unwraps an `__esModule` package's `.default` instead, so
+		// a default import the app breaks on (an object rendered as a
+		// component: React error #130) would pass here. With the test
+		// environment matching the bundle, a component test catches it.
+		deps: { interopDefault: false },
 	},
 });
