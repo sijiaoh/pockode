@@ -139,19 +139,28 @@ Every overlay is portalled into one element, the overlay root
 z-index can reach, and everything outside it inert — so a sheet opened from
 inside one, or already open when it went up, would be drawn under it, dead,
 while still holding its Back entry and the scroll lock. The root is a
-`<dialog>` that is laid flat (`display: contents`, no box, the overlays
-stacking by z-index with the page exactly as from the body) until an overlay is
-up while such a dialog is open; then it is raised into the top layer above that
-dialog, overlays and all, without moving them. Bypassing either half is silent
-until the two meet: a portal to the body draws under the dialog, and a bare
-`showModal()` draws over every overlay. `Sheet`, `ConfirmDialog` and the
-project's own overlays already use the root; the design is in the module's own
-doc comment (`packages/shared/src/hooks/useOverlayRoot.ts`).
+`<dialog>` that is laid flat — *closed*, and drawn anyway by an inline
+`display: contents`: no box, the overlays stacking by z-index with the page
+exactly as from the body — until an overlay is up while such a dialog is open;
+then it is raised into the top layer above that dialog, overlays and all,
+without moving them. Flat means closed, never opened by its attribute: an open
+`<dialog>`, modal or not, holds a close watcher, and Android Firefox gives the
+back gesture to a page holding one as a close request instead of going back,
+so Back silently stops working on every page. The rule is the page's, not the
+root's — no open `<dialog>` while nothing is modal (`InPlaceFullScreen` keeps
+to it too) — and `web/src/components/ui/overlayRoot.test.tsx` holds it
+([docs/project-ui.md](docs/project-ui.md#no-open-dialog-while-nothing-is-modal)).
+Bypassing either half is silent until the two meet: a portal to the body draws
+under the dialog, and a bare `showModal()` draws over every overlay. `Sheet`,
+`ConfirmDialog` and the project's own overlays already use the root; the design
+is in the module's own doc comment (`packages/shared/src/hooks/useOverlayRoot.ts`).
 
 Two obligations come with a raised root. An overlay that closes on Escape marks
 the key with `preventDefault`, not only `stopPropagation`: an unmarked Escape is
 also a close request to the root, which refuses it only so often before the
-browser forces it shut (it is raised straight back, but focus jitters). And a
+browser forces it shut (it is raised straight back, but focus jitters); any
+other close request to it is Android's back, which it refuses and makes the
+`history.back()` it was, so the topmost layer closes as on Back. And a
 dialog shown through it is closed before it is taken out of the document — a
 removed dialog sends no `close`, so the overlays stay raised over nothing until
 they next change. `web/tests/overlayRoot.test.ts` holds the routing across all

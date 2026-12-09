@@ -47,8 +47,8 @@ export interface InPlaceFullScreenProps {
 const DIALOG_CLASSES =
 	// Inline: an ordinary block in the flow, none of the UA's dialog box.
 	// `block` also outranks the UA's `dialog:not([open]) { display: none }`,
-	// so the content stays drawn for the instant the attribute is off between
-	// the inline state and `showModal()`.
+	// so the closed dialog is drawn inline, and stays drawn for the instant
+	// between the render that drops the inline style below and `showModal()`.
 	"static m-0 block h-auto max-h-none w-full max-w-none overflow-visible border-0 bg-transparent p-0 text-inherit outline-none " +
 	// Full screen: the whole viewport, opaque — the look of `Sheet`'s
 	// `fullScreen`. The UA tint behind it would be invisible anyway.
@@ -60,9 +60,13 @@ const DIALOG_CLASSES =
  * keeps its document: a video plays on, a form keeps what was typed, a
  * scroll position stays where it was.
  *
- * The children sit in a `<dialog>` that is always open. Inline it is opened
- * by its attribute, not `show()`, which would move focus into it on every
- * mount, and carries `role="none"`, so a card is not announced as a dialog.
+ * The children sit in a `<dialog>`. Inline it is closed and drawn anyway, as
+ * a plain block, and carries `role="none"`, so a card is not announced as a
+ * dialog. Not opened by its attribute (nor `show()`, which would move focus
+ * into it on every mount): an open dialog registers a close watcher, and
+ * Android Firefox hands the back gesture of a page holding one to it as a
+ * close request instead of going back — a card on the page would stop Back
+ * working there.
  * Full screen is `showModal()` — through `showModalBelowOverlays`, so a sheet
  * opened over it is drawn above it — which lifts the same element into the
  * top layer where it is. `position: fixed` in place was the alternative and
@@ -82,8 +86,10 @@ const DIALOG_CLASSES =
  * with `preventDefault` is closed anyway the second time, so every way out
  * goes through `close()` and is noticed as the `open` attribute dropping,
  * before anything is painted: the dialog goes back inline and `onClose` tells
- * the caller. Focus needs nothing: closing a modal dialog hands it back to
- * what had it before `showModal()`.
+ * the caller. Android's back arrives that way too, rather than as Back; the
+ * caller's `fullScreen` going false then takes the layer's history entry back,
+ * which leaves the history where Back would have. Focus needs nothing:
+ * closing a modal dialog hands it back to what had it before `showModal()`.
  *
  * While full screen a box of the inline height holds its place in the flow,
  * so nothing around it moves and it comes back to where it was.
@@ -146,9 +152,6 @@ export function InPlaceFullScreen({
 		if (!dialog || !place) return;
 		const observer = new MutationObserver(() => {
 			if (dialog.open) return;
-			// Back inline. `showModal()` refuses a dialog opened this way, which
-			// is why going full screen takes the attribute off first.
-			dialog.setAttribute("open", "");
 			place.style.height = "";
 			// Rendered now rather than when React gets to it: the dialog is
 			// already inline, and a frame painted before the caller's render
@@ -183,7 +186,6 @@ export function InPlaceFullScreen({
 		const height =
 			inlineHeightRef.current ?? place.getBoundingClientRect().height;
 		place.style.height = `${height}px`;
-		dialog.removeAttribute("open");
 		showModalBelowOverlays(dialog);
 		// `showModal()` focuses the first control; the dialog itself carries
 		// the name, so landing there announces it (as `Sheet` does).
@@ -238,10 +240,11 @@ export function InPlaceFullScreen({
 		<div ref={placeRef}>
 			<dialog
 				ref={dialogRef}
-				// Never changes, so React never touches it again: the attribute is
-				// this component's from the first commit on, and is there before
-				// any child measures itself.
-				open
+				// No `open`: inline it is closed (see above), and the attribute is
+				// `showModal()`'s alone. The inline `display` is `block`'s again,
+				// for where no stylesheet is loaded (jsdom), which would hide the
+				// card; inline only, so a caller's `[&:modal]:` display is theirs.
+				style={fullScreen ? undefined : { display: "block" }}
 				role={fullScreen ? undefined : "none"}
 				aria-label={fullScreen ? label : undefined}
 				tabIndex={fullScreen ? -1 : undefined}

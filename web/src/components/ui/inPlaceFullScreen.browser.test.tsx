@@ -227,9 +227,14 @@ describe("InPlaceFullScreen", () => {
 		dialog().close();
 
 		await waitFor(() => expect(closed).toBe(1));
-		// Back inline at once, not hidden as a closed dialog is.
-		expect(dialog().open).toBe(true);
+		// Back inline at once, closed — an open dialog would hold a close
+		// watcher, which Android Firefox gives the back gesture to instead of
+		// going back — but not hidden as a closed dialog is.
+		expect(dialog().open).toBe(false);
 		expect(isOnTop(screen.getByRole("button", { name: "Expand" }))).toBe(true);
+		expect(isOnTop(screen.getByRole("button", { name: "Expand here" }))).toBe(
+			true,
+		);
 		expect(getComputedStyle(dialog()).position).toBe("static");
 	});
 
@@ -287,7 +292,8 @@ describe("InPlaceFullScreen", () => {
 		expect(dialog().matches(":modal")).toBe(false);
 	});
 
-	it("closes on Back", async () => {
+	/** Full screen, under a history that records the entries it holds. */
+	async function fullScreenWithHistory() {
 		const opened: LayerBack[] = [];
 		const history: LayerHistory = {
 			open(layer) {
@@ -306,8 +312,24 @@ describe("InPlaceFullScreen", () => {
 			</LayerHistoryContext>,
 		);
 		await waitFor(() => expect(opened).toHaveLength(1));
+		return opened;
+	}
+
+	it("closes on Back", async () => {
+		const opened = await fullScreenWithHistory();
 
 		opened[0].onBack();
+
+		await waitFor(() => expect(dialog().matches(":modal")).toBe(false));
+		await waitFor(() => expect(opened).toHaveLength(0));
+	});
+
+	// Android's back gesture, with the dialog up, is a close request to it
+	// rather than a Back: it has to end where Back would, entry and all.
+	it("closes on a close request, and gives its entry back", async () => {
+		const opened = await fullScreenWithHistory();
+
+		dialog().requestClose();
 
 		await waitFor(() => expect(dialog().matches(":modal")).toBe(false));
 		await waitFor(() => expect(opened).toHaveLength(0));

@@ -1060,6 +1060,39 @@ and its entry is taken back as for any close. Crossing back out does not
 reopen it: no layer, and no history entry, is ever raised by a resize, only by
 a press.
 
+#### No open `<dialog>` while nothing is modal
+
+Back only reaches a layer's entry if nothing on the page takes the gesture
+first, and an open `<dialog>` does. Every open dialog — modal or not, opened by
+`showModal()`, `show()` or its `open` attribute — holds a close watcher, and
+Android Firefox (GeckoView 149 on) hands the system back gesture to a page
+holding one as a **close request** to it, not as Back. A dialog that refuses or
+ignores the request, as a non-modal one does, swallows the gesture: the URL and
+the screen stay put, and the press counts as handled, so the browser never goes
+back. The browser's own Back in its menu, and every desktop Back, go straight to
+history and still work, which is why it reads as "only the gesture is broken".
+
+So the page holds **no open `<dialog>` while nothing is modal**. The overlay
+root and an inline `InPlaceFullScreen` card are both `<dialog>`s drawn while
+closed — the root by an inline `display: contents`, the card as a block — and
+only `showModal()` opens either. The overlay root once was an always-open
+dialog, created with the first overlay, so from the moment of login Back did
+nothing on any page in Android Firefox. Content cannot see whether the browser
+counts a close watcher, so the test holds the rule itself: no `dialog[open]`
+with a card, a sheet and a confirmation up
+(`web/src/components/ui/overlayRoot.test.tsx`).
+
+While a dialog *is* modal the gesture is still its close request, and each one
+ends where Back would have:
+
+- **The raised overlay root** refuses it and calls `history.back()`, so the
+  topmost layer's entry is gone back over and the layer closes — or refuses,
+  as on any Back. Escape is a close request too, made from the key's default
+  action; one made in the same task as an Escape keydown is the key's, and is
+  only refused, never made a Back.
+- **A full-screen `InPlaceFullScreen`** is closed by it; its caller's
+  `fullScreen` goes false and the layer's entry is taken back, as for ✕.
+
 #### Mechanism
 
 - **One hook, in `@pockode/shared`.** `useCoverPage` takes what Back does as
@@ -1104,10 +1137,12 @@ a press.
   for a hold, or to take a closed layer's entry back — is one it is waiting
   to land, and the layers it passes close without consulting `refuse`.
 - **No `CloseWatcher`.** It would answer Android back without an entry, but
-  Safari and Firefox do not have it, and iOS's swipe is a history traversal
-  that only an entry can catch. Two mechanisms for one rule would split by
-  browser; one entry-based mechanism covers all of them. Worth revisiting
-  when `CloseWatcher` is everywhere.
+  Safari does not have it, and iOS's swipe is a history traversal that only an
+  entry can catch. Two mechanisms for one rule would split by browser; one
+  entry-based mechanism covers all of them. Worth revisiting when
+  `CloseWatcher` is everywhere. Close watchers reach the app anyway, through
+  any open `<dialog>` — the section above is what keeps them out of Back's
+  way.
 - **Escape is not changed by this, and does not yet agree.** Back reaches the
   topmost layer by history order and closes it alone. Escape is a key every
   `document` listener hears, and `Sheet`'s claim does not silence a sibling
@@ -1127,6 +1162,11 @@ a press.
   `pushState` made from `popstate`, without user activation, and Chrome may
   mark such an entry skippable; a second Back could then go past a sheet that
   refuses to close. Not yet checked on a device.
+- **Android back over a modal dialog on a device.** That the gesture over a
+  raised overlay root or a full-screen card ends where Back would is held by
+  `requestClose()` in Chromium and WebKit and was run once in Firefox's engine
+  with GeckoView's own back logic, never on a phone, and not in Chrome on
+  Android at all.
 - **A ← under a dropdown**, in *Navigating*, above.
 - **Entries for a deleted session or worktree** each cost a Back step — a
   matter of pages ([§5.1](#51-back-up-and-replace)).

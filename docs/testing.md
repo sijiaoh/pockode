@@ -351,6 +351,27 @@ listener whichever address comes first. The bind is `test.api.host` in
 `web/vitest.browser.config.ts`; `server.host` does not apply to the browser
 entry.
 
+**Not Firefox.** Playwright's Firefox does not start on macOS 27 ("Could not
+find profile folder"), so a third instance would fail every local run there.
+Nor would it have caught the Gecko-only bug that raised the question — an open
+`<dialog>` swallowing Android's back
+([project-ui.md](project-ui.md#no-open-dialog-while-nothing-is-modal)): no
+engine lets a page see its close watchers, so that rule is held in jsdom. To
+run a file in Firefox once, start Playwright's server in Docker, at the version
+`pnpm exec playwright --version` reports (`--network host` on macOS needs a
+Docker that supports it, such as OrbStack):
+
+```sh
+docker run -d --rm --network host --init mcr.microsoft.com/playwright:v<ver>-noble \
+  npx -y playwright@<ver> run-server --port 3765 --host 0.0.0.0
+```
+
+Then point a throwaway config at it: `mergeConfig` over
+`vitest.browser.config.ts`, then *assign* `browser.instances = [{ browser:
+"firefox" }]` and `browser.provider = playwright({ connectOptions: {
+wsEndpoint: "ws://127.0.0.1:3765/" } })` on the result — `mergeConfig`
+concatenates arrays, so merging the instance in would keep the other two.
+
 **What it costs.** The current suite takes about 15s on a quiet machine and
 twice that under load, most of it browser start-up and Vite's transform. Each
 test file runs once per browser, so a new file is paid for twice; `maxWorkers`
