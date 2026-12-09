@@ -413,6 +413,12 @@ already saved its reset to the top as the entry's offset. A return is never
 landed, and an entry is landed at most once, so a refresh of the content
 cannot pull the reader back.
 
+That makes the landing the one place that knows whether a visit is fresh, so
+content that must act only on one asks it rather than judging for itself: the
+file editor lands at the top, where it would start anyway, and puts the caret
+in the file once landed ([file.md](../file.md#viewer-ui)) — on a return the
+caret at the top would be off screen from the offset put back.
+
 **Restoring waits for content, and gives way to the reader.** A page usually
 remounts before its data is back, so the restore keeps writing the target every
 frame until the scroller is tall enough, for up to `RESTORE_WINDOW_MS`. It

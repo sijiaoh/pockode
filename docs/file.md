@@ -1250,6 +1250,16 @@ are a bar above the chat's composer, gone while the composer holds a soft
 keyboard; at `expanded` they join the toolbar's end. The editor's are View at
 the leading edge and Save, the accent primary, placed by the same rule.
 
+Entering the editor puts the caret in the file, at its start, as soon as the
+file is there — under a fine pointer only: on a phone it would raise a soft
+keyboard over half the file before the user has found the line to change, so
+there a tap into the file starts editing. Only a fresh visit takes it: a return
+to the editor is put back at the offset it left, where a caret at the top would
+be off screen. And it is never taken from anything — not from a layer drawn
+over the page, nor from a control that already holds focus. Focus is free when
+the editor is entered by the viewer's Edit, which drops it with the button, or
+opened straight from a URL.
+
 Edit is disabled rather than hidden, with the reason in its accessible name, and
 `binary`/`too-large` repeat it visibly on the card. **Delete stays available in
 every state** — being unable to preview a file is no reason to be unable to
