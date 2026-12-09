@@ -1,8 +1,15 @@
-import { ConfirmDialog, Sheet, showModalBelowOverlays } from "@pockode/shared";
+import {
+	ConfirmDialog,
+	LayerHistoryContext,
+	Sheet,
+	showModalBelowOverlays,
+} from "@pockode/shared";
+import { createBrowserHistory } from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { layerHistoryFor } from "../../lib/layerHistory";
 import { isOnTop } from "../../test/topLayer";
 
 // jsdom has no top layer, so what is drawn over a modal dialog — and whether
@@ -22,11 +29,13 @@ function pageDialog(): HTMLDialogElement {
 	return screen.getByTestId("page-dialog") as unknown as HTMLDialogElement;
 }
 
+const cleanups: (() => void)[] = [];
 afterEach(() => {
 	// A dialog left open would keep the next test's page inert.
 	for (const dialog of document.querySelectorAll("dialog")) {
 		if (dialog !== overlayRoot() && dialog.open) dialog.close();
 	}
+	for (const cleanup of cleanups.splice(0)) cleanup();
 });
 
 function Harness({
@@ -258,9 +267,66 @@ describe("overlays with no dialog to be raised over", () => {
 		);
 		const close = await screen.findByRole("button", { name: "Close" });
 
-		expect(overlayRoot().open).toBe(true);
-		expect(overlayRoot().matches(":modal")).toBe(false);
+		// Closed, not merely non-modal: an open dialog holds a close watcher,
+		// which Android Firefox gives the back gesture to instead of going back.
+		expect(overlayRoot().open).toBe(false);
+		expect(document.querySelectorAll("dialog[open]")).toHaveLength(0);
 		expect(getComputedStyle(overlayRoot()).display).toBe("contents");
 		expect(isOnTop(close)).toBe(true);
+	});
+});
+
+describe("a close request to a raised root", () => {
+	/** A sheet with a history entry of its own, raised over a page dialog. */
+	async function setup() {
+		window.history.pushState({ __TSR_index: 0 }, "", "/page");
+		const history = createBrowserHistory();
+		cleanups.push(() => history.destroy());
+		render(
+			<LayerHistoryContext value={layerHistoryFor(history)}>
+				<Harness sheetOpen />
+			</LayerHistoryContext>,
+		);
+		showModalBelowOverlays(pageDialog());
+		expect(overlayRoot().matches(":modal")).toBe(true);
+		await expect.poll(layered).toBe(true);
+	}
+
+	const layered = () =>
+		((window.history.state as { pockodeLayers?: unknown[] } | null)
+			?.pockodeLayers?.length ?? 0) > 0;
+
+	// Android's back gesture, while a modal dialog is up, is a close request
+	// to the topmost one rather than a Back: it has to end where Back would.
+	it("is taken as Back, closing the topmost layer and its entry", async () => {
+		await setup();
+		overlayRoot().requestClose();
+
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Over the dialog" }),
+			).not.toBeInTheDocument(),
+		);
+		await expect.poll(layered).toBe(false);
+		expect(location.pathname).toBe("/page");
+		expect(pageDialog().open).toBe(true);
+		expect(overlayRoot().matches(":modal")).toBe(false);
+	});
+
+	it("is refused, and goes nowhere, when it is an Escape nobody claimed", async () => {
+		await setup();
+		// A field that stops the key without marking it: the sheet never hears
+		// it, and the browser makes a close request of it.
+		const ask = screen.getByRole("button", { name: "Ask" });
+		ask.addEventListener("keydown", (e) => e.stopPropagation());
+		ask.focus();
+
+		await userEvent.keyboard("{Escape}");
+		// A Back would have landed by now; nothing else announces that none came.
+		await new Promise((resolve) => setTimeout(resolve, 200));
+
+		expect(layered()).toBe(true);
+		expect(overlayRoot().matches(":modal")).toBe(true);
+		expect(isOnTop(ask)).toBe(true);
 	});
 });

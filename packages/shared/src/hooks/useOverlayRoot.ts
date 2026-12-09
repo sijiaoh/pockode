@@ -12,17 +12,25 @@ import { useLayoutEffect } from "react";
  * the overlays' container has to be a modal dialog itself, shown after the one
  * it must cover.
  *
- * Hence a `<dialog>` that is always open, in one of two ways:
+ * Hence a `<dialog>`, in one of two states:
  *
- * - **Laid flat** (the usual case) — opened by its attribute, not by `show()`,
- *   which would move focus, and `display: contents`, so it draws no box and its
- *   children's z-indexes go on competing with the page's exactly as they did
- *   from the body. `role="none"` keeps it out of the accessibility tree, where
- *   it would otherwise wrap every overlay in a nameless dialog.
+ * - **Laid flat** (the usual case) — closed, and drawn anyway: an inline
+ *   `display: contents` outranks the UA's `dialog:not([open]) { display:
+ *   none }`, so it draws no box and its children's z-indexes go on competing
+ *   with the page's exactly as they did from the body. Closed rather than
+ *   opened by its attribute: an open dialog, modal or not, registers a close
+ *   watcher, and Android Firefox hands every back gesture to a page holding
+ *   one as a close request instead of going back — swallowed by a dialog that
+ *   does nothing with it, so Back stops working on every page. `role="none"`
+ *   keeps it out of the accessibility tree, where it would otherwise wrap
+ *   every overlay in a nameless dialog.
  * - **Raised** — `showModal()`, a transparent box over the whole viewport,
  *   while an overlay is up *and* a dialog shown with `showModalBelowOverlays`
  *   is open. Never otherwise: a raised root, even empty, makes the page under
- *   it inert.
+ *   it inert. Raised, it is the close watcher on top, so Android's back
+ *   gesture arrives as a close request to it rather than as Back; it is
+ *   refused and made a Back (`history.back()`), which closes the topmost layer
+ *   as the gesture would have (docs/project-ui.md §5.2).
  *
  * One root for every overlay rather than a dialog per overlay, so overlays keep
  * stacking by z-index among themselves, and a sheet open before a dialog went
@@ -46,7 +54,14 @@ let raised = false;
  */
 let lastFocused: Element | null = null;
 
-const FLAT_CLASSES = "contents text-inherit";
+/**
+ * True for the rest of the task an Escape keydown is dispatched in: a close
+ * request made then is the key's, which the browser makes from the keydown's
+ * default action. Any other is Android's back.
+ */
+let escapePressed = false;
+
+const FLAT_CLASSES = "text-inherit";
 // Overrides the UA's centred, bordered, Canvas-coloured modal box and its
 // tinted `::backdrop`: each overlay draws its own backdrop. A modal dialog is
 // always a box (blockified), so it is sized to the viewport rather than left
@@ -54,24 +69,51 @@ const FLAT_CLASSES = "contents text-inherit";
 const RAISED_CLASSES =
 	"fixed inset-0 m-0 block size-full max-h-none max-w-none overflow-visible border-0 bg-transparent p-0 text-inherit outline-none backdrop:bg-transparent";
 
+/**
+ * Closed, and drawn as if it were not there. `display: contents` inline rather
+ * than as a class: it is what draws a closed dialog at all, so it has to hold
+ * wherever the stylesheet does not — jsdom has none, and there every overlay
+ * would be hidden.
+ */
+function layFlat(el: HTMLDialogElement) {
+	el.className = FLAT_CLASSES;
+	el.style.display = "contents";
+}
+
 function getRoot(): HTMLDialogElement {
 	if (!root) {
 		root = document.createElement("dialog");
 		root.setAttribute("role", "none");
-		root.setAttribute("open", "");
 		root.dataset.overlayRoot = "";
-		root.className = FLAT_CLASSES;
+		layFlat(root);
 		root.addEventListener("focusin", (e) => {
 			lastFocused = e.target as Element;
 		});
-		// Escape on a raised root is a close request aimed at it, never at the
-		// dialog below. The shared overlays mark the key handled, which keeps the
-		// request from being made at all; this catches a press nobody marked.
-		root.addEventListener("cancel", (e) => e.preventDefault());
+		window.addEventListener(
+			"keydown",
+			(e) => {
+				if (e.key !== "Escape") return;
+				escapePressed = true;
+				setTimeout(() => {
+					escapePressed = false;
+				});
+			},
+			true,
+		);
+		// A close request on a raised root is aimed at it, never at the dialog
+		// below. Escape's is refused: the shared overlays mark the key handled,
+		// which keeps the request from being made at all, so this is a press
+		// nobody claimed. Android's back is refused too and made the Back it
+		// was, for the layers' history entries to close the topmost one.
+		root.addEventListener("cancel", (e) => {
+			e.preventDefault();
+			if (!escapePressed) history.back();
+		});
 		// A cancel can only be refused so often: without user activation since
 		// the last refusal, Chromium and WebKit close the dialog anyway. A
 		// microtask after the attribute drops is before anything is painted, so
-		// raising it straight back costs no frame.
+		// raising it straight back costs no frame. A `cancel` is sent all the
+		// same, if not cancelable, so Android's back has made its Back by now.
 		new MutationObserver(() => {
 			if (raised && root && !root.open) {
 				raised = false;
@@ -81,11 +123,12 @@ function getRoot(): HTMLDialogElement {
 	}
 	// A test can empty the body under it. Taken out, a raised root leaves the
 	// top layer but keeps its attribute and its viewport-sized box, so it
-	// comes back flat — otherwise it would sit over the page, catching every
-	// press, without being modal.
+	// comes back flat and closed — otherwise it would sit over the page,
+	// catching every press, without being modal, and holding a close watcher.
 	if (!root.isConnected) {
 		raised = false;
-		root.className = FLAT_CLASSES;
+		root.removeAttribute("open");
+		layFlat(root);
 		document.body.append(root);
 	}
 	return root;
@@ -121,12 +164,12 @@ function sync(keepFocus: Element | null, reraise = false) {
 	if (want && (!raised || reraise)) {
 		if (el.open) el.close();
 		el.className = RAISED_CLASSES;
+		el.style.display = "";
 		el.showModal();
 		raised = true;
 	} else if (!want && raised) {
 		el.close();
-		el.className = FLAT_CLASSES;
-		el.setAttribute("open", "");
+		layFlat(el);
 		raised = false;
 	} else {
 		return;
