@@ -1,15 +1,19 @@
+import { useCoverPage } from "@pockode/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ScrollRestorationContext } from "../../hooks/useScrollRestoration";
 import { overlayToNavigation } from "../../lib/navigation";
 import FileEditor from "./FileEditor";
 
-const layout = vi.hoisted(() => ({ expanded: false }));
+const layout = vi.hoisted(() => ({ expanded: false, finePointer: false }));
 
 vi.mock("@pockode/shared", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@pockode/shared")>()),
 	useIsExpanded: () => layout.expanded,
+	useHasFinePointer: () => layout.finePointer,
 }));
 
 const writeFile = vi.fn();
@@ -61,11 +65,19 @@ vi.mock("../Layout/PageHeader", () => ({
 
 function renderEditor(keyboardUp = false) {
 	const queryClient = new QueryClient();
-	render(
+	const ui = (beside?: ReactNode) => (
 		<QueryClientProvider client={queryClient}>
+			{beside}
 			<FileEditor path="src/app.ts" onBack={vi.fn()} keyboardUp={keyboardUp} />
-		</QueryClientProvider>,
+		</QueryClientProvider>
 	);
+	const { rerender } = render(ui());
+	return { rerender: (beside?: ReactNode) => rerender(ui(beside)) };
+}
+
+function Cover() {
+	useCoverPage(true, { onBack: () => {} });
+	return null;
 }
 
 const precedes = (a: Node, b: Node) =>
@@ -76,6 +88,7 @@ const button = (name: string) => screen.getByRole("button", { name });
 describe("FileEditor", () => {
 	beforeEach(() => {
 		layout.expanded = false;
+		layout.finePointer = false;
 	});
 	afterEach(() => {
 		vi.clearAllMocks();
@@ -104,6 +117,98 @@ describe("FileEditor", () => {
 			renderEditor(true);
 			expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 			expect(screen.queryByRole("button", { name: "View" })).toBeNull();
+		});
+	});
+
+	describe("focus on entry", () => {
+		beforeEach(() => {
+			layout.finePointer = true;
+		});
+
+		it("puts the caret at the start of the file once it has loaded", () => {
+			const file = contents.data;
+			contents.data = undefined as unknown as typeof file;
+			contents.isLoading = true;
+			try {
+				const { rerender } = renderEditor();
+				contents.data = file;
+				contents.isLoading = false;
+				rerender();
+				expect(editor()).toHaveFocus();
+				expect(editor()).toHaveProperty("selectionEnd", 0);
+			} finally {
+				contents.data = file;
+				contents.isLoading = false;
+			}
+		});
+
+		// Entered from the view, which has the file cached already.
+		it("puts the caret at the start of a file that is already there", () => {
+			renderEditor();
+			expect(editor()).toHaveFocus();
+			expect(editor()).toHaveProperty("selectionEnd", 0);
+		});
+
+		// The caret would be at the top, off screen from where the page is put
+		// back.
+		it("leaves a return to the editor where it was left", () => {
+			const saved = new Map([["entry:page", 120]]);
+			const memory = {
+				get: (entry: string, id: string) => saved.get(`${entry}:${id}`),
+				set: (entry: string, id: string, top: number) => {
+					saved.set(`${entry}:${id}`, top);
+				},
+			};
+			render(
+				<ScrollRestorationContext value={{ memory, entry: "entry" }}>
+					<QueryClientProvider client={new QueryClient()}>
+						<FileEditor path="src/app.ts" onBack={vi.fn()} />
+					</QueryClientProvider>
+				</ScrollRestorationContext>,
+			);
+			expect(editor()).not.toHaveFocus();
+		});
+
+		it("leaves a phone's keyboard down until the file is tapped", () => {
+			layout.finePointer = false;
+			renderEditor();
+			expect(editor()).not.toHaveFocus();
+		});
+
+		it("does not take focus from a control that holds it", () => {
+			const file = contents.data;
+			contents.data = undefined as unknown as typeof file;
+			contents.isLoading = true;
+			try {
+				const { rerender } = renderEditor();
+				const composer = <input aria-label="Composer" />;
+				rerender(composer);
+				screen.getByRole("textbox", { name: "Composer" }).focus();
+				contents.data = file;
+				contents.isLoading = false;
+				rerender(composer);
+				expect(screen.getByRole("textbox", { name: "Composer" })).toHaveFocus();
+			} finally {
+				contents.data = file;
+				contents.isLoading = false;
+			}
+		});
+
+		it("does not take focus under a layer drawn over the page", () => {
+			const file = contents.data;
+			contents.data = undefined as unknown as typeof file;
+			contents.isLoading = true;
+			try {
+				const { rerender } = renderEditor();
+				rerender(<Cover />);
+				contents.data = file;
+				contents.isLoading = false;
+				rerender(<Cover />);
+				expect(editor()).not.toHaveFocus();
+			} finally {
+				contents.data = file;
+				contents.isLoading = false;
+			}
 		});
 	});
 
