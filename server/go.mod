@@ -11,7 +11,7 @@ require (
 	github.com/hashicorp/yamux v0.1.2
 	github.com/mdp/qrterminal/v4 v4.0.0
 	github.com/sourcegraph/jsonrpc2 v0.2.5
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 	gopkg.in/yaml.v3 v3.0.1
 )
