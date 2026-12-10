@@ -21,9 +21,10 @@ mechanism and none of this appears for it.
 | The message's `…` menu | — | **Restore to input**, for this one message |
 
 The ending is on the message so the user never has to match a bubble to a line
-somewhere else. Claude's read point is written when the message is handed over,
-so a bubble may already stand under the message; the note is what tells the
-reader that output is not its answer. The message does not move: moving content
+somewhere else. A discarded message is never read, so nothing is drawn as its
+answer — but a transcript written before the agent reported its own read point
+can have a bubble standing under it, and there the note is what tells the reader
+that output is not its answer. The message does not move: moving content
 under the reader's eyes is worse, and the note already corrects the reading.
 
 ## 2. On the message

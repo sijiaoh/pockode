@@ -232,21 +232,19 @@ only for a message that arrived mid-turn — one that started its turn has nothi
 above it to cut away — and it is a recorded event rather than live state, which
 is what makes the split survive a reload, a resubscribe and a second device.
 
-The two CLIs can say very different amounts about this, **and the difference
-stops in the server**. Codex echoes a message back as a `userMessage` item when
-it reads it, carrying the id Pockode sent with the turn (`clientUserMessageId`
-→ `clientId`), so the record is written from the echo and the boundary is exact.
-Claude reports nothing of the kind, so Pockode writes the record itself at the
-moment of delivery — a little of what was already being written lands under the
-new message, which is the conservative direction to be wrong in. Delivery is not
-reading, though: a Stop can still discard a message the turn never folded in.
-The record is not taken back — it says what Pockode believed then — and a
-`message_discarded` record in the stopped turn says what became of the message
+Both CLIs report it themselves, and the record is written from that report.
+Each echoes a message back the moment it folds it into the conversation —
+Codex as a `userMessage` item carrying the id Pockode sent with the turn
+(`clientUserMessageId` → `clientId`), Claude as a replay of the message under
+the `uuid` it went out with (`--replay-user-messages`). The echo lands between
+what answers the message before and what answers this one, so the boundary is
+exact: a message sent while a long tool runs is read only once that tool is
+done, and everything until then still answers the message before it. A message
+a Stop discards before the agent read it is never echoed, so it has no read
+point — only its `message_discarded` record
 ([below](#a-discarded-message-message_discarded)).
 A client is told neither which agent it is talking to nor which of the two
-produced the record: it sees one kind of record and follows one rule. An agent
-that gains an echo later is a change to that agent alone
-(`agent.MessageIngestReporter`).
+produced the record: it sees one kind of record and follows one rule.
 
 What it cannot promise: the model answers both messages in one breath often
 enough that a sentence in the new bubble may still be about the old one. The cut
@@ -291,10 +289,12 @@ Codex never writes one.
 **Only `message_id` says which message**, and it is never empty. Unlike the read
 point, position is no help: it names the turn that was stopped, not the message,
 and the message record may sit pages earlier. It is a record of something that
-happened *to* the message, not a correction of it: the `message` record and any
-`message_ingested` above it stay as written; the projection marks the message
-and lists it on the turn, and a client derives the ending by joining the two on
-that id
+happened *to* the message, not a correction of it: the `message` record stays as
+written. A message discarded now never has a read point, but older history can
+hold both — Claude's read point used to be written the moment a message was
+handed over, so a bubble may stand under a discarded message there. The
+projection marks the message and lists it on the turn, and a client derives
+the ending by joining the two on that id
 ([code/frontend-state.md](code/frontend-state.md#discarded-messages)).
 
 It ends nothing. Of the four state questions only persisted holds: it neither

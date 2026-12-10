@@ -820,7 +820,7 @@ it.
 | Moment | Record | Its `observed_at` |
 |---|---|---|
 | a reply that opened its turn begins | the `message` record that opened the turn — a send, a scheduled prompt, a page's action, a command | the moment the send reached Pockode, minted once and used twice: stamped on the record, and handed to the process as the prompt's moment, so `TurnState.OpenedAt` is that same instant whenever the message opens the turn — the tail line's `Working 2m 12s` and this `Worked 2m 13s` count from one start, retries after a replaced process included. Every `message` record carries it; the client reads it as a start only for the message that opened the turn |
-| a reply opened by [a read point](code/agent-integration.md#the-read-point) begins | its `message_ingested` | when Pockode wrote it: codex's echo, or Claude's delivery — as exact as the read point itself |
+| a reply opened by [a read point](code/agent-integration.md#the-read-point) begins | its `message_ingested` | when the agent's echo of the message reached Pockode — as exact as the read point itself |
 | a reply split off by a read point ends | the next `message_ingested` | the same moment, so the two replies' spans meet and add up to the turn's |
 | the reply that ended the turn ends | the turn's `done`, `interrupted`, `process_ended` or `error` | when Pockode saw it |
 
