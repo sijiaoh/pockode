@@ -74,6 +74,11 @@ const mcpConfigPrefix = "mcp-config-"
 // A hard crash leaves the file behind; it is removed with the session's
 // directory when the session is deleted.
 //
+// It is written plainly, not through filestore: the file has one writer, is
+// never rewritten, and is read only by the CLI after this returns, so a lock
+// would protect nothing — and filestore's sidecar "<path>.lock" outlives the
+// file, one more leftover per run since every run's name is new.
+//
 // userServers (see userMCPServers) go in beside Pockode's own server, which
 // wins a clash of names: a session without it has no work_* tools, and its
 // args carry the identity of the session being spawned. They may carry the
@@ -106,19 +111,50 @@ func writeMCPConfig(opts agent.StartOptions, userServers map[string]json.RawMess
 		return "", nil, err
 	}
 
-	// generateRequestID is just a random hex string; here it is what makes the
-	// name unique to this run.
-	runID := generateRequestID()
-	configPath := filepath.Join(sessionDir(opts.DataDir, opts.SessionID), mcpConfigPrefix+runID+".json")
-	if err := filestore.WriteFileAtomic(configPath, data, 0644); err != nil {
-		return "", nil, err
+	dir := sessionDir(opts.DataDir, opts.SessionID)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", nil, fmt.Errorf("create session dir: %w", err)
+	}
+	removeStaleMCPConfigLocks(dir, log)
+
+	// CreateTemp is what makes the name unique to this run. It opens the file
+	// 0600, which suits the user's secrets the file may carry.
+	f, err := os.CreateTemp(dir, mcpConfigPrefix+"*.json")
+	if err != nil {
+		return "", nil, fmt.Errorf("create mcp config: %w", err)
+	}
+	configPath := f.Name()
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		os.Remove(configPath)
+		return "", nil, fmt.Errorf("write mcp config: %w", err)
 	}
 
 	return configPath, func() {
 		if err := os.Remove(configPath); err != nil && !os.IsNotExist(err) {
-			slog.Warn("failed to remove mcp config", "path", configPath, "error", err)
+			log.Warn("failed to remove mcp config", "path", configPath, "error", err)
 		}
 	}, nil
+}
+
+// removeStaleMCPConfigLocks removes, from a session's dir, the sidecar locks
+// (and any interrupted temp files) left by MCP configs written through
+// filestore before writeMCPConfig stopped using it — one per run ever made.
+// The configs themselves are left alone: one may belong to a predecessor
+// whose CLI is still reading it.
+func removeStaleMCPConfigLocks(dir string, log *slog.Logger) {
+	for _, pattern := range []string{mcpConfigPrefix + "*.json.lock", mcpConfigPrefix + "*.json.tmp"} {
+		// Glob fails only on a malformed pattern, and these are constants.
+		matches, _ := filepath.Glob(filepath.Join(dir, pattern))
+		for _, path := range matches {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				log.Warn("failed to remove stale mcp config leftover", "path", path, "error", err)
+			}
+		}
+	}
 }
 
 // systemPromptFile holds what a session with the MCP server appends to the

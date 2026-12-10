@@ -1579,6 +1579,54 @@ func TestWriteMCPConfig_PerProcessRun(t *testing.T) {
 	}
 }
 
+// TestWriteMCPConfig_LeavesNothingBehind: a run's config goes with the run, and
+// nothing else of it outlives it — a sidecar lock beside a per-run name would
+// pile up one file per run. Writing a config also clears the locks earlier
+// versions left, while a predecessor's config, which its CLI may still be
+// reading, stays.
+func TestWriteMCPConfig_LeavesNothingBehind(t *testing.T) {
+	dataDir := t.TempDir()
+	opts := agent.StartOptions{DataDir: dataDir, SessionID: "s1"}
+	dir := sessionDir(dataDir, "s1")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	predecessor := filepath.Join(dir, mcpConfigPrefix+"old.json")
+	durable := []string{predecessor, filepath.Join(dir, "claude_resume.json.lock"), filepath.Join(dir, systemPromptFile+".lock")}
+	stale := []string{predecessor + ".lock", filepath.Join(dir, mcpConfigPrefix+"gone.json.lock"), filepath.Join(dir, mcpConfigPrefix+"gone.json.tmp")}
+	for _, path := range append(slices.Clone(durable), stale...) {
+		if err := os.WriteFile(path, nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	configPath, remove, err := writeMCPConfig(opts, nil, slog.Default())
+	if err != nil {
+		t.Fatalf("writeMCPConfig: %v", err)
+	}
+	remove()
+
+	for _, path := range stale {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("stale %s still present: %v", filepath.Base(path), err)
+		}
+	}
+	for _, path := range durable {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s was removed: %v", filepath.Base(path), err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), mcpConfigPrefix) && filepath.Join(dir, e.Name()) != predecessor {
+			t.Errorf("%s left behind by the run that wrote %s", e.Name(), filepath.Base(configPath))
+		}
+	}
+}
+
 // hasFlagValue reports whether args contains flag followed by value.
 func hasFlagValue(args []string, flag, value string) bool {
 	for i := 0; i+1 < len(args); i++ {
