@@ -565,3 +565,4 @@ reader recognises a decision rather than a gap.
 | [code/work-system.md](code/work-system.md) | The work layer in code: statuses and transitions, the engine's nine inputs, the command surface, prompts |
 | [projects/workflow-engine.md](projects/workflow-engine.md) | The same engine from the project system's side, with the prompt builders |
 | [agent-event.md](agent-event.md) | The event stream the reducer's signals are translated from |
+| [shell.md](shell.md#when-the-process-ends) | A Shell's process, which follows none of these lifetimes: it lives until `exit`, a Pockode stop or a deletion, is never stopped for idleness, and keeps its worktree loaded |

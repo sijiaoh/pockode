@@ -126,8 +126,13 @@ func (h *rpcMethodHandler) handleWorktreeDelete(ctx context.Context, conn *jsonr
 		return
 	}
 
+	// Before the removal: a shell sitting in the tree, or a dev server writing
+	// into it, would race it (docs/shell.md, "Worktree deletion").
+	abortShells := h.worktreeManager.StopShells(params.Name)
+
 	registry := h.worktreeManager.Registry()
 	if err := registry.Delete(params.Name); err != nil {
+		abortShells()
 		switch {
 		case errors.Is(err, worktree.ErrNotGitRepo):
 			h.replyNotGitRepo(ctx, conn, req.ID)

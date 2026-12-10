@@ -42,6 +42,7 @@ Method names use the `namespace.method` format with namespaces.
 | `attachment.*` | worktree | `ws/rpc_attachment.go` |
 | `git.*` | worktree | `ws/rpc_git.go` |
 | `fs.*` | worktree | `ws/rpc_fs.go` |
+| `shell.*` | worktree | `ws/rpc_shell.go` ([shell.md](shell.md#rpc-contract)) |
 | `worktree.*` | app | `ws/rpc_worktree.go` |
 | `command.*` | app | `ws/rpc_command.go` |
 | `settings.*` | app | `ws/rpc_settings.go` |

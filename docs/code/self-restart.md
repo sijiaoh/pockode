@@ -178,8 +178,20 @@ matters for Windows, where the old process can stay alive waiting on its
 successor: without it, a client would stay attached to a server that has
 stopped instead of reconnecting to the new one.
 
+A [Shell](../shell.md)'s process is the same kind of child, and it goes the
+same way: `worktree.Manager.Shutdown` hangs up every Shell of every worktree at
+once, kills what is left after one shared 2 s grace and reaps it, before the
+worktrees stop — so no shell or job under one is carried into the `exec`, and
+ten worktrees do not add up ten graces
+([shell.md](../shell.md#how-a-process-is-stopped)). Anything running in a Shell
+dies with the restart; that is the cost `running_shell_commands` counts
+([below](#reading-the-installed-version)).
+
 Out of reach, as for any shutdown: a descendant that left the process group on
-purpose (`setsid`, a daemonising command an agent ran).
+purpose (`setsid`, a daemonising command an agent ran), and in a Shell a
+background job the hangup does not reach or that ignores it (`disown`, `nohup`) — the kill reaches only
+the shell's group and the foreground one
+([shell.md](../shell.md#how-a-process-is-stopped)).
 
 ## Handing the password over
 
@@ -381,7 +393,10 @@ same to every page.
 On a pockode server the reply also counts `running_turns` across every
 worktree (`worktree.Manager.RunningTurns`): what the confirmation dialog says a
 restart will stop. A question an agent posted is not counted — it belongs to
-the session, which is on disk and survives the restart.
+the session, which is on disk and survives the restart. Beside it,
+`running_shell_commands` (`worktree.Manager.RunningShellCommands`) counts the
+Shell commands the restart interrupts
+([shell.md](../shell.md#outside-the-namespace-serverversion)).
 
 ## The reply reaches the client first
 

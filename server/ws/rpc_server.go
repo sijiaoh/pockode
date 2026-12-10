@@ -114,7 +114,8 @@ func NotRunnableRefusal(path string, err *restart.NotRunnableError, subject stri
 }
 
 // handleServerVersion reads the installed version afresh, with what a restart
-// would cost: the turns it would stop. Nothing is pushed — an upgrade replaces
+// would cost: the turns it would stop and the Shell commands it would
+// interrupt. Nothing is pushed — an upgrade replaces
 // the file without this server hearing of it — so the client asks when it is
 // about to show either.
 func (h *rpcMethodHandler) handleServerVersion(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request) {
@@ -125,8 +126,9 @@ func (h *rpcMethodHandler) handleServerVersion(ctx context.Context, conn *jsonrp
 		return
 	}
 	result := rpc.ServerVersionResult{
-		Installed:    h.server.Installed(ctx),
-		RunningTurns: turns,
+		Installed:            h.server.Installed(ctx),
+		RunningTurns:         turns,
+		RunningShellCommands: h.worktreeManager.RunningShellCommands(),
 	}
 	if err := conn.Reply(ctx, req.ID, result); err != nil {
 		h.log.Error("failed to send server.version response", "error", err)

@@ -1954,6 +1954,15 @@ yet open them is not a way of handling one. A session that belongs to no work is
 deleted by hand through the same fork in the road, reached by `session_view.delete`
 because a connection cannot be bound to a worktree that is not there.
 
+**A worktree's [Shells](../shell.md#worktree-deletion) do not stay.** Their
+history is commands that ran in a directory that is gone, and the store most
+likely to hold a secret a command printed, so they are deleted with the
+worktree — and stopped *before* it is removed, since a shell sitting in the tree
+or a dev server writing into it would race the removal: `handleWorktreeDelete`
+calls `Manager.StopShells` ahead of `Registry.Delete` (lifting its mark again if
+that fails), and `ForceShutdown` deletes the Shells' files once the worktree has
+stopped, unconditionally, before the pruning below looks at the directory.
+
 The emptied directory goes with the last session in it, so a project does not
 accumulate one empty directory per worktree that ever existed. Only a **deleted**
 worktree's: a live one's directory holds more than sessions and may have a store

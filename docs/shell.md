@@ -98,7 +98,7 @@ rest of the worktree stops: `handleWorktreeDelete` (`ws/rpc_worktree.go`)
 removes the tree with `Registry.Delete` and only then calls
 `Manager.ForceShutdown`. A shell sitting in the tree, or a dev server writing
 into it, would race the removal, so the handler — after its checks (the
-unclosed-work refusal) and before `Registry.Delete` — calls a new
+unclosed-work refusal) and before `Registry.Delete` — calls
 `Manager.StopShells(name)`, which:
 
 1. marks the worktree as having its Shells deleted — from here on `shell.run`
@@ -118,6 +118,13 @@ inherit the old Shells and whatever they printed. It runs whether or not the
 worktree was loaded, from the directory alone ([Files](#files) says what is
 deleted). The mark is lifted once that is done, so a worktree created again
 under the name starts with Shells allowed.
+
+A worktree being loaded while this happens may have read `shells.json` before
+the delete and be inserted after it. `ForceShutdown` therefore bumps a per-name
+counter in the same critical section as its lookup of the loaded worktree, and
+again once the data is deleted; a load that read the counter before, or reads
+it odd, drops the Shells it read as it is inserted (`Store.Forget`), so it
+never writes them back.
 
 Unlike a session, a Shell does not outlive its worktree: its history is commands
 that ran in a directory that is gone, there is no read-only Shell view to read
@@ -187,7 +194,7 @@ Pockode adds:
 | Variable | Value | When | Why |
 |---|---|---|---|
 | `TERM` | `xterm-256color` | at spawn | what the [output filter](#escape-filtering) understands; programs pick colours by it |
-| `POCKODE_SHELL_NONCE` | the [nonce](#markers-and-the-nonce) | at spawn; unset by the integration before the user's files run | how the nonce reaches the shell |
+| `POCKODE_SHELL_NONCE_FD` | `3`, the descriptor the [nonce](#markers-and-the-nonce) is read from | at spawn; unset by the integration before the user's files run | tells the integration there is a nonce to read |
 | `ZDOTDIR`, `POCKODE_USER_ZDOTDIR` | the [shim](#zsh); the user's own `ZDOTDIR`, absent when they had none | at spawn, zsh only; both put back by the shim | how zsh is made to load the integration |
 | `PAGER`, `GIT_PAGER` | `cat` | after the user's files | there is no screen to page on; `git log` would sit in `less` forever |
 | `GIT_EDITOR`, `EDITOR`, `VISUAL` | `false` | after the user's files | an editor is a full-screen program; failing at once with git's "There was a problem with the editor" is better than a command that never ends |
@@ -202,11 +209,13 @@ asked for.
 
 Pockode never edits the user's startup files. It starts the shell so that the
 shell loads Pockode's integration, which **sources the user's own files first,
-then adds its hooks**. The scripts are embedded in the binary and written at
-startup to `<dataDir>/shell-integration/` (`fsperm.RestrictDir`, then
-`filestore.WriteFileAtomic`), replaced on every start so they always match the
+then adds its hooks**. The scripts are embedded in the binary and written to
+`<dataDir>/shell-integration/` (`fsperm.RestrictDir`, then
+`filestore.WriteFileAtomic`) the first time a Shell's process starts after
+Pockode does, replacing what an earlier binary wrote, so they always match the
 running binary. They hold no secret. VS Code's shell integration scripts (MIT)
-are the reference for the details below; if code is adapted from them, their
+were the reference for the details below, but no code is taken from them, so
+they need no third-party notice. Code adapted from them later would: its
 license notice has to be added to the third-party notices by hand, since
 embedded scripts are not Go modules and the notices tool cannot find them
 ([scripts/README.md](../scripts/README.md#notices--third-party-notices)).
@@ -226,12 +235,31 @@ and those systems' `/etc/profile` sources it again; the file is written to be
 read more than once, so the integration does not try to prevent it.
 
 It has to run on **bash 3.2**, which is `/bin/bash` on macOS: no `PS0`, no
-`PROMPT_COMMAND` array, no `declare -g`. So "a command is starting" comes from
-a `DEBUG` trap guarded by a flag that `PROMPT_COMMAND` re-arms, which fires once
-for the first simple command of each line. If the user's files already loaded
-bash-preexec (it defines `bash_preexec_imported`; older versions
-`__bp_imported`), the hooks go into its `preexec_functions` /
-`precmd_functions` instead of a second `DEBUG` trap.
+`PROMPT_COMMAND` array, no `declare -g`. "A command is starting" comes from:
+
+- **bash 4.4 and later: `PS0`**, which bash shows once a line has been read and
+  is about to run — not for an empty line, nor for one that does not parse. The
+  integration makes sure it ends with `${__pockode_null[__pockode_started=1]-}${__pockode_s-}`:
+  the subscript is arithmetic, evaluated for its side effect, so the line is
+  marked started without a fork, and `__pockode_s` holds the S marker. Like
+  `PS1`, it holds only names.
+- **Before 4.4: a `DEBUG` trap** guarded by a flag that `PROMPT_COMMAND`
+  re-arms, which fires once for the first simple command of each line. bash runs
+  no `DEBUG` trap for a line that starts with a subshell or a function
+  definition — `(cd sub && make)` — so such a line is recorded `not_run`, with
+  its output lost: a known limit of the old versions. The trap replaces one the
+  user's files set, also a known limit. It returns 0 on every path and ignores
+  commands inside functions, since under `extdebug` a non-zero status skips the
+  command and function tracing fires the trap inside the integration's own
+  hooks.
+
+If the user's files already loaded bash-preexec (it defines
+`bash_preexec_imported`; older versions `__bp_imported`), the hooks go into its
+`preexec_functions` / `precmd_functions` instead. Otherwise they wrap
+`PROMPT_COMMAND`, which is then no longer exported: a child bash would inherit
+names of functions it does not have. Nothing the integration assigns stays
+exported under `set -a` either, and no unset variable is read bare, for a
+user's `set -u`.
 
 #### zsh
 
@@ -245,11 +273,20 @@ expect:
   absent, and is **read again after the user's `.zshenv`**: a `.zshenv` setting
   `ZDOTDIR=~/.config/zsh` is the usual way to move the other files, and the
   shim has to follow it as zsh would.
-- `.zshrc` adds the hooks after the user's `.zshrc`.
+- `.zshrc` adds the hooks after the user's `.zshrc`, and turns `PROMPT_SP` off:
+  it pads a last line that did not end in a newline out to the terminal's width
+  before precmd runs, so its padding would land inside every block, and a block
+  already keeps such a line as it is.
 - `.zlogin`, the last file zsh reads, sources the user's, then exports the
   pager, editor and merge variables and puts `ZDOTDIR` back to what the user had — **unset** when they
   had none, not `$HOME` — and unsets `POCKODE_USER_ZDOTDIR`. A `zsh` started
   from inside the Shell then loads the user's files, not the shim.
+
+A system-wide `/etc/zshenv` (`/etc/zsh/zshenv` on some distributions) runs
+before any of this; one that sets `ZDOTDIR` itself means the shim is never
+read, no hooks are installed, and every start ends `start_failed` with
+`no_ready`. That is a known limit: the user can set `SHELL` to bash for
+Pockode.
 
 #### Markers
 
@@ -279,38 +316,57 @@ ESC ] 6973 ; <nonce> ; F ; <exit> ; <cwd> BEL    finished: it ended with this st
     exactly "the editor is reading", and does not touch the prompt at all.
   - bash has no such hook, so the R rides on the prompt: the last
     `PROMPT_COMMAND` hook sets a non-exported variable to the whole marker and
-    makes sure `PS1` ends with `\[${__pockode_r}\]`, forcing `shopt -s
+    makes sure `PS1` ends with `\[${__pockode_r-}\]`, forcing `shopt -s
     promptvars`. bash decodes `PS1`'s backslash escapes *before* expanding the
     variable, and never re-expands what an expansion produced, so neither the
     escaped cwd nor a directory named `$(…)` is interpreted. `PS1` holds only the
     variable's name, never the nonce: a `PS1` the user exports hands a child
     shell a reference that expands to nothing.
-- **S** is emitted by zsh's `preexec` and by bash's guarded `DEBUG` trap.
+- **S** is emitted by zsh's `preexec` and by bash's `PS0` (4.4 and later) or
+  guarded `DEBUG` trap ([bash](#bash)).
 
 #### Markers and the nonce
 
 Program output can contain anything, including a forged marker. Each shell
-process gets a **random nonce** (128 bits from `crypto/rand`, hex), passed in
-`POCKODE_SHELL_NONCE`. The integration copies it into a **non-exported** shell
-variable and unsets the environment variable before any of the user's files
-run. The system-wide files the shell reads before the integration
-(`/etc/zshenv`, `/etc/zprofile`; on Debian-family systems `/etc/bash.bashrc`)
-do see it in the environment; they are the administrator's, and a process they
-start would inherit it, which is accepted. Every marker carries it; **a marker with any other nonce is ordinary
-output** — which the [escape filter](#escape-filtering) then removes like any
-other OSC.
+process gets a **random nonce** (128 bits from `crypto/rand`, hex), written
+to a pipe the shell inherits as **descriptor 3**; `POCKODE_SHELL_NONCE_FD=3`
+says it is there. Not in the environment: a process's initial environment
+stays readable by every process of the same user for as long as it runs
+(`/proc/<pid>/environ` on Linux), unsetting the variable in the shell
+notwithstanding. The integration reads the nonce into a **non-exported** shell
+variable, closes the descriptor and unsets `POCKODE_SHELL_NONCE_FD` before any
+of the user's files run. The system-wide files the shell reads before the
+integration (`/etc/zshenv`; on Debian-family systems `/etc/bash.bashrc`) could
+read the descriptor first; they are the administrator's, which is accepted.
+Every marker carries the nonce; **a marker with any other nonce is not acted
+on**, and is removed like every marker-shaped sequence.
 
 A child process cannot read a non-exported variable, so only code running in
 the shell itself can produce a valid marker — and that code could already do
 anything the shell can. The case this mainly guards against is a nested shell:
 a `zsh` that inherited a `ZDOTDIR` pointing at the shim — a `ZDOTDIR` exported
 before the shim could put it back, by anything that captured the shell's
-environment while it was starting — finds no `POCKODE_SHELL_NONCE`,
+environment while it was starting — finds no `POCKODE_SHELL_NONCE_FD`,
 installs no hooks, and could not sign a marker if it did.
+
+The shell itself can print the nonce, though: `set`, `declare -p` or `typeset`
+list the integration's variables, values included. So **the nonce is masked as
+`<nonce>` wherever it appears in the output** — a block's lines and the startup
+output a `start_failed` record keeps — before it is kept or sent. It is matched
+on the text, so a colour change inside it (grep highlighting part of it) does
+not hide it, and a line [cut](#caps) in the middle of one loses the part before
+the cut;
+otherwise it would sit in the history file and on every client, for a program
+run later in that Shell to sign markers with.
 
 **Every marker-shaped sequence is removed before anything leaves the server**,
 valid or not. The parser is a byte-level state machine, since a marker can be
-split across two reads of the PTY.
+split across two reads of the PTY. A marker ends at BEL, and a real one holds no
+other byte below 0x20 (its directory spells them `\xHH`), so any other one — the
+ESC of the next marker, a newline — ends a sequence that was not a marker, and
+is read again as what it is; so does one grown past 64 KiB. Otherwise a program
+printing an unfinished `ESC ] 6973 ;` would swallow the shell's next real
+marker.
 
 ### Commands
 
@@ -331,6 +387,7 @@ written one command at a time, each after the next R:
 | `ready`, queue empty | written now; the Shell becomes `busy` |
 | `busy` with a non-empty queue | queued — the user is lining commands up |
 | `busy` with an empty queue | refused, [`busy`](#errors): the user is typing into a running command, and that goes to its stdin with [`shell.input`](#input-while-a-command-runs) |
+| `busy`, the block already ended (its F arrived, the next R has not) | queued, and written at that R |
 
 A queue holds at most 16 commands. Each queued command is a block-to-be with its
 `run_id`; when the queue is dropped — the start failed, the shell exited, the
@@ -356,6 +413,7 @@ redraws — all of it is outside S…F and is discarded without being parsed.
 |---|---|
 | command written, then S | the block starts running; `started_at` is the S |
 | S … F | the block's output, then its exit code and the directory it ended in |
+| S, then a new R with no F | the block ends `outcome: "exited"` with no `exit_code` — a precmd hook that did not run, which the user's own command can cause; `end_cwd` is the R's |
 | command written, then a new R with no S | the line never executed: a syntax error, or an unfinished quote cancelled with Ctrl-C. Written with `outcome: "not_run"` and no output — the shell printed its error before any S, outside the block |
 | S while `ready` (no command written) | a line the shell read that Pockode did not write: text [typed ahead](#input-while-a-command-runs) into a command that ended before reading it. A block with no `command` |
 | process exits while `busy` | the block ends `outcome: "shell_exited"` (the user's `exit`, or Kill of the shell) |
@@ -407,7 +465,9 @@ applies the movements that make progress bars and spinners work:
 | text | overwrites cells from the cursor |
 
 So `curl`'s progress or `npm install`'s spinner rewrites one line instead of
-storing every frame. Up is clamped to the 50 rows a real terminal of this size
+storing every frame. The line the cursor sits on after the last newline is not
+counted until something is written on it, so `echo hi` is one line, not two.
+Down never goes past the last line. Up is clamped to the 50 rows a real terminal of this size
 could reach: **a line more than 50 rows above the cursor can no longer change —
 it is frozen** — which is what lets the [caps](#caps) cut safely. Lines are
 logical lines — a line longer than 100 columns is not wrapped by the model —
@@ -419,7 +479,11 @@ wrong. A known limit, in the direction of keeping the model small.
 
 The output comes from programs Pockode does not trust, and goes to a browser.
 **Every escape sequence is removed except SGR** (`CSI … m`: colour, bold,
-underline, reset), which the client turns into styles. That removes, among
+underline, reset), which the client turns into styles. Even SGR is not passed
+through: the model reads it into a style — the attributes 1–9 and 53, the 16
+colours, 256-colour and truecolour foreground and background — and writes that
+style out again in its own sequences, so codes it does not know and the
+underline colour (`58`) are dropped. That removes, among
 others: OSC 52 (writing the clipboard), OSC 8 (hyperlinks to anywhere), OSC 0/2
 (window titles), DCS, private modes, and every other CSI once the line model
 has read it. C0 control bytes other than those the line model reads are
@@ -481,14 +545,18 @@ subscriber takes, before that flush's live state and output — they are a few
 per command.
 
 **A slow client gets the latest state, not every update.** A flush skips a
-subscriber whose connection still has more than 256 KiB queued. That needs one
-addition to the plumbing: `WebSocketStream` (`server/ws/stream.go`) reports
-the bytes it has queued, and `JSONRPCNotifier` (`server/ws/notifier.go`), which
-holds only the `jsonrpc2.Conn` today, is given the stream and exposes it through
-an optional interface the Shell watcher checks for, rather than a new method on
-`watch.Notifier` that every notifier would have to implement. A skipped
+subscriber whose connection still has more than 256 KiB queued:
+`WebSocketStream` (`server/ws/stream.go`) reports the bytes it has queued, and
+`JSONRPCNotifier` (`server/ws/notifier.go`) is given the stream and exposes it
+through the optional `watch.QueueReporter` the Shell watcher checks for, rather
+than a new method on `watch.Notifier` that every notifier would have to
+implement ([websocket-rpc.md](code/websocket-rpc.md#outbound-delivery)). A skipped
 subscriber loses nothing: its records wait, its dirty line number stays, and the
-next flush it takes sends everything that changed meanwhile. The connection's
+next flush it takes sends everything that changed meanwhile. A flush that skipped
+someone asks for another ~100 ms later even if nothing changes, so a Shell that
+has gone quiet still reaches a client that catches up. A deleted Shell's last
+records and `shell.deleted` go to every subscriber, behind or not, as nothing
+follows them. The connection's
 own limits ([websocket-rpc.md](code/websocket-rpc.md#outbound-delivery)) remain
 the backstop.
 
@@ -497,10 +565,14 @@ subscriber and takes the snapshot under the Shell's lock, so every change after
 the snapshot is sent and none before it is — the same rule as a chat
 ([subscription-system.md](code/subscription-system.md#why-nothing-is-lost-while-a-subscription-is-being-opened)).
 
-Both subscriptions are ordinary watchers built on `watch.BaseWatcher` — the
-Shell watcher keyed by Shell id, like `SessionDetailWatcher` — and are in the
-worktree's watcher list, so `ws.Subscriptions` drops them on disconnect and on a
-worktree switch like every other worktree-scoped subscription.
+Both subscriptions are watchers built on `watch.BaseWatcher`
+(`server/watch/shell.go`) — the Shell watcher keyed by Shell id, like
+`SessionDetailWatcher` — and are in the worktree's watcher list, so
+`ws.Subscriptions` drops them on disconnect and on a worktree switch like every
+other worktree-scoped subscription. The list watcher is event-driven like the
+other lists; the Shell watcher has no goroutine of its own and sends from the
+Store's flush, under the Shell's lock
+([subscription-system.md](code/subscription-system.md#why-the-shell-watcher-has-no-goroutine)).
 
 ## Input while a command runs
 
@@ -516,7 +588,7 @@ completes.
 
 | Control | Writes / does |
 |---|---|
-| Ctrl-C | `\x03` — the line discipline sends SIGINT to the foreground process group |
+| Ctrl-C | `\x03` — the line discipline sends SIGINT to the foreground process group, and flushes the terminal's input queue. Once the command has started (after S), it goes ahead of any input still waiting to be written, which it drops, and the queue is flushed just before it: input a program is not reading can fill that queue, and a full one has no room even for the `\x03`. Before S the reader is the line editor: if the Enter after the command has not been written yet it never is, and the `\x03` cancels the line (`not_run`); either way it is written only once the editor has read everything before it, since the flush would otherwise leave half a command in the editor — and zsh, interrupted with input still unread, drops the line but draws no prompt until another key arrives, which would leave the Shell busy. zsh reads a 16 KiB line slowly (about 2 s on an idle machine), so the wait lasts as long as the editor goes on reading, and gives up only after 10 s with nothing read. A known limit: zsh interrupted while still working through what it has already read can be left the same way, which a heavily loaded machine and a very long command bring about; a second Ctrl-C ends the line. A Ctrl-C that lands just as the line starts is the shell's to handle — zsh ends the line with status 1 and draws its prompt once more, taking a command sent in that instant for a line that never ran |
 | Ctrl-D | `\x04` — end of file for a program reading the terminal |
 | Kill | SIGKILL to the foreground process group ([below](#kill)) |
 
@@ -537,6 +609,7 @@ the child set on its side, which was verified; there is no event for a change).
 shown — `sudo`, `ssh`, `git` asking for credentials, `read -s` — and the live
 state's `masked_input` becomes true; the client turns the input box into a
 masked field. ECHO off with ICANON off is a program reading keys, not a secret.
+The poll runs from the block's S to its end.
 
 The flags are **ignored while the shell is at its prompt**: zsh's and bash's
 line editors always run with echo off, and that is not a password prompt. They
@@ -589,10 +662,12 @@ same steps for each Shell with a process:
 `Manager.Shutdown` stops worktrees one after another (`stopUnloaded` in turn);
 if each waited out its Shells' grace period, ten worktrees would hold a restart
 up for twenty seconds. So `Manager.Shutdown` first starts steps 1–3 for all
-Shells, then waits for them all, then stops the worktrees as today.
+Shells, then waits for them all, then stops the worktrees.
 
-Whatever was detached from the terminal (`nohup`, `setsid`, `disown`ed jobs that
-ignore SIGHUP) survives, as it would a closed terminal. The master being
+Whatever is outside both groups and is not reached by the hangup, or ignores
+it — a `nohup`ed or `disown`ed background job, anything `setsid` started —
+survives, as it would a closed terminal. A `nohup` command in the foreground
+does not: it is in the group step 4 kills. The master being
 close-on-exec means an in-place restart cannot hand a PTY to the next Pockode.
 
 ## Persistence
@@ -619,9 +694,11 @@ file is created that way, empty, when its Shell is — `filestore.AppendJSONL`
 creates files `0644`, but appending to one that exists keeps its mode.
 
 Deleting a Shell, or the Shells of a deleted worktree, removes **only the files
-the Shell store knows** — `shells.json`, each `<id>.jsonl`, and the `.lock` and
-`.tmp` files `filestore` keeps beside each (a `.tmp` a crash left mid-rewrite
-holds history too) — and then `os.Remove`s the directory, which
+the Shell store knows** — `shells.json`, each `<id>.jsonl`, and the `.lock`,
+`.tmp` and `.corrupt` files `filestore` keeps beside each (a `.tmp` a crash left
+mid-rewrite holds history too). A worktree's deletion knows a history file by
+its name being a Shell id, not from `shells.json`, which may itself be the
+damaged file. Then it `os.Remove`s the directory, which
 fails harmlessly when anything else is in it. Never `RemoveAll`: a worktree may
 be named `<name>/shells`, and its own data directory is then this directory.
 
@@ -649,6 +726,14 @@ be named `<name>/shells`, and its own data directory is then this directory.
 | `cwd` | the directory the shell was last known to be in (the last R or F). Where the next process starts. Live state, owned here, and updated as markers arrive — never read back out of a record |
 | `spawned` | whether a process has ever started for this Shell; the next one gets a [`restart` record](#records) |
 | `next_seq` | the next record's seq |
+
+A `shells.json` that does not parse is quarantined as `.corrupt`
+(`filestore.ReadJSONOrQuarantine`) and the worktree starts with no Shells. One
+that cannot be read at all (a permission, an I/O error) is not written over:
+the worktree's Shells are unavailable until it is loaded again —
+`shell.list.subscribe` answers with an internal error naming the read error,
+`shell.create` refuses with it, and the Store holds no Shell for any other
+method to name — while its sessions load as usual.
 
 `cwd`, `spawned` and `next_seq` are written when they change, which is a few
 times per command, not per byte. A record is appended and `shells.json`
@@ -708,7 +793,7 @@ over. Written when it ends; until then it lives in memory only.
 | `outcome` | `exited` (F arrived), `not_run` (a new R without S), `dropped` (still queued when the queue was dropped), `shell_exited` (the process ended under it), `stopped` (Pockode stopped, or the Shell or its worktree was deleted) |
 | `exit_code` | from F; only with `exited` |
 | `end_cwd` | from F; only with `exited` — a `cd` changes it |
-| `output` | the kept lines, head then tail, [as on the wire](#escape-filtering) |
+| `output` | the kept lines, head then tail, [as on the wire](#escape-filtering). Absent when there are none |
 | `omitted` | when lines were cut: `output[after]` is the first tail line, and `lines` were left out before it. Absent when nothing was |
 | `full_screen` | a full-screen program ran in the block and its screen was not kept. Absent when false |
 
@@ -717,11 +802,11 @@ divider. Written once the process has actually started, so a shell that could
 not be executed leaves no divider with nothing after it.
 
 ```json
-{ "type": "restart", "seq": 42, "at": "…", "cwd": "/Users/me/project/web", "cwd_missing": false }
+{ "type": "restart", "seq": 42, "at": "…", "cwd": "/Users/me/project/web" }
 ```
 
-`cwd_missing` is true when the remembered directory was gone and the worktree
-root was used instead.
+`cwd_missing: true` is added when the remembered directory was gone and the
+worktree root was used instead.
 
 **`start_failed`** — a process started and never became ready
 ([Commands](#commands)).
@@ -731,7 +816,8 @@ root was used instead.
 ```
 
 `reason` is `no_ready` (20 s with no R) or `exited` (the process ended before
-its first R; `exit_code` then holds its status). `output` is the last 20 lines
+its first R; `exit_code` then holds its status, 128 plus the signal for one
+killed by a signal). `output` is the last 20 lines
 the process printed, filtered like any output. A shell that could not be
 executed at all writes no record: that is a failed `shell.run`
 ([errors](#errors)).
@@ -846,7 +932,8 @@ type ShellRecord = BlockRecord | RestartRecord | StartFailedRecord | ClearedReco
 - **`shell.create`** — makes a Shell with no process. The process starts on the
   first `shell.run`, so creating a Shell costs nothing until it is used.
 - **`shell.delete`** — [stops](#how-a-process-is-stopped) its process, then
-  removes it from `shells.json` and deletes its history file. Its subscribers
+  deletes its history file and removes it from `shells.json`, in that order so
+  a failure in between never leaves a history file nothing names. Its subscribers
   get `shell.deleted`.
 - **`shell.subscribe`** — the live state, the running block's output while
   busy, and the newest `limit` records (default 50, at most 200), oldest first,
@@ -898,13 +985,13 @@ resume.
 
 ### Errors
 
-Refusals that are nobody's failure use one new code, `-32017`
-(`rpc.CodeShellRefused`, the next free one), with `data.reason`, following the
+Refusals that are nobody's failure use one code, `-32017`
+(`rpc.CodeShellRefused`), with `data.reason`, following the
 convention in [websocket-rpc.md](code/websocket-rpc.md#error-replies):
 
 | `data.reason` | From | Means |
 |---|---|---|
-| `unsupported_platform` | every method but the list subscription | this server runs on Windows |
+| `unsupported_platform` | every method but `shell.list.subscribe` / `shell.list.unsubscribe` | this server runs on Windows |
 | `no_supported_shell` | `shell.run` | neither `$SHELL`, `zsh` nor `bash` could be found |
 | `busy` | `shell.run` | a command is running and nothing is queued; type into it with `shell.input` |
 | `queue_full` | `shell.run` | 16 commands are already waiting |
@@ -913,7 +1000,8 @@ convention in [websocket-rpc.md](code/websocket-rpc.md#error-replies):
 
 A Shell id that names no Shell of the worktree is `InvalidParams` ("shell not
 found"), as for a session; so is a command that is empty, too long or has a
-control character, and input that is too long or has one. Failures that are the
+control character, and input that is too long or has one, a negative `limit`, and
+a `before_seq` that is not positive. Failures that are the
 server's — a PTY that cannot be opened, a shell that cannot be executed, a
 history file that cannot be written — are `replyInternalError` with the Shell
 id, so they are in the log as well as on the phone.
@@ -925,7 +1013,7 @@ Anything running in a Shell dies when Pockode stops
 how many Shell commands they will stop, beside the AI turns. On a pockode
 server the `server.version` result
 ([websocket-rpc.md](code/websocket-rpc.md#server-installed-version-and-restart))
-gains `running_shell_commands` next to `running_turns`:
+carries `running_shell_commands` next to `running_turns`:
 
 | Method | Params | Result |
 |---|---|---|
@@ -949,7 +1037,9 @@ macOS and Linux. **Windows is not supported in v1**: ConPTY behaves differently
 enough to be its own project, there is no bash or zsh by default, and no
 termios to poll. The Windows build compiles the package's types with a
 `pty_windows.go` that refuses, `shell.list.subscribe` answers `supported:
-false`, and every other method `unsupported_platform`.
+false` with an empty list, `shell.list.unsubscribe` works as anywhere, and
+every other method answers `unsupported_platform`
+([platforms.md](platforms.md#shells-on-windows)).
 
 ## Security
 
@@ -987,31 +1077,16 @@ It adds two risks, and the design answers each:
 - Output printed outside a command: background jobs at the prompt, the shell's
   own questions between reading a line and running it.
 
-## What else changes when this is implemented
+## What else changes when the UI is implemented
 
-These describe code that does not exist yet, so they are updated by the change
-that adds it, not ahead of it:
+These documents describe the web UI, and are updated by the change that adds
+Shells to it, not ahead of it:
 
-- [websocket-rpc-design.md](websocket-rpc-design.md#method-naming-convention)
-  and [code/websocket-rpc.md](code/websocket-rpc.md#scope-classification) — the
-  `shell.*` namespace in their scope tables.
-- [code/websocket-rpc.md](code/websocket-rpc.md#error-replies) — `-32017` in the
-  list of codes; [its recovery table](code/websocket-rpc.md#subscription-types-and-their-recovery)
-  — both Shell subscriptions, recovered by resubscribing.
-- [platforms.md](platforms.md) — Shells are not available on Windows.
-- [lifecycle.md](lifecycle.md#where-to-read-further) — a pointer to the Shell's
-  process, which follows none of the three lifetimes that document models.
-- [code/work-system.md](code/work-system.md#what-a-deletion-leaves-behind) —
-  a worktree's deletion keeps its sessions but deletes its Shells
-  ([Worktree deletion](#worktree-deletion)), and the deletion stops them first.
 - [sidebar-ui.md](sidebar-ui.md#the-top-of-the-sidebar) — the New Chat row
   gains the New shell button, and the Sessions tab the Shells group above its
   sessions ([shell-ui.md](shell-ui.md#in-the-sidebar)).
-- [code/websocket-rpc.md](code/websocket-rpc.md#server-installed-version-and-restart)
-  and [code/self-restart.md](code/self-restart.md#reading-the-installed-version)
-  — `running_shell_commands` in the [`server.version`](#outside-the-namespace-serverversion)
-  result, beside `running_turns`; [restart-ui.md](restart-ui.md#what-the-ui-needs)
-  — the count in its list of what the screens need, and the Shell cost part
+- [restart-ui.md](restart-ui.md#what-the-ui-needs) — `running_shell_commands`
+  in its list of what the screens need, and the Shell cost part
   ([shell-ui.md](shell-ui.md#elsewhere-in-the-app)) in the
   [Restart](restart-ui.md#pressing-restart) and
   [Update](self-update-ui.md#pressing-update) confirmations' tables.
@@ -1019,7 +1094,6 @@ that adds it, not ahead of it:
   store reads `shell.subscribe`'s `server_time` through the same
   `readServerClock` as a chat's page, so a running block from a snapshot is
   counted the way a call from a page is.
-- The third-party notices, if code is adapted from VS Code's scripts.
 
 ## Where to read further
 

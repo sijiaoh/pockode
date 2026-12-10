@@ -212,11 +212,54 @@ func (w *WorkListWatcher) eventLoop() {
 
 **Rationale:**
 
-1. **Eventual consistency over ordering**: For UI state, having the correct final state matters more than replaying every intermediate state. A full sync after buffer overflow guarantees clients converge to correct state.
+1. **Eventual consistency over ordering**: For UI state, having the correct final state matters more than replaying every intermediate state. A full sync after buffer overflow brings clients back to the correct state — provided the events queued before it are not applied after it (see below the list).
 
 2. **Bounded memory**: Fixed channel buffers (16–256) prevent unbounded growth during bursts.
 
 3. **Self-healing**: No manual intervention needed. The system automatically recovers by sending a full state snapshot.
+
+**A sync has to drop what is still queued.** An event carries an item as it was
+when the event was queued, and the events still in the channel when the sync
+is sent are older than what the sync read; applied after it, they take an item
+back to an earlier state, and the one newer event that would have corrected it
+is the one that was dropped. `ShellListWatcher` drains its channel before the
+sync (`drain` in `watch/shell.go`); an event queued while the sync is being
+built is newer than or equal to what it read, so it still follows. The
+event-driven watchers written before it (`WorkList`, `SessionList`, the detail
+watchers, …) apply the queued events after their sync, so an overflow can leave
+an item stale there until it next changes.
+
+### Why the Shell Watcher Has No Goroutine
+
+`ShellWatcher` (`watch/shell.go`, keyed by Shell id) is the exception to the
+channel pattern above. A Shell is updated from its PTY many times a second, and
+the Store already batches that into one flush per ~100 ms per Shell
+(`shell.Flusher`), so the watcher is called by the Store — through the
+`shell.Listener` that `NewShellListener` adapts — with that Shell's lock held,
+and sends from there. The reasons the other watchers have a goroutine do not
+hold here:
+
+- **Ordering comes from the lock, not a queue.** `shell.subscribe` registers
+  the subscriber inside `Shell.Snapshot`, under the same lock every flush takes,
+  so every change after the snapshot reaches it and none before it — no
+  generation counter or replay needed.
+- **A send never blocks the Shell.** It only enqueues on the connection's
+  writer ([websocket-rpc.md](websocket-rpc.md#outbound-delivery)), so holding
+  the Shell's lock across it costs a queue append. The lock order is the
+  Shell's lock, then the watcher's own, then the connection's send lock; a
+  `Listener` must not call back into a locking `Shell` method.
+- **Each subscriber keeps what it is owed instead of the watcher keeping
+  events.** Pending records, a "live changed" flag and the lowest dirty output
+  line, merged from each flush. A flush skips a subscriber whose connection has
+  more than 256 KiB queued (`watch.QueueReporter`) and asks the Shell for
+  another flush ~100 ms later, so a slow client is caught up with the latest
+  state even after the Shell went quiet. Records are never dropped for it, and
+  a deleted Shell's last records and `shell.deleted` go to every subscriber,
+  skipped or not ([shell.md](../shell.md#batching-and-subscribers)).
+
+`ShellListWatcher`, the worktree's list of Shells, is an ordinary event-driven
+watcher: the Store reports to it under a Shell's lock too, and the channel moves
+the send off that lock as for every other list.
 
 ### Chat Delivery
 
@@ -1440,6 +1483,8 @@ places, and that the names never say "loading" where nothing is loading.
 | SessionList | 64 | Medium frequency; similar to WorkList |
 | SessionDetail | 64 | Same store events as SessionList; see [above](#why-a-session-is-two-subscriptions) |
 | Settings | 16 | Low frequency; settings rarely change |
+| ShellList | 64 | Changes only on create, delete and a Shell's `process` / `command`; drained before its sync ([above](#why-backpressure-via-dirty-flag-instead-of-blocking)) |
+| Shell | none | Called by the Store's ~100 ms flush under the Shell's lock; each subscriber keeps what it is owed ([above](#why-the-shell-watcher-has-no-goroutine)) |
 | CLILogin, CLIUpdate | none | A set of CLIs with a pending change instead of a queue (`watch/cli_record.go`): every notification is the whole sign-in or update as it is when sent, so changes collapse and none is ever dropped ([cli-auth.md](cli-auth.md#signing-in), [cli-update.md](cli-update.md#the-rpc)) |
 | RemoteURL, LANAddress, CloudLink | 1 (wake only) | No queue (`watch/latest.go`): the value is read when sent, so a dropped wake loses nothing ([watcher.md](../watcher.md#event-driven)) |
 

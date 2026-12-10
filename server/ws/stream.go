@@ -189,6 +189,15 @@ func (s *WebSocketStream) WriteObject(v interface{}) error {
 	return nil
 }
 
+// QueuedBytes is how much is queued and not yet written: how far behind the
+// client is. A watcher that may send the latest state instead of every update
+// reads it to skip a client that is not keeping up (watch.QueueReporter).
+func (s *WebSocketStream) QueuedBytes() int {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	return s.queuedBytes
+}
+
 // Close sends what is already queued and then closes the connection with a
 // normal closure, so that a reply sent just before closing — an auth refusal —
 // still reaches the client. It returns without waiting for either: jsonrpc2

@@ -84,6 +84,7 @@ serverinfo/             # 服务器运行时信息（server.json）
 rpc/                    # RPC 消息类型定义
 session/                # Session 存储 + 清理
 settings/               # 设置存储
+shell/                  # Shell 的进程侧：PTY 里的一个 bash / zsh（`Process`）、加载用户启动文件后挂钩子的集成脚本（integration/，go:embed，本进程第一次启动 Shell 进程时写到 <dataDir>/shell-integration/）、带 nonce 的 marker、按 S…F 切块、输出的转义过滤 / 行模型 / 上限、推送的合并（`Flusher`）；一个 worktree 的 Shell 列表与落盘（store.go 的 `Store` / `Shell`：shells/ 下 0700 目录里 0600 的 shells.json 与每个 Shell 的 JSONL 历史、上限与清空、进程结束后下一条命令重启并写 restart 记录），由 `worktree.Worktree.Shells` 持有；订阅在 `watch/shell.go`，RPC 在 `ws/rpc_shell.go`（契约见 docs/shell.md）
 spa/                    # SPA 静态文件服务：路径解析（缺失的 assets 返回 404，其余回落 index.html）、缓存策略（assets immutable，入口文档 no-cache）与 brotli（客户端接受 br 时发预压缩的 .br 变体；否则发原文件，只有 .br 的则在服务端解码——明文 HTTP 访问局域网地址就是这种客户端），main 与 cluster 共用
 startup/                # 启动横幅（含 cloud 账户行、LAN URL）与 QR 码
 static/                 # 静态文件（构建后的前端资源）
@@ -118,6 +119,7 @@ Windows 与 darwin/linux 一样是发布目标（产物见 [docs/platforms.md](.
 | `worktree/setup.go` | `hook_shell_{unix,windows}.go` — setup hook 的解释器（Windows 无 bash，探测 Git for Windows） |
 | `internal/pathutil/pathutil.go` | `equal_{unix,windows}.go` — Windows 路径比较大小写不敏感 |
 | `cliprofile/prepare.go`、`availability.go` | `platform_{unix,windows}.go` — 建不了符号链接时给用户的原因（Windows 上 `ERROR_PRIVILEGE_NOT_HELD` 即「要开开发者模式」）；Codex 的 SQLite 库是否共享：Windows 上的 SQLite 不解析符号链接，会把 `-wal`/`-shm` 建在链接旁边、与默认账号的各写一份而损坏库，所以那边全部 `*.sqlite*` 都留在账号里 |
+| `shell/process.go` | `pty_{unix,windows}.go` — PTY、termios、进程组 / Windows 拒绝（`ErrUnsupportedPlatform`）；unix 里打开 PTY、读 termios、查看与清空输入队列的 ioctl 再按 `ptmx_{darwin,linux,other}.go` 分 |
 | `internal/fsperm/fsperm.go` | `fsperm_{unix,windows}.go` — 0700/0600 mode 位 / 显式 DACL |
 | `cluster/node/process.go` | `process_{unix,windows}.go` — 与终端脱钩（`Setsid` / `CREATE_NO_WINDOW`）、优雅关闭与强杀的等待方式 |
 | `internal/shutdown/shutdown.go` | `request_{unix,windows}.go` — 退出请求 SIGTERM / 命名事件 `pockode-shutdown-<pid>`；重启请求 SIGUSR1 / 命名事件 `pockode-restart-<pid>`（`RequestRestart`，Windows 上事件不存在即 `ErrRestartUnsupported`） |

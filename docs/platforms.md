@@ -544,6 +544,18 @@ essentially means installing Git for Windows, which brings `bash.exe` with it.
 Worth revisiting only for a case that installing Git for Windows cannot fix, such
 as a policy that forbids it, or a hook that genuinely needs PowerShell.
 
+## Shells on Windows
+
+[Shells](shell.md) — a terminal per worktree, run from the app — are macOS and
+Linux only. A Pockode server on Windows has none: the Shell list says it is not
+supported there, and every request that would make or use a Shell is refused as
+`unsupported_platform`. Worktrees, sessions and everything else work as usual.
+
+Installing Git for Windows does not change this, though it brings a `bash.exe`.
+A Shell is a bash or zsh in a pseudo-terminal, and Windows' own (ConPTY)
+behaves differently enough to be a project of its own
+([why](shell.md#platforms)).
+
 ## Paths on Windows
 
 Anywhere Pockode takes a directory from you — the `-work`, `-data` and

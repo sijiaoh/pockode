@@ -10,6 +10,7 @@ import (
 
 	"github.com/pockode/server/rpc"
 	"github.com/pockode/server/session"
+	"github.com/pockode/server/shell"
 	"github.com/pockode/server/work"
 )
 
@@ -66,6 +67,20 @@ func TestHandler_SubscribeTakesTheClientsID(t *testing.T) {
 		}},
 		{"agent_role.list.subscribe", func(id string) any { return rpc.SubscribeParams{ID: id} }},
 		{"cloud_link.subscribe", func(id string) any { return rpc.SubscribeParams{ID: id} }},
+		{"shell.list.subscribe", func(id string) any { return rpc.SubscribeParams{ID: id} }},
+	}
+	// A Shell to subscribe to exists only where Shells do.
+	if shell.Supported {
+		created, err := env.getMainWorktree().Shells.Create()
+		if err != nil {
+			t.Fatalf("create shell: %v", err)
+		}
+		tests = append(tests, struct {
+			method string
+			params func(id string) any
+		}{"shell.subscribe", func(id string) any {
+			return rpc.ShellSubscribeParams{ID: id, ShellID: created.ID()}
+		}})
 	}
 
 	for _, tt := range tests {
