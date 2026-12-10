@@ -396,6 +396,23 @@ export interface MessageDiscardedRecord {
 }
 
 /**
+ * PeerMessageRecord is a message another agent sent this session; see
+ * PeerMessageEvent. Content is set only when Body is not.
+ */
+export interface PeerMessageRecord {
+	type: "peer_message";
+	name?: string;
+	from?: string;
+	body?: string;
+	content?: string;
+	sender_task_id?: string;
+	/**
+	 * ObservedAt: see ObserveAt.
+	 */
+	observed_at?: string;
+}
+
+/**
  * PermissionResponseRecord is the answer a permission request got; see
  * PermissionResponseEvent.
  */
@@ -559,6 +576,7 @@ export type HistoryRecord =
 	| MessageRecord
 	| MessageIngestedRecord
 	| MessageDiscardedRecord
+	| PeerMessageRecord
 	| PermissionResponseRecord
 	| RawRecord
 	| CommandOutputRecord

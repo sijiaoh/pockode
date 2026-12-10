@@ -353,6 +353,7 @@ func TestDecodeRecord_ReadsWhatTheFlatRecordWrote(t *testing.T) {
 // ordinary round trip instead (TestDecodeRecord_RoundTripsTypesBornAfterTheSplit).
 var bornAfterTheSplit = map[EventType]bool{
 	EventTypeTurnStarted: true,
+	EventTypePeerMessage: true,
 }
 
 // TestWireCompatCases_CoverEveryType keeps the two tests above honest: a type
@@ -536,6 +537,14 @@ func TestDecodeRecord_RoundTripsTypesBornAfterTheSplit(t *testing.T) {
 		{
 			TurnStartedRecord{TurnID: "t2", Origin: TurnOriginOutput},
 			`{"type":"turn_started","turn_id":"t2","origin":"output"}`,
+		},
+		{
+			PeerMessageRecord{Name: "researcher", From: "agent-1", Body: "hi", SenderTaskID: "task-7", ObservedAt: &at},
+			`{"type":"peer_message","name":"researcher","from":"agent-1","body":"hi","sender_task_id":"task-7","observed_at":"2026-11-28T12:00:00Z"}`,
+		},
+		{
+			PeerMessageRecord{From: "f", Content: "<agent-message>hi</agent-message>"},
+			`{"type":"peer_message","from":"f","content":"\u003cagent-message\u003ehi\u003c/agent-message\u003e"}`,
 		},
 	}
 	seen := make(map[EventType]bool)

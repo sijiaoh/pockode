@@ -28,7 +28,11 @@ const (
 	KindPlan ItemKind = "plan"
 	// KindRead is a read point: the agent picked up a message sent while its
 	// turn ran (agent.MessageIngestedRecord).
-	KindRead          ItemKind = "read"
+	KindRead ItemKind = "read"
+	// KindPeerMessage is a message another agent sent the session
+	// (agent.PeerMessageRecord): content of the agent's side, not a message
+	// sent to it.
+	KindPeerMessage   ItemKind = "peer_message"
 	KindSystem        ItemKind = "system"
 	KindWarning       ItemKind = "warning"
 	KindError         ItemKind = "error"
@@ -361,6 +365,8 @@ func (p *Projection) transcribe(rec agent.Record, line agent.InferredLine) {
 		p.t.add(entry{kind: KindCommandOutput, turn: turn, record: r})
 	case agent.MessageIngestedRecord:
 		p.t.add(entry{kind: KindRead, turn: turn, record: r})
+	case agent.PeerMessageRecord:
+		p.t.add(entry{kind: KindPeerMessage, turn: turn, record: r})
 	case agent.PlanRecord:
 		if !p.touchItem(r.ToolUseID) {
 			p.t.add(entry{kind: KindPlan, turn: turn, parent: r.ParentToolUseID, record: r})
