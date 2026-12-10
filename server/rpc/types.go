@@ -45,6 +45,7 @@ import (
 	"github.com/pockode/server/schedule"
 	"github.com/pockode/server/session"
 	"github.com/pockode/server/settings"
+	"github.com/pockode/server/shell"
 	"github.com/pockode/server/work"
 )
 
@@ -2414,6 +2415,10 @@ type ServerVersionResult struct {
 	// on background work. A question an agent posted is not one: it belongs
 	// to the session and survives a restart.
 	RunningTurns int `json:"running_turns"`
+	// RunningShellCommands is how many Shells have a command running, started
+	// or not: what a restart interrupts (docs/shell.md, "Outside the
+	// namespace: server.version"). Commands queued behind one are not counted.
+	RunningShellCommands int `json:"running_shell_commands"`
 }
 
 // ClusterVersionResult answers server.version on a cluster.
@@ -2671,4 +2676,228 @@ type CloudLinkCancelParams struct {
 
 type CloudLinkUnlinkResult struct {
 	Unlinked cloudlogin.Unlinked `json:"unlinked"`
+}
+
+// Shell namespace: the Shells of the bound worktree (docs/shell.md, "RPC
+// contract"). Records go out as shell.Record, the same shape as on disk.
+
+// CodeShellRefused answers a shell.* request refused for a reason that is
+// nobody's failure; ShellRefusedData says which.
+const CodeShellRefused = -32017
+
+// Reasons of a CodeShellRefused error.
+const (
+	ShellRefusedUnsupportedPlatform = "unsupported_platform"
+	ShellRefusedNoSupportedShell    = "no_supported_shell"
+	ShellRefusedBusy                = "busy"
+	ShellRefusedQueueFull           = "queue_full"
+	ShellRefusedNotRunning          = "not_running"
+	ShellRefusedWorktreeDeleting    = "worktree_deleting"
+)
+
+// ShellRefusedData is the data member of a CodeShellRefused error.
+type ShellRefusedData struct {
+	Reason string `json:"reason"`
+}
+
+type ShellListItem struct {
+	ID        string      `json:"id"`
+	Name      string      `json:"name"`
+	CreatedAt time.Time   `json:"created_at"`
+	Process   shell.State `json:"process"`
+	Command   string      `json:"command,omitempty"`
+}
+
+func NewShellListItem(item shell.ListItem) ShellListItem {
+	return ShellListItem{
+		ID:        item.ID,
+		Name:      item.Name,
+		CreatedAt: item.CreatedAt,
+		Process:   item.Process,
+		Command:   item.Command,
+	}
+}
+
+func NewShellListItems(items []shell.ListItem) []ShellListItem {
+	out := make([]ShellListItem, len(items))
+	for i, item := range items {
+		out[i] = NewShellListItem(item)
+	}
+	return out
+}
+
+// ShellLive is what a Shell is doing now. Never in a record.
+type ShellLive struct {
+	Process     shell.State          `json:"process"`
+	Shell       shell.Kind           `json:"shell,omitempty"`
+	Cwd         string               `json:"cwd"`
+	Queued      []ShellQueuedCommand `json:"queued"`
+	Running     *ShellRunningHead    `json:"running,omitempty"`
+	MaskedInput bool                 `json:"masked_input"`
+	FullScreen  bool                 `json:"full_screen"`
+}
+
+type ShellQueuedCommand struct {
+	RunID       string    `json:"run_id"`
+	Command     string    `json:"command"`
+	SubmittedAt time.Time `json:"submitted_at"`
+}
+
+// ShellRunningHead is the running block: Command and SubmittedAt are absent
+// for a line Pockode did not write, StartedAt until the block's S.
+type ShellRunningHead struct {
+	RunID       string    `json:"run_id"`
+	Command     string    `json:"command,omitempty"`
+	Cwd         string    `json:"cwd"`
+	SubmittedAt time.Time `json:"submitted_at,omitzero"`
+	StartedAt   time.Time `json:"started_at,omitzero"`
+}
+
+func NewShellLive(live shell.ShellLive) ShellLive {
+	out := ShellLive{
+		Process:     live.State,
+		Shell:       live.Shell,
+		Cwd:         live.Cwd,
+		Queued:      make([]ShellQueuedCommand, len(live.Queued)),
+		MaskedInput: live.MaskedInput,
+		FullScreen:  live.FullScreen,
+	}
+	for i, q := range live.Queued {
+		out.Queued[i] = ShellQueuedCommand{RunID: q.RunID, Command: q.Command, SubmittedAt: q.SubmittedAt}
+	}
+	if r := live.Running; r != nil {
+		out.Running = &ShellRunningHead{
+			RunID:       r.RunID,
+			Command:     r.Command,
+			Cwd:         r.Cwd,
+			SubmittedAt: r.SubmittedAt,
+			StartedAt:   r.StartedAt,
+		}
+	}
+	return out
+}
+
+// ShellRunningOutput is the running block's kept lines: [0, HeadEnd) then
+// [TailStart, Total).
+type ShellRunningOutput struct {
+	RunID     string   `json:"run_id"`
+	HeadEnd   int      `json:"head_end"`
+	TailStart int      `json:"tail_start"`
+	Total     int      `json:"total"`
+	Lines     []string `json:"lines"`
+}
+
+type ShellListSubscribeResult struct {
+	// Supported is false on a platform without Shells (Windows), with no
+	// Shells: the client says so from it rather than from a failed call.
+	Supported bool            `json:"supported"`
+	Shells    []ShellListItem `json:"shells"`
+}
+
+// ShellParams is the params of a request that names one Shell and nothing
+// else: shell.delete, shell.kill, shell.clear.
+type ShellParams struct {
+	ShellID string `json:"shell_id"`
+}
+
+type ShellSubscribeParams struct {
+	// ID is the subscription id; see SubscribeParams.
+	ID      string `json:"id"`
+	ShellID string `json:"shell_id"`
+	// Limit is how many of the newest records come with the snapshot; zero
+	// takes the default (50), above the cap (200) is clamped.
+	Limit int `json:"limit,omitempty"`
+}
+
+type ShellSubscribeResult struct {
+	Shell ShellListItem `json:"shell"`
+	Live  ShellLive     `json:"live"`
+	// Output is the running block's, while one runs.
+	Output  *ShellRunningOutput `json:"output,omitempty"`
+	Records []shell.Record      `json:"records"`
+	HasMore bool                `json:"has_more"`
+	// ServerTime follows ChatMessagesSubscribeResult.ServerTime: a running
+	// block's started_at is counted against it, not the client's clock.
+	ServerTime time.Time `json:"server_time"`
+}
+
+type ShellRecordsPageParams struct {
+	ShellID string `json:"shell_id"`
+	// BeforeSeq: the page is the records with a smaller seq.
+	BeforeSeq int64 `json:"before_seq"`
+	// Limit follows ShellSubscribeParams.Limit.
+	Limit int `json:"limit,omitempty"`
+}
+
+type ShellRecordsPageResult struct {
+	Records []shell.Record `json:"records"`
+	HasMore bool           `json:"has_more"`
+}
+
+type ShellRunParams struct {
+	ShellID string `json:"shell_id"`
+	Command string `json:"command"`
+}
+
+type ShellRunResult struct {
+	RunID  string `json:"run_id"`
+	Queued bool   `json:"queued"`
+}
+
+type ShellInputParams struct {
+	ShellID string `json:"shell_id"`
+	// Text may be empty: a bare Enter.
+	Text string `json:"text"`
+}
+
+type ShellControlParams struct {
+	ShellID string        `json:"shell_id"`
+	Key     shell.Control `json:"key"`
+}
+
+// Operations of a shell.list.changed notification. Sync carries the whole
+// list, after the watcher dropped events it could not keep up with.
+const (
+	ShellListCreate = "create"
+	ShellListUpdate = "update"
+	ShellListDelete = "delete"
+	ShellListSync   = "sync"
+)
+
+type ShellListChangedParams struct {
+	ID        string `json:"id"`
+	Operation string `json:"operation"`
+	// Shell: create and update.
+	Shell *ShellListItem `json:"shell,omitempty"`
+	// ShellID: delete.
+	ShellID string `json:"shell_id,omitempty"`
+	// Shells: sync.
+	Shells []ShellListItem `json:"shells,omitzero"`
+}
+
+type ShellRecordParams struct {
+	ID     string       `json:"id"`
+	Record shell.Record `json:"record"`
+}
+
+type ShellLiveParams struct {
+	ID   string    `json:"id"`
+	Live ShellLive `json:"live"`
+}
+
+// ShellOutputParams: Lines are the kept lines numbered From and up — those in
+// [From, HeadEnd), then those in [max(From, TailStart), Total).
+type ShellOutputParams struct {
+	ID        string   `json:"id"`
+	RunID     string   `json:"run_id"`
+	HeadEnd   int      `json:"head_end"`
+	TailStart int      `json:"tail_start"`
+	Total     int      `json:"total"`
+	From      int      `json:"from"`
+	Lines     []string `json:"lines"`
+}
+
+type ShellDeletedParams struct {
+	ID      string `json:"id"`
+	ShellID string `json:"shell_id"`
 }

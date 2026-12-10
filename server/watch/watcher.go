@@ -25,4 +25,6 @@ var (
 	_ Watcher = (*CLIUpdateWatcher)(nil)
 	_ Watcher = (*RemoteURLWatcher)(nil)
 	_ Watcher = (*CloudLinkWatcher)(nil)
+	_ Watcher = (*ShellListWatcher)(nil)
+	_ Watcher = (*ShellWatcher)(nil)
 )

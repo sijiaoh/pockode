@@ -422,7 +422,7 @@ func (s *rpcConnState) getWorktree() *worktree.Worktree {
 func (s *rpcConnState) setConn(conn *jsonrpc2.Conn) {
 	s.mu.Lock()
 	s.conn = conn
-	s.notifier = NewJSONRPCNotifier(conn)
+	s.notifier = NewJSONRPCNotifier(conn, s.stream)
 	s.subscriptions = NewSubscriptions()
 	s.mu.Unlock()
 	close(s.ready)
@@ -830,6 +830,31 @@ func (h *rpcMethodHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req 
 		h.handleSessionDetailSubscribe(ctx, conn, req, wt)
 	case "session.detail.unsubscribe":
 		h.handleWatcherUnsubscribe(ctx, conn, req, wt.SessionDetailWatcher, "session detail")
+	// shell namespace
+	case "shell.list.subscribe":
+		h.handleShellListSubscribe(ctx, conn, req, wt)
+	case "shell.list.unsubscribe":
+		h.handleWatcherUnsubscribe(ctx, conn, req, wt.ShellListWatcher, "shell list")
+	case "shell.create":
+		h.handleShellCreate(ctx, conn, req, wt)
+	case "shell.delete":
+		h.handleShellDelete(ctx, conn, req, wt)
+	case "shell.subscribe":
+		h.handleShellSubscribe(ctx, conn, req, wt)
+	case "shell.unsubscribe":
+		h.handleShellUnsubscribe(ctx, conn, req, wt)
+	case "shell.records.page":
+		h.handleShellRecordsPage(ctx, conn, req, wt)
+	case "shell.run":
+		h.handleShellRun(ctx, conn, req, wt)
+	case "shell.input":
+		h.handleShellInput(ctx, conn, req, wt)
+	case "shell.control":
+		h.handleShellControl(ctx, conn, req, wt)
+	case "shell.kill":
+		h.handleShellKill(ctx, conn, req, wt)
+	case "shell.clear":
+		h.handleShellClear(ctx, conn, req, wt)
 	// attachment namespace
 	case "attachment.get":
 		h.handleAttachmentGet(ctx, conn, req, wt)

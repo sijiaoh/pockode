@@ -210,7 +210,7 @@ func (h *clusterRPCHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req
 	case "server.update":
 		h.server.HandleUpdate(ctx, conn, req, h.log)
 	case "cloud_link.subscribe":
-		h.cloudLink.HandleSubscribe(ctx, conn, req, ws.NewJSONRPCNotifier(conn), h.subscriptions, h.log)
+		h.cloudLink.HandleSubscribe(ctx, conn, req, ws.NewJSONRPCNotifier(conn, h.stream), h.subscriptions, h.log)
 	case "cloud_link.unsubscribe":
 		h.cloudLink.HandleUnsubscribe(ctx, conn, req, h.subscriptions, h.log)
 	case "cloud_link.start":
@@ -220,11 +220,11 @@ func (h *clusterRPCHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req
 	case "cloud_link.unlink":
 		h.cloudLink.HandleUnlink(ctx, conn, req, h.log)
 	case "lan_addresses.subscribe":
-		h.lanAddresses.HandleSubscribe(ctx, conn, req, ws.NewJSONRPCNotifier(conn), h.subscriptions, h.log)
+		h.lanAddresses.HandleSubscribe(ctx, conn, req, ws.NewJSONRPCNotifier(conn, h.stream), h.subscriptions, h.log)
 	case "lan_addresses.unsubscribe":
 		h.lanAddresses.HandleUnsubscribe(ctx, conn, req, h.subscriptions, h.log)
 	case "remote_url.subscribe":
-		h.remoteURL.HandleSubscribe(ctx, conn, req, ws.NewJSONRPCNotifier(conn), h.subscriptions, h.log)
+		h.remoteURL.HandleSubscribe(ctx, conn, req, ws.NewJSONRPCNotifier(conn, h.stream), h.subscriptions, h.log)
 	case "remote_url.unsubscribe":
 		h.remoteURL.HandleUnsubscribe(ctx, conn, req, h.subscriptions, h.log)
 	case "node.list":

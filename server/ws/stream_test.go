@@ -446,7 +446,7 @@ func TestWebSocketStream_StalledClientDoesNotDelayOtherSubscribers(t *testing.T)
 		stream, client := dialTestStream(t, newDefaultStream)
 		conn := jsonrpc2.NewConn(ctx, stream, noopHandler)
 		t.Cleanup(func() { conn.Close() })
-		if err := watcher.AddSubscription(&watch.Subscription{ID: id, Notifier: NewJSONRPCNotifier(conn)}); err != nil {
+		if err := watcher.AddSubscription(&watch.Subscription{ID: id, Notifier: NewJSONRPCNotifier(conn, nil)}); err != nil {
 			t.Fatalf("subscribe %s: %v", id, err)
 		}
 		return client

@@ -36,6 +36,7 @@ Method names are organized using the `namespace.method` format, solving two prob
 | `attachment.*` | worktree | `ws/rpc_attachment.go` |
 | `git.*` | worktree | `ws/rpc_git.go`; `git.commit.draft*` in `ws/rpc_git_draft.go` — its `.cancel` is connection-level, so it reaches a draft whose worktree was deleted or switched away from |
 | `fs.*` | worktree | `ws/rpc_fs.go` |
+| `shell.*` | worktree | `ws/rpc_shell.go`; the [Shell](../shell.md#rpc-contract) contract |
 | `worktree.*` | app | `ws/rpc_worktree.go` |
 | `command.*` | app | `ws/rpc_command.go` |
 | `settings.*` | app | `ws/rpc_settings.go` |
@@ -86,7 +87,7 @@ through one `ws.ServerControl`; the running version is not here, it is the
 
 | Method | Params | Result |
 |---|---|---|
-| `server.version` | none | `installed: { version?, error?, path }`; on a pockode server also `running_turns` |
+| `server.version` | none | `installed: { version?, error?, path }`; on a pockode server also `running_turns` and `running_shell_commands` |
 | `server.restart` | none | `{}`, then the connection closes with `1012 Service Restart` |
 
 `installed` is read by running `<path> --version` for every request — an
@@ -98,6 +99,10 @@ be refused. `path` is the executable saved at startup, the one a restart runs.
 restart stops: one under way, running or blocked, or a permission request still
 waiting for its answer after its turn ended. A question an agent posted is not
 one — it belongs to the session and survives the restart.
+`running_shell_commands` counts the Shell commands a restart interrupts
+(`worktree.Manager.RunningShellCommands`; what is and is not counted is in
+[shell.md](../shell.md#outside-the-namespace-serverversion)). A cluster's result
+has neither count.
 
 A refusal is `CodeRestartRefused` (`-32011`) with `data.reason`, and changes
 nothing. The message is written to be shown as it is, with "Pockode" or "The
@@ -748,6 +753,8 @@ This pattern ensures:
 | `schedule.detail.subscribe` | ✅ The schedule and its newest run page | `onSubscribed` replaces state ([run paging](../projects/api.md#schedule-runs)) |
 | `chat.messages.subscribe` | ✅ What the client missed, or the newest history page | Resumes the copy it holds when the server instance is the same; otherwise the page replaces it ([below](#resuming-a-chat)) |
 | `git.diff.subscribe` | ✅ Diff data | `onSubscribed` updates state |
+| `shell.list.subscribe` | ✅ Every Shell of the worktree | `onSubscribed` replaces state |
+| `shell.subscribe` | ✅ Live state, running output and the newest records | `onSubscribed` replaces state; there is no resume ([shell.md](../shell.md#notifications)) |
 | `fs.subscribe` | ❌ Empty reply | `onSubscribed` triggers refresh |
 | `git.subscribe` | ❌ Empty reply | `onSubscribed` triggers refresh |
 
@@ -1225,6 +1232,17 @@ with a normal closure, so a reply sent just before closing — an auth refusal �
 still reaches the client. It does not wait for that to finish, because jsonrpc2
 calls it while holding the lock every send takes.
 
+A watcher that can send the latest state instead of every update may also
+ask how far behind a connection is: `WebSocketStream.QueuedBytes`, reached
+through the notifier — `NewJSONRPCNotifier(conn, stream)` is given the stream,
+and implements the optional `watch.QueueReporter` rather than widening
+`watch.Notifier` for every notifier. The Shell watcher is the one that does: a
+flush skips a subscriber with more than 256 KiB queued, far below
+`maxQueuedBytes`, and asks for another flush ~100 ms later so the skipped one
+catches up even on a Shell gone quiet
+([shell.md](../shell.md#batching-and-subscribers)). Every other watcher sends
+everything and leaves a slow client to the limits.
+
 ### Liveness
 
 A connection can be dead while both ends still report it open: a phone that
@@ -1598,6 +1616,10 @@ on the connection's read loop, before its goroutine starts (`requestArrival`).
 `node.login_ticket` for a node that cannot give one — too old, not running,
 restarting — with `data.reason`; the panel opens the node's plain URL on it, as
 on any failure ([Logging In from the Cluster](#logging-in-from-the-cluster)).
+`-32017` (`rpc.CodeShellRefused`) refuses a `shell.*` request for a state
+the user can wait out or change — a busy Shell, a full queue, a worktree being
+deleted, a server on Windows — with `data.reason`; nothing was run
+([shell.md](../shell.md#errors)).
 
 A server's error message is therefore text to put in front of a user, never a
 value to branch on — it embeds an arbitrary error string, and its fixed half is

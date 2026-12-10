@@ -22,6 +22,7 @@ import (
 	"github.com/pockode/server/projection"
 	"github.com/pockode/server/rpc"
 	"github.com/pockode/server/session"
+	"github.com/pockode/server/shell"
 	"github.com/pockode/server/watch"
 	"github.com/pockode/server/work"
 )
@@ -82,6 +83,22 @@ type Manager struct {
 	// directory — holds a claim of its own for as long. Guarded by mu; see
 	// claimDataDir.
 	writers map[string]*dataDirWriter
+	// shellsDeleting counts, by worktree name, the deletions under way whose
+	// Shells are stopped: from StopShells until ForceShutdown has deleted
+	// their data, or the removal failed. A count, so one deletion failing does
+	// not lift what another still needs; by name, so a Worktree loaded in
+	// that window is refused too. Guarded by mu.
+	shellsDeleting map[string]int
+	// shellsDeleted is bumped, by worktree name, as ForceShutdown starts
+	// deleting a worktree's Shells and again once it has: odd while it is
+	// under way. A worktree whose Shells were read while it was, or before it
+	// was, forgets them as it is inserted (Get). Guarded by mu.
+	shellsDeleted map[string]uint64
+
+	// shellIntegrationDir is where shell.WriteIntegration wrote the scripts,
+	// once a Shell first needed them. Guarded by shellIntegrationMu.
+	shellIntegrationMu  sync.Mutex
+	shellIntegrationDir string
 
 	// dataDirMu keeps pruning a deleted worktree's data directory from removing
 	// a directory a store is being opened under: openSessionStore holds it for
@@ -725,6 +742,111 @@ func (m *Manager) RunningTurns() (int, error) {
 	return n, nil
 }
 
+// RunningShellCommands is how many Shells, across every worktree, have a
+// command running — what a stop would interrupt (docs/shell.md, "Outside the
+// namespace: server.version"). Only loaded worktrees are looked at, which is
+// exact: a Shell's process keeps its worktree loaded.
+func (m *Manager) RunningShellCommands() int {
+	m.mu.Lock()
+	worktrees := make([]*Worktree, 0, len(m.worktrees))
+	for _, wt := range m.worktrees {
+		worktrees = append(worktrees, wt)
+	}
+	m.mu.Unlock()
+
+	n := 0
+	for _, wt := range worktrees {
+		n += wt.Shells.BusyCount()
+	}
+	return n
+}
+
+// StopShells stops the Shells of a worktree about to be removed from disk,
+// before it is (docs/shell.md, "Worktree deletion"): from here on no Shell is
+// created and no process started in it, and every Shell process is stopped
+// and waited for. ForceShutdown then deletes the Shells and lifts the mark;
+// abort lifts it instead, for a removal that failed, leaving the Shells and
+// their history as they are.
+func (m *Manager) StopShells(name string) (abort func()) {
+	m.mu.Lock()
+	if m.shellsDeleting == nil {
+		m.shellsDeleting = make(map[string]int)
+	}
+	m.shellsDeleting[name]++
+	var stores []*shell.Store
+	if wt, ok := m.worktrees[name]; ok {
+		stores = append(stores, wt.Shells)
+	}
+	// One still stopping is waited for as well: its Shells must be gone from
+	// the tree before it is removed. One still loading is not here, and needs
+	// nothing: it reads the mark whenever it would start a process.
+	for wt := range m.stopping {
+		if wt.Name == name {
+			stores = append(stores, wt.Shells)
+		}
+	}
+	m.mu.Unlock()
+
+	waits := make([]func(), 0, len(stores))
+	for _, st := range stores {
+		waits = append(waits, st.StopProcesses())
+	}
+	for _, wait := range waits {
+		wait()
+	}
+	var once sync.Once
+	return func() { once.Do(func() { m.allowShells(name) }) }
+}
+
+func (m *Manager) bumpShellsDeleted(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.bumpShellsDeletedLocked(name)
+}
+
+func (m *Manager) bumpShellsDeletedLocked(name string) {
+	if m.shellsDeleted == nil {
+		m.shellsDeleted = make(map[string]uint64)
+	}
+	m.shellsDeleted[name]++
+}
+
+func (m *Manager) allowShells(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.shellsDeleting[name] <= 1 {
+		delete(m.shellsDeleting, name)
+	} else {
+		m.shellsDeleting[name]--
+	}
+}
+
+// shellsAllowed is the shell.Config.Allowed of a worktree.
+func (m *Manager) shellsAllowed(name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.shellsDeleting[name] > 0 {
+		return shell.ErrWorktreeDeleting
+	}
+	return nil
+}
+
+// shellIntegration writes the scripts a Shell's shell loads, the first time
+// one starts in this process, so they always match the running binary. A
+// failure is retried by the next start.
+func (m *Manager) shellIntegration() (string, error) {
+	m.shellIntegrationMu.Lock()
+	defer m.shellIntegrationMu.Unlock()
+	if m.shellIntegrationDir == "" {
+		dir, err := shell.WriteIntegration(m.dataDir)
+		if err != nil {
+			return "", err
+		}
+		m.shellIntegrationDir = dir
+	}
+	return m.shellIntegrationDir, nil
+}
+
 // loaded reports the worktree of that name only if it already exists, without
 // creating one or taking a reference.
 func (m *Manager) loaded(name string) (*Worktree, bool) {
@@ -814,6 +936,13 @@ func (m *Manager) Get(name string) (*Worktree, error) {
 
 	m.mu.Lock()
 	claim.loadedLocked()
+	if gen := m.shellsDeleted[name]; gen != wt.shellsGen || gen%2 == 1 {
+		// Loaded across the deletion of its worktree's Shells: what it read
+		// is gone from disk, or going. Nothing else can reach this Store yet,
+		// so this takes no lock anybody holds; and no Shell can be created
+		// in it before the deletion is over, which keeps it refused.
+		wt.Shells.Forget()
+	}
 	m.worktrees[name] = wt
 	wt.refCount = 1
 	// In the same critical section as the insertion, for the reason
@@ -987,6 +1116,10 @@ func (m *Manager) ForceShutdown(name string) {
 	if exists {
 		m.unloadLocked(wt)
 	}
+	// In the same critical section as the lookup: a load that inserts after
+	// it must see the deletion as under way and forget what it read, or its
+	// Store would write the deleted Shells back once the mark is lifted.
+	m.bumpShellsDeletedLocked(name)
 	m.mu.Unlock()
 
 	if exists {
@@ -995,6 +1128,15 @@ func (m *Manager) ForceShutdown(name string) {
 		m.stopUnloaded(wt)
 		slog.Info("worktree force shutdown", "name", name)
 	}
+
+	// After stopUnloaded, which is the last thing that writes shells.json,
+	// and whether or not anything holds the directory: a worktree recreated
+	// under the name must not inherit the Shells and what they printed.
+	if err := shell.DeleteData(m.dataDirFor(name)); err != nil {
+		slog.Error("failed to delete the shells of a deleted worktree", "worktree", name, "error", err)
+	}
+	m.bumpShellsDeleted(name)
+	m.allowShells(name)
 
 	// The directory is kept for the sessions in it, so a worktree whose sessions
 	// were all deleted before it was has nothing to keep. Outside the branch
@@ -1025,6 +1167,15 @@ func (m *Manager) Shutdown() {
 	}
 	m.mu.Unlock()
 
+	// Every Shell of every worktree at once: stopping the worktrees one after
+	// another would wait out each one's Shells' grace period in turn.
+	waits := make([]func(), 0, len(worktrees))
+	for _, wt := range worktrees {
+		waits = append(waits, wt.Shells.Close())
+	}
+	for _, wait := range waits {
+		wait()
+	}
 	for _, wt := range worktrees {
 		m.stopUnloaded(wt)
 	}
@@ -1249,6 +1400,18 @@ func (m *Manager) SessionSources() ([]SessionSource, error) {
 func (m *Manager) create(name, workDir string, claim *dataDirWriter) (*Worktree, error) {
 	wtDataDir := m.dataDirFor(name)
 
+	var wt *Worktree
+	m.mu.Lock()
+	shellsGen := m.shellsDeleted[name]
+	m.mu.Unlock()
+	shells := shell.Open(shell.Config{
+		DataDir:      wtDataDir,
+		WorkDir:      workDir,
+		Integration:  m.shellIntegration,
+		Allowed:      func() error { return m.shellsAllowed(name) },
+		OnProcessEnd: func() { m.maybeCleanup(wt) },
+	})
+
 	sessionStore, err := m.openSessionStore(wtDataDir)
 	if err != nil {
 		m.releaseDataDir(wtDataDir, claim)
@@ -1263,6 +1426,9 @@ func (m *Manager) create(name, workDir string, claim *dataDirWriter) (*Worktree,
 	sessionListWatcher := watch.NewSessionListWatcher(sessionStore, m.workStore)
 	sessionDetailWatcher := watch.NewSessionDetailWatcher(sessionStore, m.workStore)
 	chatMessagesWatcher := watch.NewChatMessagesWatcher(projections)
+	shellListWatcher := watch.NewShellListWatcher(shells)
+	shellWatcher := watch.NewShellWatcher()
+	shells.SetListener(watch.NewShellListener(shellListWatcher, shellWatcher))
 	// The process manager's data dir is this worktree's own (wtDataDir), so agent
 	// session state lands next to the session store. MCP discovery still points at
 	// the main data dir (m.dataDir), the only place server.json is written.
@@ -1308,7 +1474,7 @@ func (m *Manager) create(name, workDir string, claim *dataDirWriter) (*Worktree,
 		permissionReviews.HandleTurnEnded(end)
 	})
 
-	wt := &Worktree{
+	wt = &Worktree{
 		Name:                 name,
 		WorkDir:              workDir,
 		DataDir:              wtDataDir,
@@ -1320,10 +1486,14 @@ func (m *Manager) create(name, workDir string, claim *dataDirWriter) (*Worktree,
 		SessionListWatcher:   sessionListWatcher,
 		SessionDetailWatcher: sessionDetailWatcher,
 		ChatMessagesWatcher:  chatMessagesWatcher,
+		ShellListWatcher:     shellListWatcher,
+		ShellWatcher:         shellWatcher,
 		ProcessManager:       processManager,
 		ChatClient:           chatClient,
 		PermissionReviews:    permissionReviews,
-		watchers:             []watch.Watcher{fsWatcher, gitWatcher, gitDiffWatcher, sessionListWatcher, sessionDetailWatcher, chatMessagesWatcher},
+		Shells:               shells,
+		shellsGen:            shellsGen,
+		watchers:             []watch.Watcher{fsWatcher, gitWatcher, gitDiffWatcher, sessionListWatcher, sessionDetailWatcher, chatMessagesWatcher, shellListWatcher, shellWatcher},
 		subscribers:          make(map[watch.Notifier]struct{}),
 		writer:               claim,
 	}
@@ -1394,11 +1564,12 @@ func (m *Manager) shouldCleanupLocked(wt *Worktree) bool {
 		return false
 	}
 
-	if wt.refCount > 0 || wt.ProcessManager.ProcessCount() > 0 {
+	if wt.refCount > 0 || wt.ProcessManager.ProcessCount() > 0 || wt.Shells.ProcessCount() > 0 {
 		slog.Debug("worktree cleanup skipped",
 			"name", wt.Name,
 			"refCount", wt.refCount,
-			"processCount", wt.ProcessManager.ProcessCount())
+			"processCount", wt.ProcessManager.ProcessCount(),
+			"shellProcessCount", wt.Shells.ProcessCount())
 		return false
 	}
 

@@ -12,6 +12,7 @@ import (
 	"github.com/pockode/server/process"
 	"github.com/pockode/server/projection"
 	"github.com/pockode/server/session"
+	"github.com/pockode/server/shell"
 	"github.com/pockode/server/watch"
 )
 
@@ -35,9 +36,17 @@ type Worktree struct {
 	SessionListWatcher   *watch.SessionListWatcher
 	SessionDetailWatcher *watch.SessionDetailWatcher
 	ChatMessagesWatcher  *watch.ChatMessagesWatcher
+	ShellListWatcher     *watch.ShellListWatcher
+	ShellWatcher         *watch.ShellWatcher
 	ProcessManager       *process.Manager
 	ChatClient           *chat.Client
 	PermissionReviews    *permreview.Service
+	// Shells are the worktree's Shells (docs/shell.md). A Shell's process
+	// keeps the worktree loaded, and is stopped with it. Nil only for a
+	// worktree built outside the manager, which Stop allows for.
+	Shells *shell.Store
+	// shellsGen is Manager.shellsDeleted for this name before Shells was read.
+	shellsGen uint64
 
 	watchers []watch.Watcher // for unified lifecycle management
 
@@ -142,8 +151,14 @@ func (w *Worktree) Start() error {
 // them, so that no timeout fires into a process on its way out. The session
 // store closes last, after the processes' endings have been folded into it, so
 // what it still held in memory is on disk before anything reads the file in its
-// place.
+// place. The Shells' processes are told to stop first and waited for last, so
+// their grace period runs beside the rest rather than before it.
 func (w *Worktree) Stop() {
+	waitShells := func() {}
+	if w.Shells != nil {
+		waitShells = w.Shells.Close()
+	}
+	defer waitShells()
 	for _, watcher := range w.watchers {
 		watcher.Stop()
 	}

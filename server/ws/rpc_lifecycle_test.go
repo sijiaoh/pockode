@@ -80,7 +80,7 @@ func TestRPCConnState_BindWorktree_RejectedAfterClose(t *testing.T) {
 	defer env.worktreeManager.Release(wt)
 
 	state := &rpcConnState{
-		notifier: NewJSONRPCNotifier(nil),
+		notifier: NewJSONRPCNotifier(nil, nil),
 		closed:   true, // connection already cleaned up
 	}
 
@@ -104,7 +104,7 @@ func TestRPCConnState_BindWorktree_NoopOnSameInstance(t *testing.T) {
 	defer env.worktreeManager.Release(wt)
 
 	state := &rpcConnState{
-		notifier: NewJSONRPCNotifier(nil),
+		notifier: NewJSONRPCNotifier(nil, nil),
 	}
 
 	if prev, noop, ok := state.bindWorktree(wt); !ok || noop || prev != nil {
