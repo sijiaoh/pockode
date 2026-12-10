@@ -1218,6 +1218,49 @@ place the redesign is trying to separate them.
   ‹worktree›". The link works either way.
 
   The line is read-only: there is no Unwatch beside it (§2.2).
+- **While the work is `active`, a "Tell the agent" checkbox in the title and the
+  description editors**, checked whenever an editor opens. It is the page's
+  `work.update` `notify` ([work-system.md](code/work-system.md#work-tools)).
+
+  ```
+  ┌──────────────────────────────────────────────┐
+  │ (description textarea)                       │
+  └──────────────────────────────────────────────┘
+  [✓] Tell the agent
+  [ Save ] [ Cancel ]
+  ```
+
+  **Only while `active`, because only there is there a choice.** A stopped or
+  closed work's changes ride on the restart or reopen message, which is sent
+  anyway, so telling it costs nothing; an `open` work has no agent to tell, and
+  its title and body are never pending
+  ([input 9](code/work-system.md#input-9-a-notified-change)). Every other state
+  draws nothing and sends `notify: true`. An active work is different only when
+  idle: a running turn takes the notice in place of its nudge, but an idle one —
+  typically a story waiting on its tasks or its question — is woken for a whole
+  turn, re-reads its context and may re-plan, for what may be a typo fixed in its
+  title. The gate reads the work's status live: if it leaves `active` mid-edit
+  the box goes and the save sends `true`, since the reason to uncheck went with
+  it.
+
+  **Checked by default, and never remembered.** The two mistakes are not equal:
+  a needless notice costs one turn, a missed one leaves the agent working to a
+  brief that changed without its knowing — a silent failure. A remembered
+  opt-out would swallow the next edit that *is* an instruction, so every edit
+  starts checked.
+
+  Only while unchecked, a muted line under it, which the checkbox names as its
+  `aria-describedby`: "The agent won't be told. It sees this change only if it
+  reads the work again." The label is the whole 44px tap target
+  (`CommitSheet`'s "Amend last commit" pattern) and is disabled while saving. In
+  the description editor it has its own line between the textarea and Save /
+  Cancel — beside them it wraps at 320px and sits a mis-tap from Cancel; in the
+  title editor it goes through `InlineEditableHeading`'s `footer`, under the
+  input row. Saving never happens on blur, so tapping it saves nothing early. The
+  role selector sends no `notify`: a role is never pending.
+
+  If the page ever gains a comment composer, it takes the same control and the
+  same rule.
 - Children section header gains an active count — "{n} active" — whenever any
   child is `active`. This is what makes both §7 rejections legible without a
   second explanation: it is the same count each of them turns on, and "0 active"

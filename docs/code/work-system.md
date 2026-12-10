@@ -601,9 +601,14 @@ needs it. What it means is written once, in the shared `notifyProperty` in
 `server/mcp/tools.go`, which every agent reads on loading the tools; no prompt
 repeats it. `notify: true` on the work the caller is running itself is refused:
 its own agent made the change, and the notice would only start a turn telling
-it what it just did. A person editing a work from the web (`work.update`)
-always notifies — only an agent writes records it would not want delivered —
-and the engine's own "why it was stopped" comment never does.
+it what it just did. A person editing a work's title or description from the
+web sends `work.update` with the same `notify`, required there too whenever
+`title` or `body` is set — refused as invalid params without it — for the same
+reason: a silent default would hide the choice. The page offers that choice only
+while the work is `active` and sends `true` in every other state, since only
+there can a notice cost a turn of its own
+([lifecycle-ui.md §6.2](../lifecycle-ui.md#62-detail-page)). A role-only update
+carries none. The engine's own "why it was stopped" comment never notifies.
 
 **The names are the fork.** A tool is split by story and task exactly where the
 behaviour forks, and keeps the `work_` prefix where it does not: `story_start`
@@ -1466,8 +1471,15 @@ of the latest notified change to its title, its body and each of its comments.
 Three edits of a body leave one entry, and the notice carries the body once, as
 it reads at delivery. Only a real change becomes pending — a title, body or
 comment saved unchanged does not — and a changed `agent_role_id` never does: a
-role is not news to the agent playing it. A comment remembers whether its
-creation was delivered, so the notice can say *New comment* or *Edited
+role is not news to the agent playing it. Nor does a title or body changed while
+the work is `open` (`FileStore.Update`, whoever calls it): no agent has been told
+anything yet, and the kickoff points it at `work_get`, which reads both as they
+are — recording them would open nearly every story with its own description
+quoted back as "This work was updated". An `open` work has never had a session
+that heard of it: it is `open` only from creation, or after `RollbackStart` of a
+failed fresh start, which deletes the session that start made. Comments are
+unaffected, since the kickoff does not quote them. A comment remembers whether
+its creation was delivered, so the notice can say *New comment* or *Edited
 comment*. Deleting a work drops its pending state.
 
 **Delivery is claim, send, settle.** `Store.ClaimPendingUpdates` takes
@@ -1489,7 +1501,7 @@ told nothing.
 |---|---|
 | `active`, a turn running or held by a permission request | wait for the turn to end, and arrive then as one `work_updated` notice in place of the nudge ([input 1](#input-1-a-turn-ended)) |
 | `active`, no turn under way — idle, waiting on its subtasks or on its question, or parked on a background blocker | sent at once as `work_updated` |
-| not `active` — `open`, `stopped`, `closed` | wait; the kickoff, restart or reopen message that next drives it carries them |
+| not `active` — `open`, `stopped`, `closed` | wait; the kickoff, restart or reopen message that next drives it carries them (for an `open` work that is only its comments — see above) |
 
 An agent therefore hears of changes at most once a turn, and every change made
 during one arrives together. The engine listens for them on the store's change
