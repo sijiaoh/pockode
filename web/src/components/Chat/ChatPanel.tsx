@@ -111,6 +111,7 @@ import {
 	WorkListOverlay,
 } from "../Project";
 import { SettingsPage } from "../Settings";
+import ShellPage from "../Shell/ShellPage";
 import AnswerPanel from "./AnswerPanel";
 import AttentionStrip, { type PermissionEntry } from "./AttentionStrip";
 import ChatDropOverlay from "./ChatDropOverlay";
@@ -1671,6 +1672,8 @@ function ChatPanel({
 						onOpenScheduleDetail={onOpenScheduleDetail ?? noop}
 					/>
 				);
+			case "shell":
+				return <ShellPage shellId={overlay.shellId} onBack={goUp} />;
 			case "schedule-detail":
 				return (
 					<ScheduleDetailOverlay

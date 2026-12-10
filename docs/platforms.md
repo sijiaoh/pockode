@@ -549,7 +549,10 @@ as a policy that forbids it, or a hook that genuinely needs PowerShell.
 [Shells](shell.md) — a terminal per worktree, run from the app — are macOS and
 Linux only. A Pockode server on Windows has none: the Shell list says it is not
 supported there, and every request that would make or use a Shell is refused as
-`unsupported_platform`. Worktrees, sessions and everything else work as usual.
+`unsupported_platform`. The app then offers no New shell button, and a Shell
+link opened from another machine says Shells aren't available on Windows
+([shell-ui.md](shell-ui.md#not-supported-windows)). Worktrees, sessions and
+everything else work as usual.
 
 Installing Git for Windows does not change this, though it brings a `bash.exe`.
 A Shell is a bash or zsh in a pseudo-terminal, and Windows' own (ConPTY)

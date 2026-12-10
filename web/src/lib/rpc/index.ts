@@ -62,5 +62,11 @@ export {
 	type SessionViewActions,
 } from "./sessionView";
 export { createSettingsActions, type SettingsActions } from "./settings";
+export {
+	createShellActions,
+	type ShellActions,
+	type ShellRefusedReason,
+	shellRefusedReason,
+} from "./shell";
 export { createWorkActions, type WorkActions } from "./work";
 export { createWorktreeActions, type WorktreeActions } from "./worktree";

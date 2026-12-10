@@ -58,8 +58,9 @@ const { useWSStore } = await import("../../../lib/wsStore");
 function version(
 	installed: ServerVersion["installed"],
 	running_turns = 0,
+	running_shell_commands = 0,
 ): ServerVersion {
-	return { installed, running_turns };
+	return { installed, running_turns, running_shell_commands };
 }
 
 const PATH = "/home/ada/.local/bin/pockode";
@@ -219,6 +220,21 @@ describe("PockodeSection", () => {
 			await user.click(await screen.findByRole("button", { name: "Restart" }));
 			const dialog = screen.getByRole("dialog");
 			await screen.findByText(/1 AI turn is running and will be stopped/);
+			expect(
+				within(dialog).getByRole("button", { name: "Restart" }),
+			).toHaveClass("bg-th-error");
+		});
+
+		it("names the Shell commands it stops, and is a danger for them", async () => {
+			answer(version({ version: "0.17.0", path: PATH }, 0, 2));
+			render(<PockodeSection />);
+			const user = userEvent.setup();
+
+			await user.click(await screen.findByRole("button", { name: "Restart" }));
+			const dialog = screen.getByRole("dialog");
+			await within(dialog).findByText(
+				/No AI turn is running; sessions are kept\. 2 Shell commands are running and will be stopped — a dev server started in a Shell doesn't come back by itself\. This page/,
+			);
 			expect(
 				within(dialog).getByRole("button", { name: "Restart" }),
 			).toHaveClass("bg-th-error");

@@ -173,10 +173,11 @@ The message is built from parts:
 | What happens, development build | "Pockode restarts on the server with the same options." |
 | Cost, turns running | "1 AI turn is running and will be stopped" / "N AI turns are running and will be stopped" + " — their sessions and history are kept, and you can continue them afterwards." |
 | Cost, none running | "No AI turn is running; sessions are kept." |
+| Cost, Shell commands running | after the turns' part: "1 Shell command is running and will be stopped" / "N Shell commands are running and will be stopped" + " — a dev server started in a Shell doesn't come back by itself." Nothing while none runs ([shell-ui.md](shell-ui.md#elsewhere-in-the-app)) |
 | Ending | "This page reconnects by itself." |
 
-- **Variant:** `danger` while turns are running — a turn stopped halfway is
-  work the user loses — and `default` when none is. The confirm label is
+- **Variant:** `danger` while turns or Shell commands are running — either
+  stopped halfway is work the user loses — and `default` when none is. The confirm label is
   **Restart** in both.
 - **The count is the whole server's**, every worktree of this project
   included, since that is what the process holds. A turn waiting on a
@@ -684,7 +685,8 @@ Not a wire format — that is
 - **An installed-version read**, one request per server kind (pockode, cluster):
   the installed version when it could be read, otherwise a reason; the
   executable path saved at startup, for the copy; and for `pockode`, the count
-  of running AI turns. The running version is already in `auth`.
+  of running AI turns and of Shells with a command running
+  (`running_shell_commands`). The running version is already in `auth`.
 - **A restart request** that answers only after the new executable has been
   checked: success means "the old process is going down now", refusal carries
   a message that can be shown as it is and changes nothing.
@@ -697,7 +699,8 @@ Not a wire format — that is
   no Restart; *Development build* is never *Restart needed*.
 - Restart is offered when the versions are the same.
 - The dialog re-reads on open; its message names the count and the versions
-  per the parts table; its variant is `danger` only with running turns.
+  per the parts table; its variant is `danger` only with running turns or
+  Shell commands.
 - A refusal stays in the dialog and stops nothing; "already restarting" closes
   it into *Restarting*.
 - After a successful reply: *Restarting*, the banner's restart wording, *Not

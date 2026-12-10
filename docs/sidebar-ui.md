@@ -404,8 +404,8 @@ row above it.
 ## The top of the sidebar
 
 Above every tab sit two rows the whole sidebar shares — the worktree switcher
-and the tab bar — and the Sessions tab adds a third, New Chat with the session
-filter beside it. All three are chrome over a list, so principle 1 applies to
+and the tab bar — and the Sessions tab adds a third, New Chat with the New
+shell button and the session filter beside it. All three are chrome over a list, so principle 1 applies to
 them as much as to either panel: each is as tall as its controls need and no
 taller.
 
@@ -442,6 +442,10 @@ taller.
   worktree switcher's is, so on desktop it too spans exactly the New Chat row.
   A panel of its own width hung off the filter button would outgrow a column at
   its minimum, and the column clips it.
+- **New shell** sits between New Chat and the filter, taking no row of its
+  own, and the current worktree's Shells sit above the sessions inside the
+  list's scroller — what each costs the row and when they are drawn is in
+  [shell-ui.md](shell-ui.md#in-the-sidebar).
 
 ## The Git tab
 

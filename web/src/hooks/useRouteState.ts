@@ -204,7 +204,8 @@ export function routeInfoOf(
 		case "agentRoles":
 		case "agentRoleDetail":
 		case "schedules":
-		case "scheduleDetail": {
+		case "scheduleDetail":
+		case "shell": {
 			const search = rawSearch as OverlaySearchParams;
 			return {
 				overlay: projectOverlayOf(route, params, search),
@@ -226,7 +227,8 @@ function projectOverlayOf(
 		| "agentRoles"
 		| "agentRoleDetail"
 		| "schedules"
-		| "scheduleDetail",
+		| "scheduleDetail"
+		| "shell",
 	params: Record<string, string | undefined>,
 	search: OverlaySearchParams,
 ): OverlayState {
@@ -252,6 +254,8 @@ function projectOverlayOf(
 				type: "schedule-detail",
 				scheduleId: params.scheduleId ?? "",
 			};
+		case "shell":
+			return { type: "shell", shellId: params.shellId ?? "" };
 	}
 }
 
@@ -360,6 +364,8 @@ export function useRouteState(): RouteInfo {
 		from: WT_ROUTES.scheduleDetail,
 		shouldThrow: false,
 	});
+	const shellMatch = useMatch({ from: ROUTES.shell, shouldThrow: false });
+	const wtShellMatch = useMatch({ from: WT_ROUTES.shell, shouldThrow: false });
 	const schedulesMatch = useMatch({
 		from: ROUTES.schedules,
 		shouldThrow: false,
@@ -387,6 +393,7 @@ export function useRouteState(): RouteInfo {
 			["agentRoles", agentRolesMatch ?? wtAgentRolesMatch],
 			["scheduleDetail", scheduleDetailMatch ?? wtScheduleDetailMatch],
 			["schedules", schedulesMatch ?? wtSchedulesMatch],
+			["shell", shellMatch ?? wtShellMatch],
 		] as const
 	).find(([, match]) => match !== undefined);
 	const info = leaf

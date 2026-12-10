@@ -54,7 +54,7 @@ function WorktreeItem({
 					itemName={displayName}
 					itemType="worktree"
 					onDelete={onDelete}
-					confirmMessage={`This will remove the worktree "${displayName}" and its working directory. This action cannot be undone.`}
+					confirmMessage={`This will remove the worktree "${displayName}" and its working directory. Its Shells, and anything running in them, are stopped and deleted. This action cannot be undone.`}
 				/>
 			)}
 		</div>

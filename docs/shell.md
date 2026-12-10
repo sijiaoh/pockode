@@ -13,13 +13,13 @@ from. How the web app draws it is [shell-ui.md](shell-ui.md).
 
 | Piece | Where |
 |---|---|
-| Shells of one worktree: list, processes, history | `server/shell/` (new) |
-| The integration scripts the shell loads | `server/shell/integration/` (new, embedded with `go:embed`) |
-| PTY, termios, process groups | `server/shell/pty_unix.go` (`//go:build !windows` — `_unix` is not a file-name constraint) and `pty_windows.go` (new) |
-| The subscriptions | `server/watch/` — a Shell list watcher and a Shell watcher keyed by Shell id (new) |
-| The RPCs | `server/ws/rpc_shell.go` (new) |
+| Shells of one worktree: list, processes, history | `server/shell/` |
+| The integration scripts the shell loads | `server/shell/integration/` (embedded with `go:embed`) |
+| PTY, termios, process groups | `server/shell/pty_unix.go` (`//go:build !windows` — `_unix` is not a file-name constraint) and `pty_windows.go` |
+| The subscriptions | `server/watch/` — a Shell list watcher and a Shell watcher keyed by Shell id |
+| The RPCs | `server/ws/rpc_shell.go` |
 | Wire types | `server/rpc/types.go` |
-| Ownership by the worktree | `server/worktree/worktree.go` — `Worktree.Shells` (new) |
+| Ownership by the worktree | `server/worktree/worktree.go` — `Worktree.Shells` |
 
 ## What a Shell is
 
@@ -1076,24 +1076,6 @@ It adds two risks, and the design answers each:
 - Multi-line commands.
 - Output printed outside a command: background jobs at the prompt, the shell's
   own questions between reading a line and running it.
-
-## What else changes when the UI is implemented
-
-These documents describe the web UI, and are updated by the change that adds
-Shells to it, not ahead of it:
-
-- [sidebar-ui.md](sidebar-ui.md#the-top-of-the-sidebar) — the New Chat row
-  gains the New shell button, and the Sessions tab the Shells group above its
-  sessions ([shell-ui.md](shell-ui.md#in-the-sidebar)).
-- [restart-ui.md](restart-ui.md#what-the-ui-needs) — `running_shell_commands`
-  in its list of what the screens need, and the Shell cost part
-  ([shell-ui.md](shell-ui.md#elsewhere-in-the-app)) in the
-  [Restart](restart-ui.md#pressing-restart) and
-  [Update](self-update-ui.md#pressing-update) confirmations' tables.
-- [code/frontend-state.md](code/frontend-state.md#times-on-a-run) — the Shell
-  store reads `shell.subscribe`'s `server_time` through the same
-  `readServerClock` as a chat's page, so a running block from a snapshot is
-  counted the way a call from a page is.
 
 ## Where to read further
 

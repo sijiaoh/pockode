@@ -71,6 +71,12 @@ import type {
 	SettingsSubscribeResult,
 } from "../types/settings";
 import type {
+	ShellListChangedNotification,
+	ShellListSubscribeResult,
+	ShellNotification,
+	ShellSubscribeResult,
+} from "../types/shell";
+import type {
 	WorkDetailChangedNotification,
 	WorkDetailSubscribeResult,
 	WorkListArchiveResult,
@@ -117,6 +123,7 @@ import {
 	createSessionActions,
 	createSessionViewActions,
 	createSettingsActions,
+	createShellActions,
 	createWorkActions,
 	createWorktreeActions,
 	type FileActions,
@@ -129,6 +136,7 @@ import {
 	type SessionActions,
 	type SessionViewActions,
 	type SettingsActions,
+	type ShellActions,
 	type WorkActions,
 	type WorktreeActions,
 } from "./rpc";
@@ -269,6 +277,16 @@ export interface WatchActions {
 		callback: (params: SessionDetailChangedNotification) => void,
 	) => Promise<WatchSubscribeResult<SessionDetailSubscribeResult>>;
 	sessionDetailUnsubscribe: (id: string) => Promise<void>;
+	shellListSubscribe: (
+		callback: (params: ShellListChangedNotification) => void,
+	) => Promise<WatchSubscribeResult<ShellListSubscribeResult>>;
+	shellListUnsubscribe: (id: string) => Promise<void>;
+	/** One Shell: its snapshot, then its records, live state and output. */
+	shellSubscribe: (
+		shellId: string,
+		callback: (notification: ShellNotification) => void,
+	) => Promise<WatchSubscribeResult<ShellSubscribeResult>>;
+	shellUnsubscribe: (id: string) => Promise<void>;
 	/** `resume` asks to continue a copy already held; see `ChatResume`. */
 	chatMessagesSubscribe: (
 		sessionId: string,
@@ -375,6 +393,7 @@ type RPCActions = ConnectionActions &
 	SessionActions &
 	SessionViewActions &
 	SettingsActions &
+	ShellActions &
 	FileActions &
 	GitActions &
 	HtmlPageActions &
@@ -469,6 +488,14 @@ const sessionDetailWatchCallbacks = new Map<
 	string,
 	(params: SessionDetailChangedNotification) => void
 >();
+const shellListWatchCallbacks = new Map<
+	string,
+	(params: ShellListChangedNotification) => void
+>();
+const shellWatchCallbacks = new Map<
+	string,
+	(notification: ShellNotification) => void
+>();
 // Key: subscriptionId -> callback (unified with other watchers)
 const chatMessagesCallbacks = new Map<
 	string,
@@ -549,6 +576,8 @@ function clearWorktreeWatchSubscriptions(): void {
 	gitDiffWatchCallbacks.clear();
 	sessionListWatchCallbacks.clear();
 	sessionDetailWatchCallbacks.clear();
+	shellListWatchCallbacks.clear();
+	shellWatchCallbacks.clear();
 	chatMessagesCallbacks.clear();
 }
 
@@ -801,7 +830,7 @@ const RPC_TIMEOUT_MESSAGE = "Request timed out";
 const CONNECTION_LOST_MESSAGE = "Connection lost";
 
 /** Whether a request's socket went away before its answer came down it. */
-function isConnectionLost(error: unknown): boolean {
+export function isConnectionLost(error: unknown): boolean {
 	return (
 		error instanceof JSONRPCErrorException &&
 		error.code === 0 &&
@@ -954,6 +983,17 @@ function createIdBasedHandler(
 
 type WatchNotificationHandler = (params: unknown) => boolean;
 
+/** Routes one of a Shell's notifications by subscription id, tagged with its kind. */
+function shellNotificationHandler(
+	type: ShellNotification["type"],
+): WatchNotificationHandler {
+	return (params) => {
+		const { id, ...rest } = params as { id: string };
+		shellWatchCallbacks.get(id)?.({ type, ...rest } as ShellNotification);
+		return true;
+	};
+}
+
 const watchNotificationHandlers: Record<string, WatchNotificationHandler> = {
 	"fs.changed": createIdBasedHandler(fsWatchCallbacks),
 	"git.changed": createIdBasedHandler(gitWatchCallbacks),
@@ -986,6 +1026,15 @@ const watchNotificationHandlers: Record<string, WatchNotificationHandler> = {
 		sessionDetailWatchCallbacks.get(changedParams.id)?.(changedParams);
 		return true;
 	},
+	"shell.list.changed": (params) => {
+		const changedParams = params as ShellListChangedNotification;
+		shellListWatchCallbacks.get(changedParams.id)?.(changedParams);
+		return true;
+	},
+	"shell.record": shellNotificationHandler("record"),
+	"shell.live": shellNotificationHandler("live"),
+	"shell.output": shellNotificationHandler("output"),
+	"shell.deleted": shellNotificationHandler("deleted"),
 	"settings.changed": (params) => {
 		const changedParams = params as SettingsChangedNotification;
 		settingsWatchCallbacks.get(changedParams.id)?.(changedParams);
@@ -1174,6 +1223,7 @@ const serverActions = createServerActions(
 	getServerUpdateClient,
 );
 const sessionActions = createSessionActions(getClient);
+const shellActions = createShellActions(getClient);
 const sessionViewActions = createSessionViewActions(getClient);
 const settingsActions = createSettingsActions(getClient);
 const fileActions = createFileActions(getClient);
@@ -1683,6 +1733,37 @@ export const useWSStore = create<WSState>((set, get) => ({
 				sessionDetailWatchCallbacks,
 			),
 
+		shellListSubscribe: async (
+			callback: (params: ShellListChangedNotification) => void,
+		) => {
+			const { id, result } = await openSubscription(
+				"shell.list.subscribe",
+				{},
+				shellListWatchCallbacks,
+				callback,
+			);
+			return { id, initial: result as ShellListSubscribeResult };
+		},
+
+		shellListUnsubscribe: (id: string) =>
+			closeSubscription("shell.list.unsubscribe", id, shellListWatchCallbacks),
+
+		shellSubscribe: async (
+			shellId: string,
+			callback: (notification: ShellNotification) => void,
+		) => {
+			const { id, result } = await openSubscription(
+				"shell.subscribe",
+				{ shell_id: shellId },
+				shellWatchCallbacks,
+				callback,
+			);
+			return { id, initial: result as ShellSubscribeResult };
+		},
+
+		shellUnsubscribe: (id: string) =>
+			closeSubscription("shell.unsubscribe", id, shellWatchCallbacks),
+
 		chatMessagesSubscribe: async (
 			sessionId: string,
 			callback: (notification: ChatNotification) => void,
@@ -1997,6 +2078,7 @@ export const useWSStore = create<WSState>((set, get) => ({
 		...sessionActions,
 		...sessionViewActions,
 		...settingsActions,
+		...shellActions,
 		...fileActions,
 		...gitActions,
 		...htmlPageActions,

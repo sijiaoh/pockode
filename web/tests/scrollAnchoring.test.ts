@@ -5,8 +5,8 @@ import { ROOTS, repoPath, sourceFiles } from "./sourceScan";
 // `overflow-anchor: none` switches off the browser's own scroll anchoring —
 // the thing that keeps a reader's place when content is inserted above them.
 //
-// The transcripts are entitled to that — the chat's and a subagent's level,
-// both kept by `useTranscriptScroll`: they pin their own anchor by hand, around
+// The transcripts are entitled to that — the chat's, a subagent's level and a
+// Shell's history, all kept by `useTranscriptScroll`: they pin their own anchor by hand, around
 // every history page the chat prepends and every row that grows above the
 // reader, and the browser's would fight it. Every other list does no measuring of its own, so switching it off is
 // switching off the only thing measuring for them. The session sidebar is the
@@ -22,6 +22,7 @@ const DISABLES = [/\[overflow-anchor:/i, /overflowAnchor\s*:/];
 const ENTITLED = [
 	"web/src/components/Chat/MessageList.tsx",
 	"web/src/components/Chat/SubagentTranscript.tsx",
+	"web/src/components/Shell/ShellHistory.tsx",
 ];
 
 function inspect(file: string): string[] {

@@ -140,7 +140,16 @@ interface NavToScheduleDetailOverlay {
 	sessionId: string | null;
 }
 
+interface NavToShellOverlay {
+	type: "overlay";
+	worktree: string;
+	overlayType: "shell";
+	shellId: string;
+	sessionId: string | null;
+}
+
 type NavToOverlay =
+	| NavToShellOverlay
 	| NavToFileOverlay
 	| NavToSettingsOverlay
 	| NavToGitOverlay
@@ -377,6 +386,14 @@ export function overlayToNavigation(
 					scheduleId: overlay.scheduleId,
 					sessionId,
 				};
+			case "shell":
+				return {
+					type: "overlay" as const,
+					worktree,
+					overlayType: "shell" as const,
+					shellId: overlay.shellId,
+					sessionId,
+				};
 		}
 	})();
 	return buildNavigation(target, options);
@@ -425,6 +442,13 @@ export function buildNavigation(
 			} else if (target.overlayType === "schedule-detail") {
 				result.to = isMain ? ROUTES.scheduleDetail : WT_ROUTES.scheduleDetail;
 				result.params = { scheduleId: target.scheduleId };
+				if (!isMain) {
+					result.params.worktree = target.worktree;
+				}
+				assignSearch(result, target.sessionId);
+			} else if (target.overlayType === "shell") {
+				result.to = isMain ? ROUTES.shell : WT_ROUTES.shell;
+				result.params = { shellId: target.shellId };
 				if (!isMain) {
 					result.params.worktree = target.worktree;
 				}

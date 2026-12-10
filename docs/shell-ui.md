@@ -8,11 +8,12 @@ document consumes that contract as written.
 
 | Piece | Where |
 |---|---|
-| The Shell page (header, history, input) | `web/src/components/Shell/` (new) — `ShellPage`, `ShellHistory`, `ShellBlock`, `ShellInput` |
-| The Shells in the sidebar | `web/src/components/Session/SessionsTab.tsx` — a `ShellGroup` above the session list, and the New shell button in the New Chat row |
-| The two subscriptions and the RPCs | `web/src/lib/rpc/shell.ts` (new) and `web/src/lib/shellStore.ts` (new): the list of the current worktree, the Shell on screen, the command drafts, and the ids being deleted by this client. A new global store, which [web/AGENTS.md](../web/AGENTS.md) asks the owner to approve: the implementing story asks first |
-| The route | `web/src/lib/routes.ts` — `shell: "/shell/$shellId"`; an `OverlayState` of type `shell` (`types/overlay.ts`) |
-| SGR colours | `web/src/index.css` — the `.ansi-*` classes `ansi_up` emits ([Colour](#colour)) |
+| The Shell page (header, history, input) | `web/src/components/Shell/` — `ShellPage` (with `ShellPathText`, a path cut from the left), `ShellHistory` (the scroller, paging, the other records, the empty Shell), `ShellBlock` (a finished, running or queued block, its clamp and its `⋯`), `ShellOutput` (the lines), `shellBlocks.ts` (outcomes, the copy and viewer text), `shellCopy.ts` (the Delete confirmation's words, which the row and the page share), `ShellInput` (the controls row, the box in its three modes, the lines saying what was not done) |
+| The Shells in the sidebar | `web/src/components/Session/SessionsTab.tsx` draws `ShellGroup` (`Shell/ShellGroup.tsx`, its rows `Shell/ShellItem.tsx`) above the session list, and the New shell button (`Shell/NewShell.tsx`) in the New Chat row |
+| The two subscriptions and the RPCs | `web/src/types/shell.ts` (the contract's types), `web/src/lib/rpc/shell.ts` (the requests), the two subscriptions in `wsStore` beside the other watchers, `hooks/useShellListSubscription.ts` (mounted once by `AppShell`) and `hooks/useShellSubscription.ts` (the page's), and `web/src/lib/shellStore.ts`: the list of the current worktree, the Shell on screen, each Shell's command draft and the input area's lines, the Shells with a `shell.run` out, the client's own checks of a command and of input (`commandProblem`, `inputProblem`), and the ids being deleted by this client. The store was approved as [web/AGENTS.md](../web/AGENTS.md) asks for a new global one |
+| The route | `web/src/lib/routes.ts` — `shell: "/shell/$shellId"` and its `/w/$worktree` twin; an `OverlayState` of type `shell` (`types/overlay.ts`) |
+| Paths | `web/src/lib/shellPath.ts` — `shellDir`, a directory relative to the worktree's root ([Paths](#paths)) |
+| SGR colours | `web/src/lib/sgr.ts` reads a line's SGR into styled runs; `web/src/index.css` holds the `--th-ansi-*` palette and the `.ansi-*` classes both it and `ansi_up` emit ([Colour](#colour)) |
 
 ## The rules
 
@@ -44,10 +45,13 @@ document consumes that contract as written.
    viewer, never in a box of its own
    ([tool-call-ui.md](tool-call-ui.md#one-vertical-scroll-surface)).
 7. **Nothing new where something exists.** `Sheet`, `ConfirmDialog`,
-   `SidebarListItem`, `ClampedContent`, the full-screen viewer, `ansi_up`,
+   `SidebarListItem`, `ClampedContent`, the full-screen viewer, the
+   transcript's scroll (`useTranscriptScroll`) and its paging reserve,
    `ResponsivePanel`, the `th-*` tokens and lucide icons. The one new visual
    vocabulary is the ANSI palette, which the app was already missing
-   ([Colour](#colour)).
+   ([Colour](#colour)); the one new piece of code beside it is the small SGR
+   reader the history draws colour with, because `ansi_up` only ever answers
+   with an HTML string.
 
 ## In the sidebar
 
@@ -59,7 +63,7 @@ share the tab: Shells first, then the sessions.
 │ main ⌄                     ✕ │  worktree switcher
 │ Sessions   Files   Git       │  tab bar
 │ [   + New Chat    ] >_   ⚲   │  New Chat · New shell · filter
-│ SHELLS                       │  L3 group header, only while a Shell exists
+│ SHELLS                       │  L3 group header, only while a Shell exists or the list failed
 │ >_ Shell 1             ●     │  busy: the command, an accent dot
 │    npm run dev               │
 │▌>_ Shell 2                   │  the one open, lit
@@ -72,11 +76,11 @@ share the tab: Shells first, then the sessions.
 ### Creating
 
 **New shell** is an L5 round icon button (`SquareTerminal`, aria-label "New
-shell") between New Chat and the session filter, the filter's classes exactly
-([sidebar-ui.md](sidebar-ui.md#visual-weight)). It takes no extra row, which
+shell") between New Chat and the session filter, sharing the filter's classes
+(`newChatRowButtonClass`, [sidebar-ui.md](sidebar-ui.md#visual-weight)). It takes no extra row, which
 is principle 1's answer for a control used a few times a day at most: New Chat
 stays the one L1 action of the tab. New Chat is `flex-1`, so the 280px design
-width loses 44px of its label room and nothing else
+width loses 44px of its label room (52px under a coarse pointer) and nothing else
 ([the narrow-width rule](sidebar-ui.md#the-narrow-width-rule)).
 
 Pressing it calls `shell.create`, then opens the new Shell — a push, which
@@ -105,9 +109,9 @@ current worktree, so the group needs no refresh: `shell.list.changed` keeps it.
 It is resubscribed with the session list on a worktree switch (it is a
 worktree-scoped watcher, dropped by `ws.Subscriptions` with the rest).
 
-- **Only while there is a Shell.** With none, neither header is drawn and the
-  tab looks exactly as it does today. With one or more, an L3 `Shells` header,
-  the rows, then an L3 `Sessions` header over the session list — two groups at
+- **Only while there is a Shell, or the list failed to load.** With none,
+  neither header is drawn and the tab looks exactly as it does today. With one
+  or more, an L3 `Shells` header, the rows (or the [error line](#errors)), then an L3 `Sessions` header over the session list — two groups at
   one level, never a section inside a section
   ([principle 4](sidebar-ui.md#principles)).
 - **Inside the scroller**, above the session rows, so it scrolls away with them.
@@ -200,7 +204,7 @@ entry in `composerHiddenOverlays`, and `parentOf` naming the chat as its parent
 375px
 ┌───────────────────────────────────────────┐
 │ ☰  ←  Shell 2                          ⋯  │
-│       web/src · zsh                       │
+│       pockode/web/src · zsh               │
 └───────────────────────────────────────────┘
 ```
 
@@ -228,7 +232,7 @@ folder name**, because that is how the user thinks of where they are:
 | below it, `/Users/me/pockode/web/src` | `pockode/web/src` in the subtitle; `web/src` on a block ([below](#a-block)) |
 | outside it, `/tmp/x` | `/tmp/x`, absolute |
 
-The root is `WorktreeInfo.path` of the current worktree. A path that has to be
+The root is the connection's `work_dir` (`wsStore.workDir`). A path that has to be
 cut is cut **from the left**, as `PathLine` cuts one — the end of a path is the
 part that says where it is. The full path is the element's `title` and is said
 whole to a screen reader.
@@ -241,7 +245,7 @@ whole to a screen reader.
 │ ☰ ←  Shell 2                       ⋯  │    │ ☰ ←  Shell 2                       ⋯  │
 │      pockode/web · zsh                │    │      pockode/web · zsh                │
 ├───────────────────────────────────────┤    ├───────────────────────────────────────┤
-│          ·· Load earlier ··           │    │ $ npm test                         ⋯  │
+│ ░░░░░░░░ older records load ░░░░░░░░░ │    │ $ npm test                         ⋯  │
 │ ─ Shell restarted · env vars reset ─  │    │ web · 09:01 · 7.0s · ✗ exit 1         │
 │ $ git status                       ⋯  │    │  FAIL src/auth.test.ts                │
 │ web · 09:00 · 0.1s                    │    │ ✓ 12 passed  ✗ 1 failed               │
@@ -259,7 +263,8 @@ whole to a screen reader.
 ```
 
 Three rows, the page's whole height: the header, **the history** (the one
-vertical scroller, `PageBody`), and **the input area** pinned at the bottom (the
+vertical scroller — its own, as the chat's transcript is, not a `PageBody`: it
+opens at the end rather than where the reader last was), and **the input area** pinned at the bottom (the
 controls row while a command runs, then the box). The history is
 `max-w-4xl mx-auto` on wide screens, as the chat's transcript is; the output
 itself does not care about the measure, because it is fixed-width lines that
@@ -268,7 +273,7 @@ wrap.
 ## The history
 
 The history draws, oldest at the top: the records the subscription holds, in
-seq order, then the queued commands and the running block from the live state.
+seq order, then the running block and the queued commands from the live state.
 
 ### A block
 
@@ -312,11 +317,12 @@ seq order, then the queued commands and the running block from the live state.
   `Copy output`. `Run again` submits the same command; `Edit` puts it in the box,
   replacing what is there — appending would build a command nobody typed. Both
   are offered only while the box is in command mode, so what `Edit` replaces is
-  a command draft, never input to a program. Copy uses `useCopyToClipboard`, and is left out where
-  `canWriteClipboard` is false — the text is selectable there
-  ([cli-login-ui.md](cli-login-ui.md#copying)). `Copy output` copies the kept
-  lines as plain text, SGR removed, with the omitted-lines marker as its own
-  line.
+  a command draft, never input to a program; `Run again` also waits for the
+  connection and for a command still being sent, as ➤ does. Copy uses
+  `useCopyToClipboard`, and is left out where `canWriteClipboard` is false —
+  the text is selectable there ([cli-login-ui.md](cli-login-ui.md#copying)).
+  `Copy output` copies the kept lines as plain text, SGR removed, with the
+  omitted-lines marker as its own line.
 
 Blocks are separated by `pt-3` and a `border-t border-th-border` hairline, not
 by cards: a card per command puts a frame around every `ls`.
@@ -389,18 +395,11 @@ the end when nothing runs). They are live state: the server's next `live`
 moves them, and a `block` record with the same `run_id` ends one. There is no
 way to take a command out of the queue in v1 ([Deliberately not done](#deliberately-not-done)).
 
-A command the user just submitted is drawn at once, before the server has said
-anything, as a queued block keyed by a client id and labelled `Sending…`, at
-the end. The `shell.run` result's `run_id` takes it over; from then on the live
-state and the records are the truth for it. The server's flush can overtake
-the reply — a `live` listing that `run_id` as queued or running, even the
-`block` record of a fast command — so **when the reply arrives, the optimistic
-block is dropped if anything with its `run_id` is already held**. In the one
-round trip before the reply, the command can show twice — its optimistic block
-and the server's — and that is accepted: removing it earlier would mean
-matching by the command's text, and two identical commands are ordinary. If the
-call fails, the block is replaced by the failure
-([When a command is not taken](#when-a-command-is-not-taken)).
+A command submitted here is drawn once the server's state holds it — queued,
+running or, for a fast one, already a record; until then only ➤'s spinner
+says it is on its way ([Commands](#commands)). A block the client drew itself
+would have to be matched to the server's by its text, and two identical
+commands are ordinary.
 
 ### The running block
 
@@ -419,7 +418,7 @@ like any other, with:
   clocks never have to agree. No spinner: the elapsed time is the
   liveness, and it cannot lie the way a spinner over a silent dev server does.
 - **Before S** (`started_at` absent) the meta line is `web · waiting`. For its
-  first second nothing more; after that, a muted line: "Waiting for the shell to run this line." While it is
+  first second on screen nothing more; after that, a muted line: "Waiting for the shell to run this line." While it is
   `busy` with no S for longer than that, the likeliest cause is an unfinished
   quote at the continuation prompt ([shell.md](shell.md#a-blocks-bounds)), so the
   line adds: "If the line has an unclosed quote, type the rest below, or press
@@ -437,7 +436,9 @@ like any other, with:
   user is watching.
 
 When the `block` record with its `run_id` arrives, the record replaces it in
-place, at the same position — records arrive before the live state that drops
+place, at the same position — the same row and the same elements
+(`RunBlock` draws both), so focus, a clamp opened in place and the reader's
+anchor carry over — records arrive before the live state that drops
 the running block ([shell.md](shell.md#notifications)), so there is never a
 frame with both or neither.
 
@@ -455,13 +456,20 @@ The history's blocks use the transcript's clamps
   output, since the end of a command's output is how it ended. Opened, it stays
   open while it is on screen.
 
+What a clamp or *Open full output* counts is what the viewer opens: the kept
+lines, with the line that says how many were not kept among them — a build
+that printed 60,000 lines and kept the head and the tail says the lines it
+kept, and the marker says the rest.
+
 A block that is cut, or huge, offers **⤢ Full screen** in its clamp's row, as a
 `HeaderlessMainBlock` does: the full-screen viewer, a `Sheet` in its
 `fullScreen` form, with its title `Shell 2 · npm test`, the command as its
 subject, wrap / copy / find, and the output drawn by `VirtualLines` and colour
 parsed by `parseOutput` ([tool-call-ui.md](tool-call-ui.md#full-screen)). The
-Shell page owns one `FullScreenHost` inside its own `CoveredSurface`, as each
-transcript does, and a block publishes under `shell:<run_id>`: the running
+history owns one `FullScreenHost`, as each transcript does — with no
+`CoveredSurface` around it: the Shell page is an overlay, which is unmounted
+rather than covered when the user goes elsewhere, and its viewer with it. A
+block publishes under `shell:<run_id>`: the running
 block and its record share the key, so a viewer open on a running command
 carries on into its result, as *Output so far* does into *Output*. Live output
 in the viewer follows its tail while the reader is at the end.
@@ -469,35 +477,48 @@ in the viewer follows its tail while the reader is at the end.
 ### Colour
 
 Output arrives as text and SGR only, each line starting in the default style
-([shell.md](shell.md#escape-filtering)), so it goes straight to `ansi_up` with
-`use_classes`, as `parseOutput` in `Chat/FullScreenLines.tsx` does. Because
-every line starts in the default style, **each line is parsed on its own**, and
-its result is kept by line number: a 100 ms flush re-parses only the lines it
-replaced, never the whole block (up to a few hundred KiB). A line drawn alone —
-after a cut, on a new page, from a snapshot — is right for the same reason.
+([shell.md](shell.md#escape-filtering)), and the history draws it as React
+nodes — styled runs of text — never as an HTML string: `lib/sgr.ts` reads the
+SGR the server re-emitted, and nothing a program printed ever reaches
+`innerHTML`. That is why it is not `ansi_up`, whose only output is HTML; the
+reader is small because the server already reduced every line to the codes it
+knows. It names the colours exactly as `ansi_up`'s `use_classes` does, so one
+palette serves both, and the full-screen viewer still parses with `ansi_up`
+(`parseOutput`), as it does for a Bash call. Because every line starts in the
+default style, **each line is parsed on its own**, and a line's runs are
+memoised on its text and keyed by its line number (`ShellOutput`): a 100 ms
+flush re-parses and redraws only the lines it replaced — or, as the cut
+between head and tail slides along, the lines that are new — never the whole
+block (up to a few hundred KiB). A line
+drawn alone — after a cut, on a new page, from a snapshot — is right for the
+same reason.
 
-`use_classes` makes `ansi_up` emit the sixteen basic colours as classes —
-`ansi-red-fg`, `ansi-bright-blue-bg` — and **no stylesheet in the app styles
-them today**: a Bash call's red `FAIL` already reaches the transcript as an
-unstyled span. The Shell is where coloured output is the point, so this is
-where it is fixed, once, for both:
+The sixteen basic colours come out as classes — `ansi-red-fg`,
+`ansi-bright-blue-bg` — which **no stylesheet in the app styled before**: a Bash
+call's red `FAIL` reached the transcript as an unstyled span. The Shell is
+where coloured output is the point, so this is where it is fixed, once, for
+both:
 
-- `index.css` defines the 16 `ansi-*-fg` and 16 `ansi-*-bg` classes, in the
-  `components` layer, as a fixed palette with a light and a dark set (VS
-  Code's terminal defaults are the starting point), not as the theme's
+- `index.css` declares a fixed palette, `--th-ansi-*`, with a light and a dark
+  set (VS Code's terminal defaults are the starting point), not the theme's
   semantic tokens: `th-warning` is too pale on the light themes to carry text
   ([sidebar-ui.md](sidebar-ui.md#visual-weight)), and a program's yellow is not
-  a warning. The light set is darkened until each foreground clears AA.
-- Text with no colour class has the output's own colour; `ansi_up` emits no
-  class for the default, so nothing is needed for it.
-- Bold, faint, italic and underline come out of `ansi_up` as inline styles
-  (`font-weight:bold`, `opacity:0.7`, …), and are kept as they are.
-- The 256-colour and true-colour sequences come out as inline `rgb()` and are
-  kept: they are what the program asked for, and mapping them to the theme
-  would be guessing. A true-colour black on a dark theme is the program's
-  choice, and the user's terminal would draw it the same way.
-- `web/tests/contrast.test.ts` gains the sixteen foregrounds over
-  `th-bg-primary` in every variant at **4.5:1**: the colour of a red `FAIL` is
+  a warning. The 16 `ansi-*-fg` and 16 `ansi-*-bg` classes, in the
+  `components` layer, read it. Each foreground is moved only as far as it
+  needs to clear AA; a background keeps the foreground's colour, except black
+  and white, which stay black and white as backgrounds.
+- Text with no colour class has the output's own colour; the default has no
+  class, so nothing is needed for it.
+- Bold, faint, italic, underline, strikethrough and overline are inline styles
+  (`font-weight: bold`, `opacity: 0.7`, …), as `ansi_up` writes them; concealed
+  text (SGR 8) is drawn transparent, still there to select.
+- The 256-colour and true-colour sequences are inline `rgb()` (the first
+  sixteen of the 256 are the classes): they are what the program asked for,
+  and mapping them to the theme would be guessing. A true-colour black on a
+  dark theme is the program's choice, and the user's terminal would draw it the
+  same way.
+- `web/tests/ansiColors.test.ts` holds the sixteen foregrounds over
+  `th-bg-primary` in every theme of their mode at **4.5:1**: the colour of a red `FAIL` is
   the colour of the text itself, and owes the floor every text colour here
   owes. So the palette is not literal where the literal colour could not be
   read: `ansi-black` on a dark theme and `ansi-white` on a light one are drawn
@@ -511,10 +532,13 @@ where it is fixed, once, for both:
   skeleton of three blocks until the snapshot lands; the input box is drawn at
   once and disabled until then.
 - **Older records** load as the reader nears the top — the chat's paging
-  ([agent-chat.md](agent-chat.md#history-paging)) — through
-  `shell.records.page` with the oldest held seq. A muted "·· Load earlier ··"
-  row is the sentinel, and pressing it is the retry after a failure, which it
-  then shows in `text-th-error`.
+  ([agent-chat.md](agent-chat.md#history-paging)), its trigger and its
+  `HistoryReserve` — through `shell.records.page` with the oldest held seq. The
+  reserve above the oldest record is the sentinel; a failure shows on it in
+  `text-th-error`, "Couldn't load earlier commands: *message*", with `Retry`.
+  A page that lands after the history was replaced by a snapshot or cleared is
+  dropped (it would leave a gap, or bring back what was cleared), and the
+  reserve asks again if there is still more.
 - **An empty Shell** (no records, no queue, nothing running) shows, centred in
   the history:
 
@@ -540,13 +564,16 @@ The history follows the transcript's rules
 - **Scrolling up stops following**, and nothing new moves the reader. A
   `ScrollToBottomButton` appears at the bottom right of the history, with its
   unseen dot while something arrived below.
-- **Submitting a command scrolls to the end** and resumes following — the
-  press says where the user is looking.
+- **Submitting a command, or input to one, scrolls to the end** and resumes
+  following — the press says where the user is looking.
 - **A page of older records** goes in front without moving what the reader is
   looking at.
 
-Whether `ShellHistory` reuses `MessageList`'s anchor or a smaller one of its
-own is the implementing story's call; the behaviour above is the contract.
+`ShellHistory` reuses the transcript's own `useTranscriptScroll`, track and
+reserve as `MessageList` lays them out: the end it watches is the newest
+record, the running block, its output and the queue, and a snapshot that
+replaces a paged history is the one change that takes the reader to the end.
+The input area's submit calls the history's `scrollToEnd`.
 
 ## The input area
 
@@ -604,16 +631,23 @@ field**: a half-typed password must never reappear in a plain field.
 
 Attributes in every mode: `autoCapitalize="off"`, `autoCorrect="off"`,
 `spellCheck={false}`, `enterKeyHint="send"`, `text-base` on a coarse pointer
-(no iOS zoom), `inputClass`. Masked adds `autoComplete="off"` and is not in a
+(no iOS zoom). The field itself is borderless: the prefix and the `EyeOff`
+sit inside one bordered box, which shows the focus with
+`inputFocusWithinClass` — `inputClass`'s ring on the field alone would cut
+through the prefix. Masked adds `autoComplete="off"` and is not in a
 `<form>` ([Known limits](#known-limits) says what a browser may still do).
+The masked field's line above it is the field's `<label>`, so the tap "Tap to
+type" asks for lands on the field itself, inside a user gesture.
 
 The command field is single-line in meaning and grows to show a long command
 (`rows=1`, growing to at most six rows, Enter never inserting a line). The send
 button ➤ shares its row, as the composer's does. It is disabled while the
-connection is down; in command mode also while the box is empty. **In input and
+connection is down; in command mode also while the box is empty or a command
+is being sent ([Commands](#commands)). **In input and
 masked modes an empty box sends**: an empty line is how a program's "Press
 Enter to continue" is answered, or a `[Y/n]` default taken, and ➤'s
-accessible name is then "Send Enter".
+accessible name is then "Send Enter" ("Send" with text in the box, "Run" in
+command mode).
 
 ### Commands
 
@@ -622,24 +656,32 @@ A command is one line with no control characters, at most 16 KiB
 server has to:
 
 - **Enter submits**, on every keyboard. Shift+Enter does nothing: there is no
-  second line to start.
+  second line to start. The Enter that commits an IME composition is the
+  composition's (`composing`, `utils/keyboard.ts`), not a send — Safari sends
+  it after `compositionend`.
 - **A paste with line breaks or tabs** is taken as pasted and then refused at
   send, in a line under the box, `text-th-error`: "A command is one line — remove
   the line breaks (multi-line commands aren't supported)." The text stays, so
   the user can fix it; joining the lines with `;` for them would run something
   they did not write.
-- **Over 16 KiB**: "This command is too long (16 KiB at most)."
+- **Any other control character** (a pasted escape sequence, say): "A
+  command can't contain control characters — remove them."
+- **Over 16 KiB** (UTF-8 bytes, as the server counts): "This command is too
+  long (16 KiB at most)."
 - **Empty or only spaces** does nothing; ➤ is disabled (command mode only —
   see [Modes](#modes)).
 
-On submit the box is emptied and the [optimistic block](#queued-commands)
-appears; the history scrolls to the end.
+On submit the history scrolls to the end and ➤ shows a spinner in place of its
+icon until `shell.run` replies; meanwhile, in command mode, Enter and ➤ send
+nothing and `Run again` is withheld. The command stays in the box as it was,
+still editable, and the reply takes it out — unless the user has changed it
+since, which leaves their edit alone. `Run again` never touches the box. If
+the box turns to input mode before the reply — the command started — the hold
+lifts: the draft, the command still in it, is set aside as below, the box types
+into the program, and the reply still takes the command out of the draft.
 
-**Recall, with a keyboard.** In command mode, ↑ in an empty box — or with the
-caret on the first row of what ↑ last put there — puts the previous command
-from this Shell's loaded records in the box, ↓ the next, ↓ past the newest
-restores what was being typed. This is every shell's habit, and costs the
-phone nothing: a phone has `Run again` and `Edit` on a block instead.
+To use a command again, a block's `⋯` has `Run again` and `Edit`
+([A block](#a-block)).
 
 **The draft** is kept per Shell, in memory (a `shellStore` map), while the app
 runs: leaving the Shell and coming back finds it. It is not written to
@@ -659,11 +701,14 @@ empty in input and masked mode.
 ### Input to a running command
 
 `shell.input` sends the text and the server adds the `\r`
-([shell.md](shell.md#input-while-a-command-runs)); the box is emptied on
-success. Each send is one line to the program, so a `y` to a `[y/N]` prompt is
+([shell.md](shell.md#input-while-a-command-runs)); the box is emptied as it
+is sent, and nothing puts the text back — not a failure either. The history
+scrolls to the end, as it does for a command: the press says where the user is
+looking. Each send is one line to the program, so a `y` to a `[y/N]` prompt is
 `y` and Enter, as in a terminal. The text is at most 1000 bytes and has no
-control characters but tab: a longer line says "Input is one line of at most
-1000 bytes." under the box and is not sent.
+control characters but tab: a longer line, or one with such a character, says
+"Input is one line of at most 1000 bytes." under the box and is not sent — it
+stays in the box to be fixed, since it never left the page.
 
 What was sent is not drawn by the client: if the program echoes it, it is in
 the output, and if it does not, it was not meant to be seen. Input text **is
@@ -704,6 +749,10 @@ that is who reaches for them.
   next command comes after a restart divider, which says what was lost. That is
   the user's to learn from the divider, not something to warn about on every
   Kill.
+- **Any other failure** is a line under the controls row, `role="alert"`:
+  "Couldn't send Ctrl-C: *message*", or, when the connection dropped, "The
+  connection dropped before the server answered Ctrl-C." It goes with the
+  next press or the command's end.
 - **A press after the command ended** is refused `not_running`; the chip does
   nothing more and nothing is said — the command the press was meant for is
   over, which the history already shows. This is the one refusal that is not
@@ -718,28 +767,40 @@ browser's.
 
 ### When a command is not taken
 
-`shell.run` can be refused, and each refusal turns the optimistic block into a
-line at the input area, `role="alert"`, with the command put back in the box
-when the box is still empty and still in command mode (otherwise the line
-offers `Edit`, enabled once the box is in command mode, and `Copy`, left out
-where `canWriteClipboard` is false):
+`shell.run` can be refused, and each refusal is a line at the input area,
+`role="alert"`, that keeps the command — taken out of the box, as a reply
+takes it — with `Edit`, enabled once the box is in command mode, and `Copy`,
+left out where `canWriteClipboard` is false. The command never goes back into
+the box by itself: the line is where the user sees what happened to it, and a
+box that had turned to input mode would send it to the program on Enter.
 
 | Refusal | Line |
 |---|---|
-| `busy` | "A command started before yours was sent, so it wasn't run. The box now types into the running command." — the box is in input mode by then, so the command is **not** put back in it, where Enter would send it to the program as input; the line keeps it with `Edit` and `Copy` |
+| `busy` | "A command started before yours was sent, so it wasn't run. The box now types into the running command." — the box is in input mode by then, so `Edit` waits for the command to end |
 | `queue_full` | "16 commands are already waiting. Wait for one to finish." |
 | `no_supported_shell` | "No shell to run it in: neither `$SHELL`, zsh nor bash was found on the server." |
 | `worktree_deleting` | "This worktree is being deleted." |
 | `unsupported_platform` | [the Windows state](#not-supported-windows) instead |
 | an `InvalidParams` | the server's message — the client's own checks make this rare |
 | an internal error | "Couldn't run the command: *server message*" |
+| no answer in time (the client's timeout) | "The server didn't answer in time; check the history to see whether it ran." — like a lost connection ([below](#several-clients-and-reconnecting)), it may have run |
 
 `shell.input` refused `not_running` — the command ended between the keystroke
 and the send — does not put the text back, for the reason input is cleared when
 its command ends ([above](#input-to-a-running-command)), and says so: "The
-command ended before your input was sent; it was discarded."
+command ended before your input was sent; it was discarded." No answer — a
+lost connection ([below](#several-clients-and-reconnecting)) or the client's
+timeout, "The server didn't answer in time; check the history to see whether
+the program got your input." — is said without the text. `worktree_deleting`
+and an `InvalidParams` read as for a command; any other failure of
+`shell.input` is "Couldn't send the input: *message*".
 
-The lines are dismissed by the next send or their `✕`.
+The lines are dismissed by the next send — a press the client's own checks
+refuse counts as one — or by their `✕`. Input to a program, sent or refused,
+leaves a line holding a command, which is kept nowhere else (a `busy`
+refusal's). Like the draft, the lines are kept per Shell, in
+memory, while the app runs: leaving the Shell and coming back finds them, and
+a `shell.run` that fails after the user left is said there on their return.
 
 ## States and messages
 
@@ -769,10 +830,23 @@ standing "the shell has exited" banner would be a third copy of it.
   client is a subscriber too, and its `shell.deleted` can arrive before the
   `shell.delete` reply, so the Shell's id is marked as being deleted here
   before the request is sent; a `shell.deleted` for a marked id is this
-  client's own and shows nothing. The mark is dropped when the request answers,
-either way; on a failure the dialog shows it.
-- **Another client deleted it** (`shell.deleted` for the Shell on screen): the
-  page stays, the input area is replaced by a notice, `role="status"`:
+  client's own and shows nothing. A refusal drops the mark and the dialog shows
+  it; a success keeps it, since a Shell id is never reused and dropping it
+  would let the notice below flash while the page goes up — and so does a
+  reply lost with the connection, after which the Shell may well be gone by
+  this client's own hand. The dialog shows that loss; once the reconnect's
+  list answers without the Shell, the delete went through and the page goes
+  up, as on a success, rather than offering the other device's notice. A list
+  that still holds it drops the mark — the delete never happened — so the page
+  carries on, still subscribed, and a later deletion elsewhere is news again.
+  Only a lost connection keeps the mark, since only it is followed by a
+  reconnect whose list settles the question; a request never sent, or one our
+  own clock gave up on while the connection stayed up, drops it as a refusal
+  does (should that delete land after all, the page says another device did
+  it — the one misattribution left, chosen over a mark nothing would clear).
+- **Another client deleted it** (`shell.deleted` for the Shell on screen, or
+  its removal from the list once a snapshot has shown it — the two come over
+  separate subscriptions, in either order): the page stays, the input area is replaced by a notice, `role="status"`:
   "This Shell was deleted on another device." with `Back to chat`, and the
   history stays readable until the user leaves — it is what they were looking
   at, and a page that vanishes under the reader is the silent failure the
@@ -783,9 +857,18 @@ either way; on a failure the dialog shows it.
   own confirmation said the Shells would go ([Elsewhere](#elsewhere-in-the-app)).
 - **A URL naming no Shell**: decided from the list, not from an error's text.
   First `supported`: false draws [the Windows state](#not-supported-windows)
-  whatever the id. Otherwise, once `shell.list.subscribe` has answered and the
-  id is not in it, the URL is corrected by replace to the chat, as for a
-  session that does not exist. A Shell this client has just created is in the
+  whatever the id. Otherwise, once `shell.list.subscribe` has answered for the
+  worktree the URL names — not before: Back across a worktree switch reaches a
+  Shell URL while the connection is still bound to the other worktree, and the
+  page neither judges nor subscribes until it has followed (the list is
+  subscribed again only once the connection is bound, so a list answered for
+  the URL's worktree is that proof — an answer landing while a switch is still
+  in flight is labelled for no worktree, and the switch's end or its
+  reconnect answers again; a switch that fails leaves the page waiting on the
+  list's own error or loading state) — and the id is not
+  in it — and no snapshot of this page has shown the Shell, which
+  would make it a deletion — the page goes up to the chat, which takes the URL
+  off the way back as a session that does not exist is. A Shell this client has just created is in the
   list from the moment `shell.create` answers — the reply's `ShellListItem` is
   added to the list then, so the page it pushes is never taken for missing
   while `shell.list.changed` is still on its way (the later `create` for the
@@ -801,7 +884,8 @@ either way; on a failure the dialog shows it.
 > **Delete Shell 2?**
 > Its history is deleted. `npm run dev` is running and will be stopped.
 
-The second sentence only while the Shell is busy, naming the command — both
+The second sentence only while the Shell is busy, naming the command ("The
+running command" when the list item has none) — both
 read from the Shell's `ShellListItem` (`process`, `command`), which the sidebar
 row and the page both hold; the queue is not mentioned, because the row does
 not know it. While the Shell is `starting`: "Its shell is starting and will be
@@ -823,8 +907,8 @@ The dialog closes when `shell.clear` answers. Clearing the history on screen
 is **not** done on that answer, which carries nothing: it is done when the
 `cleared` record arrives as a `shell.record` — the same path a clear from
 another device takes. The client then drops every record with a smaller seq
-([shell.md](shell.md#notifications)) and sets `has_more` false, so the Load
-earlier row goes too; the history shows the `cleared` divider, then the running
+([shell.md](shell.md#notifications)) and sets `has_more` false, so the paging
+reserve goes too; the history shows the `cleared` divider, then the running
 block if any. The full-screen viewer, if open on a block that is gone, closes
 with its key.
 
@@ -834,9 +918,9 @@ No failure is silent:
 
 | Failure | Where it shows |
 |---|---|
-| The list subscription fails | the Shells group is replaced by a line "Couldn't load Shells" with `Retry`, in the group's place; the sessions below are unaffected |
-| `shell.subscribe` fails | the history shows the server's message and `Retry`; the input area is disabled |
-| `shell.records.page` fails | the sentinel row, in `text-th-error`, pressing it retries |
+| The list subscription fails | the Shells group is replaced by a line "Couldn't load Shells: *message*" with `Retry`, in the group's place; the sessions below are unaffected |
+| `shell.subscribe` fails | the history shows "Couldn't open this Shell: *message*" and `Retry`; the input area is disabled |
+| `shell.records.page` fails | on the paging reserve, in `text-th-error`, with `Retry` |
 | `shell.create` | under the New Chat row ([Creating](#creating)) |
 | `shell.run`, `shell.input`, `shell.control`, `shell.kill` | at the press ([above](#when-a-command-is-not-taken)); controls show a failure under the controls row |
 | `shell.clear`, `shell.delete` | in their `ConfirmDialog` |
@@ -865,16 +949,17 @@ stops; the resubscribe's snapshot counts it again through its `server_time`),
 and the box stays typeable with ➤ and the controls disabled. On
 reconnect both subscriptions are opened again and **the snapshot replaces what
 was held**: there is no resume ([shell.md](shell.md#notifications)). The
-reader's place is kept when the block they were reading is in the new snapshot;
-otherwise they land at the end, following.
+reader's place is kept when the block they were reading is in the new snapshot
+and no older pages had been loaded; a snapshot replacing a paged history takes
+them to the end, following ([above](#scrolling-and-following)).
 
 A `shell.run` whose answer was lost with the connection cannot be known to
-have run or not. Its optimistic block turns into a line: "The connection
-dropped before the server answered; check the history to see whether it ran."
-with the command put back in the box if it is empty and in command mode, and
-otherwise kept in the line with `Edit` — running it twice is the
-user's decision, not the client's. A lost `shell.input` is reported the same
-way, without the text.
+have run or not. It becomes a line: "The connection dropped before the server
+answered; check the history to see whether it ran.", which keeps the command
+with `Edit` — running it twice is the user's decision, not the client's. A
+lost `shell.input` is reported the same way, without the text: "The
+connection dropped before the server answered; check the history to see
+whether the program got your input."
 
 **A Pockode restart** — including one for a self-update — reconnects like any
 drop. The snapshot then shows what it did: a running block ended `stopped`
@@ -886,12 +971,10 @@ next command will come after a restart divider.
 The limit that a Shell's processes die with Pockode is repeated where the user
 decides to stop Pockode:
 
-- **Restart** ([restart-ui.md](restart-ui.md#pressing-restart)) and **Update**
-  ([self-update-ui.md](self-update-ui.md#pressing-update)) confirmations gain a
-  cost part after the AI turns: "1 Shell command is running and will be stopped"
-  / "N Shell commands are running and will be stopped" + " — a dev server
-  started in a Shell doesn't come back by itself." Shell commands running make
-  the dialog `danger`, as turns do. None running: nothing is added. The count
+- **Restart** ([restart-ui.md](restart-ui.md#pressing-restart), where its
+  words are) and **Update** ([self-update-ui.md](self-update-ui.md#pressing-update))
+  confirmations gain a cost part after the AI turns, and turn `danger` while a
+  Shell command runs, as they do for turns. The count
   is `server.version`'s `running_shell_commands`
   ([shell.md](shell.md#outside-the-namespace-serverversion)), across every
   worktree, re-read with the turn count as the dialog opens, so **Restart**
@@ -913,8 +996,10 @@ decides to stop Pockode:
 - **At `expanded`** the sidebar column stays beside the page and the Shell row
   stays lit there. The history is centred at the transcript's measure; the
   input area is the same width.
-- **Hit areas**: the chips and every L5 are at the coarse-pointer floor through
-  `pointer-coarse:` ([responsive-ui.md](responsive-ui.md#hit-areas-and-spacing));
+- **Hit areas**: the chips and every L5 are at the coarse-pointer floor
+  ([responsive-ui.md](responsive-ui.md#hit-areas-and-spacing)) — grown through
+  `pointer-coarse:`, except the block `⋯` and `EyeOff`, whose 36px boxes carry
+  `touch-target` (`iconButtonClass({ grow: false })`);
   the block `⋯` is revealed only on hover under a fine pointer, by the one
   authorised hover-reveal form, and always visible under a coarse one.
 - **Text selection** in the output is ordinary — the output is text, never a
@@ -925,8 +1010,11 @@ decides to stop Pockode:
 
 - The history is a `role="log"` region named "Shell 2 history", with
   `aria-live="off"`: a dev server's output read aloud as it arrives would drown
-  the user. Each finished block is announced once through a visually hidden
-  `aria-live="polite"` line: "npm test finished, exit 1" / "npm test finished".
+  the user. Each block that finishes while the page is open is announced once
+  through a visually hidden `aria-live="polite"` line, in words of its own:
+  "npm test finished, exit 1" / "npm test finished" / "npm run dev finished,
+  exit 130, interrupted" / "ls was not run". A quick command this client never
+  saw running is announced too; the blocks of a snapshot or a page are not.
 - Each block is an `article` named by its command; the outcome is in words
   (`exit 1`, `Not run`), never only the colour or `✗`.
 - The box's accessible name follows its mode: "Command", "Input to npm run
@@ -955,9 +1043,10 @@ decides to stop Pockode:
 - **A browser may offer to save what is typed in the masked field** as a
   password for this Pockode address: `autoComplete="off"` is a hint browsers
   are free to ignore on password fields. Declining is the user's.
-- **Reverse video is not drawn.** `ansi_up` drops SGR 7, so text a program
-  highlights by inverting it (some selection lists, `git add -p`'s prompt
-  colours) shows plain.
+- **Reverse video and blink are not drawn.** SGR 7 and 5 are read and
+  dropped, by the history as by `ansi_up`, so text a program highlights by
+  inverting it (some selection lists, `git add -p`'s prompt colours) shows
+  plain.
 - **`not_run` blocks say less than the shell did**: the error the shell printed
   before S is outside the block and was discarded by the server.
 - **A line typed into a command that never read it** runs as the shell's next
