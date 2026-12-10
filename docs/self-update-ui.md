@@ -300,6 +300,7 @@ card shows what is there now.
 | What happens | "Pockode downloads 0.25.0 (latest) from GitHub, verifies it and replaces `<path>`, then restarts." |
 | Cost, turns running | "1 AI turn is running now" / "N AI turns are running now" + "; any still running when it restarts are stopped — their sessions and history are kept." |
 | Cost, none running | "No AI turn is running now; any running when it restarts are stopped — sessions are kept." |
+| Cost, Shell commands running | after the turns' part, as the Restart dialog says it ([restart-ui.md](restart-ui.md#pressing-restart)); nothing while none runs |
 | The shared file | "Other Pockode servers that run this file, cluster nodes included, keep the version they run until they restart." |
 | The way back | "To go back, install 0.24.0 with the install script." — the running version, which is what "back" means to the user. No flag spelled out: it is `POCKODE_VERSION` for `install.sh` and `-Version` for `install.ps1` ([platforms.md](platforms.md#installing-a-specific-version)), and the dialog does not need to know the OS for one sentence |
 | Ending | "This page reconnects by itself." |
@@ -312,8 +313,8 @@ card shows what is there now.
   the one running nodes or a second project from it. On a cluster node this is
   the sentence that matters: the cluster and its other nodes are now outdated
   against the file, and their own UIs say so.
-- **Variant** `danger` while turns are running, `default` otherwise, as for
-  Restart. Confirm label **Update and restart** in both — it says the second
+- **Variant** `danger` while turns or Shell commands are running, `default`
+  otherwise, as for Restart. Confirm label **Update and restart** in both — it says the second
   half the user might not expect from "Update".
 - Plain text: `ConfirmDialog` takes a string. The release-notes link is on the
   row the user just pressed from.
@@ -677,7 +678,7 @@ cluster serve the same methods. What the screens above rely on it for:
   the notice; per-release reasons drop only that row's Update; Restart is there
   in every case.
 - The dialog re-checks on open, closes when the candidate is gone, carries the
-  parts per the table, `danger` only with running turns.
+  parts per the table, `danger` only with running turns or Shell commands.
 - Confirm: the row goes *Installing*, Restart is withheld; success sends
   `server.restart` once, with no second dialog; a refused restart lands on
   *Restart needed* with the message.

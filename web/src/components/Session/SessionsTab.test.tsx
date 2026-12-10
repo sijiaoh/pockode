@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { JSONRPCErrorException } from "json-rpc-2.0";
+import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionViewWorktree } from "../../lib/rpc/sessionView";
 import {
@@ -8,6 +10,8 @@ import {
 	type SessionListExclusions,
 } from "../../lib/sessionFilter";
 import { useSessionStore } from "../../lib/sessionStore";
+import { resetShellStore, shellActions } from "../../lib/shellStore";
+import { useWorktreeStore } from "../../lib/worktreeStore";
 import { makeSessionListItem } from "../../test/sessionFixtures";
 import type { SessionListItem, SessionListPage } from "../../types/message";
 import { SidebarContext } from "../Layout/SidebarContext";
@@ -66,6 +70,7 @@ function tab(
 	refreshSignal: number,
 	isSwitchingWorktree: boolean,
 	onSelectSession = vi.fn(),
+	shellProps: Partial<ComponentProps<typeof SessionsTab>> = {},
 ) {
 	return (
 		// Retries off: the app's client retries these reads, and the wait between
@@ -78,6 +83,12 @@ function tab(
 					onCreateSession={vi.fn()}
 					onDeleteSession={vi.fn()}
 					isSwitchingWorktree={isSwitchingWorktree}
+					currentShellId={null}
+					onSelectShell={vi.fn()}
+					onCreateShell={vi.fn(async () => {})}
+					onDeleteShell={vi.fn(async () => {})}
+					onRetryShells={vi.fn()}
+					{...shellProps}
 				/>
 			</SidebarContext.Provider>
 		</QueryClientProvider>
@@ -311,5 +322,144 @@ describe("SessionsTab showing another worktree", () => {
 		expect(
 			await screen.findByText("worktree data unreadable"),
 		).toBeInTheDocument();
+	});
+});
+
+describe("SessionsTab Shells", () => {
+	const shell = (id: string, extra: object = {}) => ({
+		id,
+		name: `Shell ${id}`,
+		created_at: "2026-12-10T09:00:00Z",
+		process: "ready" as const,
+		...extra,
+	});
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		resetShellStore();
+		useWorktreeStore.setState({ current: "" });
+		sessionState.sessions = [session("a1")];
+		sessionState.isLoading = false;
+		sessionState.isReloading = false;
+		useSessionStore.setState({ worktreeFilter: CURRENT_WORKTREE_FILTER });
+	});
+
+	it("draws nothing about Shells until the list has answered", () => {
+		render(tab(0, false));
+
+		expect(
+			screen.queryByRole("button", { name: "New shell" }),
+		).not.toBeInTheDocument();
+		expect(screen.queryByRole("heading", { name: "Shells" })).toBeNull();
+	});
+
+	it("offers no Shell on a server that has none", () => {
+		shellActions.listSubscribed({ supported: false, shells: [] }, "");
+		render(tab(0, false));
+
+		expect(
+			screen.queryByRole("button", { name: "New shell" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("leaves the tab as it was while the worktree has no Shell", () => {
+		shellActions.listSubscribed({ supported: true, shells: [] }, "");
+		render(tab(0, false));
+
+		expect(screen.getByRole("button", { name: "New shell" })).toBeEnabled();
+		expect(screen.queryByRole("heading", { name: "Shells" })).toBeNull();
+		expect(screen.queryByRole("heading", { name: "Sessions" })).toBeNull();
+	});
+
+	it("lists the Shells above the sessions, a busy one with its command", async () => {
+		const user = userEvent.setup();
+		const onSelectShell = vi.fn();
+		shellActions.listSubscribed(
+			{
+				supported: true,
+				shells: [
+					shell("1", { process: "busy", command: "npm run dev" }),
+					shell("2"),
+				],
+			},
+			"",
+		);
+		render(tab(0, false, vi.fn(), { onSelectShell, currentShellId: "2" }));
+
+		expect(screen.getByRole("heading", { name: "Shells" })).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", { name: "Sessions" }),
+		).toBeInTheDocument();
+		expect(screen.getByText("npm run dev")).toBeInTheDocument();
+		expect(screen.getByRole("img", { name: "Command running" })).toBeVisible();
+
+		await user.click(screen.getByRole("button", { name: "Shell 2" }));
+		expect(onSelectShell).toHaveBeenCalledWith("2");
+	});
+
+	it("keeps the Shells out of another worktree's sessions", async () => {
+		sessionViewWorktrees.mockResolvedValue([]);
+		sessionViewList.mockResolvedValue({ sessions: [], has_more: false });
+		shellActions.listSubscribed({ supported: true, shells: [shell("1")] }, "");
+		useSessionStore.setState({
+			worktreeFilter: { kind: "worktree", worktree: "feature-x" },
+		});
+		render(tab(0, false));
+
+		expect(screen.queryByRole("heading", { name: "Shells" })).toBeNull();
+	});
+
+	it("does not create a Shell while the worktree switch is in flight", () => {
+		shellActions.listSubscribed({ supported: true, shells: [] }, "");
+		render(tab(0, true));
+
+		expect(screen.getByRole("button", { name: "New shell" })).toBeDisabled();
+	});
+
+	it("says why a Shell was not created, under the New Chat row", async () => {
+		const user = userEvent.setup();
+		shellActions.listSubscribed({ supported: true, shells: [] }, "");
+		const onCreateShell = vi.fn(async () => {
+			throw new JSONRPCErrorException("refused", -32017, {
+				reason: "worktree_deleting",
+			});
+		});
+		render(tab(0, false, vi.fn(), { onCreateShell }));
+
+		await user.click(screen.getByRole("button", { name: "New shell" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent(
+			"This worktree is being deleted.",
+		);
+
+		await user.click(screen.getByRole("button", { name: "Dismiss" }));
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("does not report a failed create against the worktree moved to", async () => {
+		const user = userEvent.setup();
+		shellActions.listSubscribed({ supported: true, shells: [] }, "");
+		const onCreateShell = vi.fn(async () => {
+			throw new Error("PTY broke");
+		});
+		render(tab(0, false, vi.fn(), { onCreateShell }));
+
+		await user.click(screen.getByRole("button", { name: "New shell" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("PTY broke");
+
+		act(() => useWorktreeStore.setState({ current: "feature-x" }));
+		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	it("offers a retry in the group's place when the list failed", async () => {
+		const user = userEvent.setup();
+		const onRetryShells = vi.fn();
+		shellActions.listFailed(new Error("socket closed"), "");
+		render(tab(0, false, vi.fn(), { onRetryShells }));
+
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Couldn't load Shells: socket closed",
+		);
+		await user.click(screen.getByRole("button", { name: "Retry" }));
+		expect(onRetryShells).toHaveBeenCalled();
 	});
 });

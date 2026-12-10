@@ -127,6 +127,11 @@ function sidebar(
 				onSelectSession={vi.fn()}
 				onCreateSession={vi.fn()}
 				onDeleteSession={vi.fn()}
+				currentShellId={null}
+				onSelectShell={vi.fn()}
+				onCreateShell={vi.fn()}
+				onDeleteShell={vi.fn()}
+				onRetryShells={vi.fn()}
 				gitLayer={gitLayer}
 				gitNavigation={{
 					onSelectFile: vi.fn(),

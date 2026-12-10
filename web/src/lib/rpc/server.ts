@@ -12,6 +12,11 @@ export interface ServerVersion {
 	installed: InstalledVersion;
 	/** Sessions, across every worktree, whose turn a restart would stop. */
 	running_turns: number;
+	/**
+	 * Shells, across every worktree, with a command running that a restart
+	 * would stop (docs/shell.md#outside-the-namespace-serverversion).
+	 */
+	running_shell_commands: number;
 }
 
 export interface ServerActions {

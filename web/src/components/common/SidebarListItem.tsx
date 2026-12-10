@@ -33,6 +33,12 @@ interface Props {
 	/** Whether anything has arrived since the row was last read. */
 	unread?: boolean;
 	leftSlot?: ReactNode;
+	/**
+	 * A static glyph where the activity would go, for a row whose state the
+	 * activity tiers do not describe (a busy Shell). Drawn only while the row
+	 * has no activity.
+	 */
+	indicator?: ReactNode;
 	actions?: ReactNode;
 	onSelect: () => void;
 	ariaLabel?: string;
@@ -47,6 +53,7 @@ function SidebarListItem({
 	watchingCount = 0,
 	unread,
 	leftSlot,
+	indicator,
 	actions,
 	onSelect,
 	ariaLabel,
@@ -97,6 +104,8 @@ function SidebarListItem({
 								: undefined
 						}
 					/>
+				) : indicator ? (
+					indicator
 				) : (
 					unansweredQuestions === 0 &&
 					unread && (

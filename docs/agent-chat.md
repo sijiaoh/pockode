@@ -922,9 +922,11 @@ own: the view coming to rest.
 The hook knows nothing of messages: it is handed what the end shows (a
 signature compared by identity, which the dot below is read from) and, once per
 commit, whether that commit reads the tail. The chat's answers to both —
-`useMessagesTail` beside it — are what this section describes. A subagent's
-transcript level is its other caller, on the level's parts, with rules of its
-own on top ([subagent-transcript-ui.md](subagent-transcript-ui.md#following-the-live-tail)).
+`useMessagesTail` beside it — are what this section describes. Its other
+callers have rules of their own on top: a subagent's transcript level, on the
+level's parts ([subagent-transcript-ui.md](subagent-transcript-ui.md#following-the-live-tail)),
+and a Shell's history, on its records and live state
+([shell-ui.md](shell-ui.md#scrolling-and-following)).
 
 Neither moment covers the other. A commit is where the transcript's own changes
 land, and the invariant is applied before the frame that would show them in the

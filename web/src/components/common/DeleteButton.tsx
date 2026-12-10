@@ -2,13 +2,25 @@ import { ConfirmDialog } from "@pockode/shared";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 
-interface Props {
+type Props = {
 	itemName: string;
 	itemType: string;
-	onDelete: () => void;
+	/** Defaults to `Delete <itemType>?`. */
+	confirmTitle?: string;
 	confirmMessage?: string;
 	ariaLabel?: string;
-}
+} & (
+	| { onDelete: () => void; onDeleteAwaited?: never }
+	| {
+			/**
+			 * In place of `onDelete`: the dialog stays up while the deletion runs
+			 * and shows its failure itself (`ConfirmDialog`'s `onConfirm`), for a
+			 * deletion whose failure has to be said where it was asked for.
+			 */
+			onDeleteAwaited: () => Promise<void>;
+			onDelete?: never;
+	  }
+);
 
 /**
  * Both halves of the reveal sit behind `pointer-fine`, so a coarse pointer gets
@@ -38,6 +50,8 @@ function DeleteButton({
 	itemName,
 	itemType,
 	onDelete,
+	onDeleteAwaited,
+	confirmTitle,
 	confirmMessage,
 	ariaLabel,
 }: Props) {
@@ -49,8 +63,11 @@ function DeleteButton({
 	};
 
 	const handleConfirm = () => {
+		if (onDeleteAwaited) {
+			return onDeleteAwaited().then(() => setShowConfirm(false));
+		}
 		setShowConfirm(false);
-		onDelete();
+		onDelete?.();
 	};
 
 	return (
@@ -66,7 +83,7 @@ function DeleteButton({
 
 			{showConfirm && (
 				<ConfirmDialog
-					title={`Delete ${itemType}?`}
+					title={confirmTitle ?? `Delete ${itemType}?`}
 					message={
 						confirmMessage ??
 						`This will delete "${itemName}". This action cannot be undone.`

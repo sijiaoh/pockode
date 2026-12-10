@@ -224,6 +224,9 @@ vi.mock("./Session", () => ({
 		onOpenScheduleList,
 		onSelectFile,
 		isExpanded,
+		currentShellId,
+		onSelectShell,
+		onDeleteShell,
 	}: {
 		isOpen: boolean;
 		onClose: () => void;
@@ -238,10 +241,14 @@ vi.mock("./Session", () => ({
 		gitLayer: { type: string; segment?: string } | null;
 		gitNavigation: GitNavigation;
 		onGitListArrival?: () => void;
+		currentShellId: string | null;
+		onSelectShell: (id: string) => void;
+		onDeleteShell: (id: string) => Promise<void>;
 	}) => (
 		<div
 			data-testid="session-sidebar"
 			data-current-session={currentSessionId}
+			data-current-shell={currentShellId}
 			data-expanded={String(isExpanded)}
 			data-open={String(isOpen)}
 			data-git-segment={gitLayer?.type === "git" ? gitLayer.segment : undefined}
@@ -315,6 +322,15 @@ vi.mock("./Session", () => ({
 				onClick={() => onDeleteSession(currentSessionId ?? "", null)}
 			>
 				Delete the open session
+			</button>
+			<button type="button" onClick={() => onSelectShell("sh1")}>
+				Open Shell 1
+			</button>
+			<button type="button" onClick={() => onDeleteShell("sh1")}>
+				Delete Shell 1
+			</button>
+			<button type="button" onClick={() => onDeleteShell("sh2")}>
+				Delete Shell 2
 			</button>
 			<button type="button" onClick={() => onSelectFile("docs/a.md")}>
 				Pick docs/a.md
@@ -413,6 +429,11 @@ const mockListModels = vi.fn(async () => ({ claude: [], codex: [] }));
 const mockListEfforts = vi.fn(async () => ({ claude: [], codex: [] }));
 
 const ws = vi.hoisted(() => ({ status: "connected" }));
+const mockShellDelete = vi.fn(async (_id: string) => {});
+const mockShellListSubscribe = vi.fn(async () => ({
+	id: "shells",
+	initial: { supported: true, shells: [] },
+}));
 
 vi.mock("../lib/wsStore", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../lib/wsStore")>()),
@@ -427,11 +448,19 @@ vi.mock("../lib/wsStore", async (importOriginal) => ({
 					sessionDetailUnsubscribe: mockDetailUnsubscribe,
 					listModels: mockListModels,
 					listEfforts: mockListEfforts,
+					shellListSubscribe: mockShellListSubscribe,
+					shellListUnsubscribe: mockUnsubscribe,
 				},
 			}),
 		// The remote URL hook registers its retry and reads the status when its
 		// subscribe fails; nothing here is about it.
-		{ getState: () => ({ status: ws.status }), setState: () => {} },
+		{
+			getState: () => ({
+				status: ws.status,
+				actions: { shellDelete: mockShellDelete },
+			}),
+			setState: () => {},
+		},
 	),
 	wsActions: {
 		createSession: vi.fn(),
@@ -1726,6 +1755,60 @@ describe("AppShell schedule routes", () => {
 		);
 		// Up to the list's own entry: Back from it is the chat, not the schedule.
 		router.history.back();
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/w/A/s/a1"),
+		);
+	});
+});
+
+describe("AppShell Shell page", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		resetWorktreeStore();
+		useSessionDetailStore.getState().clear();
+		useSessionStore.setState({
+			sessions: [],
+			isLoading: true,
+			isSuccess: false,
+		});
+		useAuthStore.setState({ sessionToken: "test-session-token" });
+	});
+
+	const sidebar = () => screen.getByTestId("session-sidebar");
+
+	it("opens a Shell over the chat, with no session row lit", async () => {
+		const user = userEvent.setup();
+		const router = renderAppShell("/w/A/s/a1");
+		await waitFor(() =>
+			expect(sidebar()).toHaveAttribute("data-current-session", "a1"),
+		);
+
+		await user.click(screen.getByRole("button", { name: "Open Shell 1" }));
+
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/w/A/shell/sh1"),
+		);
+		expect(router.state.location.search).toEqual({ session: "a1" });
+		expect(sidebar()).toHaveAttribute("data-current-shell", "sh1");
+		expect(sidebar()).not.toHaveAttribute("data-current-session");
+	});
+
+	it("goes up when the Shell on screen is deleted from its row, and only then", async () => {
+		const user = userEvent.setup();
+		const router = renderAppShell("/w/A/s/a1");
+		await waitFor(() =>
+			expect(sidebar()).toHaveAttribute("data-current-session", "a1"),
+		);
+		await user.click(screen.getByRole("button", { name: "Open Shell 1" }));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/w/A/shell/sh1"),
+		);
+
+		await user.click(screen.getByRole("button", { name: "Delete Shell 2" }));
+		expect(mockShellDelete).toHaveBeenCalledWith("sh2");
+		expect(router.state.location.pathname).toBe("/w/A/shell/sh1");
+
+		await user.click(screen.getByRole("button", { name: "Delete Shell 1" }));
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe("/w/A/s/a1"),
 		);

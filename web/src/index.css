@@ -841,6 +841,163 @@ samp {
 }
 
 /* =============================================================================
+ * ANSI COLOURS
+ *
+ * The sixteen basic colours a program's SGR asks for, as the `ansi-*-fg` /
+ * `ansi-*-bg` classes `ansi_up` emits and a Shell's output uses too
+ * (docs/shell-ui.md#colour). A fixed palette per mode rather than the theme's
+ * semantic tokens: a program's yellow is not a warning. VS Code's terminal
+ * defaults, moved only as far as each foreground needs to clear 4.5:1 on every
+ * theme's primary background in its mode — so black is a grey on dark themes
+ * and white a grey on light ones (tests/ansiColors.test.ts).
+ *
+ * A background is the program's own pairing with its text and is not checked;
+ * it takes the foreground's colour, except where that was moved away from
+ * black or white, which a background keeps.
+ * ============================================================================= */
+
+:root {
+	--th-ansi-black: #000000;
+	--th-ansi-red: #cd3131;
+	--th-ansi-green: #008400;
+	--th-ansi-yellow: #717400;
+	--th-ansi-blue: #0451a5;
+	--th-ansi-magenta: #bc05bc;
+	--th-ansi-cyan: #047c99;
+	--th-ansi-white: #555555;
+	--th-ansi-bright-black: #666666;
+	--th-ansi-bright-red: #cd3131;
+	--th-ansi-bright-green: #0d840d;
+	--th-ansi-bright-yellow: #727500;
+	--th-ansi-bright-blue: #0451a5;
+	--th-ansi-bright-magenta: #bc05bc;
+	--th-ansi-bright-cyan: #047c99;
+	--th-ansi-bright-white: #717171;
+	/* Black and white as backgrounds, in both modes: see above. */
+	--th-ansi-bg-black: #000000;
+	--th-ansi-bg-white: #e5e5e5;
+	--th-ansi-bg-bright-white: #ffffff;
+}
+
+.dark {
+	--th-ansi-black: #818181;
+	--th-ansi-red: #d75757;
+	--th-ansi-green: #0dbc79;
+	--th-ansi-yellow: #e5e510;
+	--th-ansi-blue: #3382da;
+	--th-ansi-magenta: #c552c5;
+	--th-ansi-cyan: #11a8cd;
+	--th-ansi-white: #e5e5e5;
+	--th-ansi-bright-black: #818181;
+	--th-ansi-bright-red: #f14c4c;
+	--th-ansi-bright-green: #23d18b;
+	--th-ansi-bright-yellow: #f5f543;
+	--th-ansi-bright-blue: #3b8eea;
+	--th-ansi-bright-magenta: #d670d6;
+	--th-ansi-bright-cyan: #29b8db;
+	--th-ansi-bright-white: #ffffff;
+}
+
+@layer components {
+	.ansi-black-fg {
+		color: var(--th-ansi-black);
+	}
+	.ansi-red-fg {
+		color: var(--th-ansi-red);
+	}
+	.ansi-green-fg {
+		color: var(--th-ansi-green);
+	}
+	.ansi-yellow-fg {
+		color: var(--th-ansi-yellow);
+	}
+	.ansi-blue-fg {
+		color: var(--th-ansi-blue);
+	}
+	.ansi-magenta-fg {
+		color: var(--th-ansi-magenta);
+	}
+	.ansi-cyan-fg {
+		color: var(--th-ansi-cyan);
+	}
+	.ansi-white-fg {
+		color: var(--th-ansi-white);
+	}
+	.ansi-bright-black-fg {
+		color: var(--th-ansi-bright-black);
+	}
+	.ansi-bright-red-fg {
+		color: var(--th-ansi-bright-red);
+	}
+	.ansi-bright-green-fg {
+		color: var(--th-ansi-bright-green);
+	}
+	.ansi-bright-yellow-fg {
+		color: var(--th-ansi-bright-yellow);
+	}
+	.ansi-bright-blue-fg {
+		color: var(--th-ansi-bright-blue);
+	}
+	.ansi-bright-magenta-fg {
+		color: var(--th-ansi-bright-magenta);
+	}
+	.ansi-bright-cyan-fg {
+		color: var(--th-ansi-bright-cyan);
+	}
+	.ansi-bright-white-fg {
+		color: var(--th-ansi-bright-white);
+	}
+	.ansi-black-bg {
+		background-color: var(--th-ansi-bg-black);
+	}
+	.ansi-red-bg {
+		background-color: var(--th-ansi-red);
+	}
+	.ansi-green-bg {
+		background-color: var(--th-ansi-green);
+	}
+	.ansi-yellow-bg {
+		background-color: var(--th-ansi-yellow);
+	}
+	.ansi-blue-bg {
+		background-color: var(--th-ansi-blue);
+	}
+	.ansi-magenta-bg {
+		background-color: var(--th-ansi-magenta);
+	}
+	.ansi-cyan-bg {
+		background-color: var(--th-ansi-cyan);
+	}
+	.ansi-white-bg {
+		background-color: var(--th-ansi-bg-white);
+	}
+	.ansi-bright-black-bg {
+		background-color: var(--th-ansi-bright-black);
+	}
+	.ansi-bright-red-bg {
+		background-color: var(--th-ansi-bright-red);
+	}
+	.ansi-bright-green-bg {
+		background-color: var(--th-ansi-bright-green);
+	}
+	.ansi-bright-yellow-bg {
+		background-color: var(--th-ansi-bright-yellow);
+	}
+	.ansi-bright-blue-bg {
+		background-color: var(--th-ansi-bright-blue);
+	}
+	.ansi-bright-magenta-bg {
+		background-color: var(--th-ansi-bright-magenta);
+	}
+	.ansi-bright-cyan-bg {
+		background-color: var(--th-ansi-bright-cyan);
+	}
+	.ansi-bright-white-bg {
+		background-color: var(--th-ansi-bg-bright-white);
+	}
+}
+
+/* =============================================================================
  * DIFF VIEW STYLES (@git-diff-view/react)
  *
  * Font size is controlled via diffViewFontSize prop (12px mobile, 13px desktop)

@@ -85,6 +85,9 @@ export type OverlayState =
 	| { type: "agent-role-detail"; roleId: string }
 	| { type: "schedule-list" }
 	| { type: "schedule-detail"; scheduleId: string }
+	// A page over the chat rather than a peer of the session, so every rule a
+	// page has applies to it unchanged (docs/shell-ui.md#where-it-sits).
+	| { type: "shell"; shellId: string }
 	| null;
 
 // The Git workspace's details are not here: a detail is where the user reads
@@ -97,6 +100,8 @@ const composerHiddenOverlays: NonNullable<MainAreaOverlay>["type"][] = [
 	"agent-role-detail",
 	"schedule-list",
 	"schedule-detail",
+	// It has an input box of its own.
+	"shell",
 ];
 
 /**
@@ -265,6 +270,7 @@ export function parentOf(overlay: OverlayState): OverlayState | undefined {
 		case "work-list":
 		case "agent-role-list":
 		case "schedule-list":
+		case "shell":
 			return null;
 		// The editor is entered from the file's view and returns to it; the view
 		// itself is opened over the chat, from a row, a link or a search.

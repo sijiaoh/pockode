@@ -214,6 +214,12 @@ const scheduleDetailRoute = createRoute({
 	validateSearch: (search) => overlaySearchSchema.parse(search),
 });
 
+const shellRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: ROUTES.shell,
+	validateSearch: (search) => overlaySearchSchema.parse(search),
+});
+
 // Worktree-prefixed routes
 const worktreeLayoutRoute = createRoute({
 	getParentRoute: () => rootRoute,
@@ -321,6 +327,12 @@ const wtScheduleDetailRoute = createRoute({
 	validateSearch: (search) => overlaySearchSchema.parse(search),
 });
 
+const wtShellRoute = createRoute({
+	getParentRoute: () => worktreeLayoutRoute,
+	path: WT_CHILD_ROUTES.shell,
+	validateSearch: (search) => overlaySearchSchema.parse(search),
+});
+
 export const routeTree = rootRoute.addChildren([
 	indexRoute,
 	sessionRoute,
@@ -339,6 +351,7 @@ export const routeTree = rootRoute.addChildren([
 	agentRolesRoute,
 	scheduleDetailRoute, // Must be before schedulesRoute (more specific path)
 	schedulesRoute,
+	shellRoute,
 	worktreeLayoutRoute.addChildren([
 		wtIndexRoute,
 		wtSessionRoute,
@@ -357,6 +370,7 @@ export const routeTree = rootRoute.addChildren([
 		wtAgentRolesRoute,
 		wtScheduleDetailRoute, // Must be before wtSchedulesRoute (more specific path)
 		wtSchedulesRoute,
+		wtShellRoute,
 	]),
 ]);
 

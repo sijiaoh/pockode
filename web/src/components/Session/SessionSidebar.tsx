@@ -38,6 +38,13 @@ interface Props {
 	onSelectSession: (id: string, worktree: string | null) => void;
 	onCreateSession: () => void;
 	onDeleteSession: (id: string, worktree: string | null) => void;
+	/** The Shell whose page the route names, null when it names none. */
+	currentShellId: string | null;
+	onSelectShell: (id: string) => void;
+	/** Makes a Shell and resolves with its id; the sidebar then opens it. */
+	onCreateShell: () => Promise<string>;
+	onDeleteShell: (id: string) => Promise<void>;
+	onRetryShells: () => void;
 	/** The Git layer the route names, and null when it names none. */
 	gitLayer: GitLayer | null;
 	gitNavigation: GitNavigation;
@@ -79,6 +86,11 @@ function SessionSidebar({
 	onSelectSession,
 	onCreateSession,
 	onDeleteSession,
+	currentShellId,
+	onSelectShell,
+	onCreateShell,
+	onDeleteShell,
+	onRetryShells,
 	gitLayer,
 	gitNavigation,
 	onGitListShownChange,
@@ -235,6 +247,20 @@ function SessionSidebar({
 		[onSelectSession, isExpanded, onClose],
 	);
 
+	const handleSelectShell = useCallback(
+		(id: string) => {
+			onSelectShell(id);
+			if (!isExpanded) onClose();
+		},
+		[onSelectShell, isExpanded, onClose],
+	);
+
+	// The drawer closes when the Shell is created, not at the press: a failure
+	// has to be said where the press was made (docs/shell-ui.md#creating).
+	const handleCreateShell = useCallback(async () => {
+		handleSelectShell(await onCreateShell());
+	}, [onCreateShell, handleSelectShell]);
+
 	const handleSelectFile = useCallback(
 		(path: string, line?: number) => {
 			onSelectFile(path, line);
@@ -285,6 +311,11 @@ function SessionSidebar({
 				onCreateSession={onCreateSession}
 				onDeleteSession={onDeleteSession}
 				isSwitchingWorktree={isSwitchingWorktree}
+				currentShellId={currentShellId}
+				onSelectShell={handleSelectShell}
+				onCreateShell={handleCreateShell}
+				onDeleteShell={onDeleteShell}
+				onRetryShells={onRetryShells}
 			/>
 			<FilesTab
 				onSelectFile={handleSelectFile}

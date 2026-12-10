@@ -21,6 +21,7 @@ import { useScrollRestorationScope } from "../hooks/useScrollRestorationScope";
 import { useSession } from "../hooks/useSession";
 import { useSessionDetailSubscription } from "../hooks/useSessionDetailSubscription";
 import { useSettingsSubscription } from "../hooks/useSettingsSubscription";
+import { useShellListSubscription } from "../hooks/useShellListSubscription";
 import { useWorkSubscription } from "../hooks/useWorkSubscription";
 import { useWorktree } from "../hooks/useWorktree";
 import { authActions, selectCredential, useAuthStore } from "../lib/authStore";
@@ -30,6 +31,7 @@ import { FRESH_VISIT_STATE } from "../lib/scrollMemory";
 import { filterShowing, isVisibleUnder } from "../lib/sessionFilter";
 import { useSessionStore } from "../lib/sessionStore";
 import { resolveSessionView } from "../lib/sessionView";
+import { shellActions } from "../lib/shellStore";
 import { useWorktreeStore, worktreeActions } from "../lib/worktreeStore";
 import { useWSStore, wsActions } from "../lib/wsStore";
 import {
@@ -264,6 +266,9 @@ function AppShell() {
 		// fed from `sessionView` instead.
 		routeSessionId: sessionView ? null : routeSessionId,
 	});
+
+	const { refresh: refreshShells } = useShellListSubscription(isAuthenticated);
+	const currentShellId = overlay?.type === "shell" ? overlay.shellId : null;
 
 	// Whether the server is in a position to answer about this session at all:
 	// the connection is bound to the worktree the URL names, and its session
@@ -960,6 +965,40 @@ function AppShell() {
 		[navigate, urlWorktree, currentSessionId],
 	);
 
+	const handleSelectShell = useCallback(
+		(shellId: string) => {
+			navigate(
+				overlayToNavigation(
+					{ type: "shell", shellId },
+					urlWorktree,
+					currentSessionId,
+				),
+			);
+		},
+		[navigate, urlWorktree, currentSessionId],
+	);
+
+	const handleCreateShell = useCallback(
+		async () => (await shellActions.create()).id,
+		[],
+	);
+
+	/**
+	 * Deletes a Shell from its sidebar row. Deleting the one on screen goes up,
+	 * as every deletion from its own page does — from the page as it is when
+	 * the delete answers, so a reader who has moved on is moved nowhere.
+	 */
+	const handleDeleteShell = useCallback(
+		async (shellId: string) => {
+			await shellActions.delete(shellId);
+			const { overlay: open, urlWorktree } = routeRef.current;
+			if (open?.type === "shell" && open.shellId === shellId) {
+				goToParent({ worktree: urlWorktree, overlay: open });
+			}
+		},
+		[goToParent],
+	);
+
 	const handleNavigateToSession = useCallback(
 		// Use the work's own worktree, not the current URL worktree: sessions are
 		// worktree-scoped, so opening a work in another worktree must switch to it.
@@ -1138,7 +1177,22 @@ function AppShell() {
 							// one has no row in this worktree's list and so is not
 							// `currentSessionId` — but the filter has moved to the list it
 							// does have a row in, and that row is the one to highlight.
-							currentSessionId={sessionView ? routeSessionId : currentSessionId}
+							//
+							// None on a Shell page: the chat it carries is not on screen,
+							// and two lit rows would say two pages are open
+							// (docs/shell-ui.md#the-row).
+							currentSessionId={
+								currentShellId
+									? null
+									: sessionView
+										? routeSessionId
+										: currentSessionId
+							}
+							currentShellId={currentShellId}
+							onSelectShell={handleSelectShell}
+							onCreateShell={handleCreateShell}
+							onDeleteShell={handleDeleteShell}
+							onRetryShells={refreshShells}
 							onSelectSession={handleSelectSession}
 							onCreateSession={handleCreateSession}
 							onDeleteSession={handleDeleteSession}

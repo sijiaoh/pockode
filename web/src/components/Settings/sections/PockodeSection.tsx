@@ -387,7 +387,7 @@ export default function PockodeSection() {
 					message={restartMessage(info)}
 					confirmLabel="Restart"
 					cancelLabel="Cancel"
-					variant={info && info.running_turns > 0 ? "danger" : "default"}
+					variant={info && stopsWork(info) ? "danger" : "default"}
 					confirmDisabled={!dialogFresh}
 					onConfirm={confirmRestart}
 					onCancel={() => setDialogRead(null)}
@@ -404,7 +404,7 @@ export default function PockodeSection() {
 					)}
 					confirmLabel="Update and restart"
 					cancelLabel="Cancel"
-					variant={info && info.running_turns > 0 ? "danger" : "default"}
+					variant={info && stopsWork(info) ? "danger" : "default"}
 					confirmDisabled={!updateFresh}
 					onConfirm={confirmUpdate}
 					onCancel={() => setUpdateDialog(null)}
@@ -631,7 +631,27 @@ function restartMessage(info: ServerVersion | undefined) {
 		cost = `${running} — their sessions and history are kept, and you can continue them afterwards.`;
 	}
 
-	return `${what} ${cost} This page reconnects by itself.`;
+	const shells = shellCommandsCost(info);
+	return `${what} ${cost}${shells ? ` ${shells}` : ""} This page reconnects by itself.`;
+}
+
+/** A turn or a Shell command stopped halfway is work the user loses. */
+function stopsWork(info: ServerVersion): boolean {
+	return info.running_turns > 0 || info.running_shell_commands > 0;
+}
+
+/**
+ * The Shell part of a restart's cost, said after the turns', or null while no
+ * Shell command runs (docs/shell-ui.md#elsewhere-in-the-app).
+ */
+function shellCommandsCost(info: ServerVersion): string | null {
+	const commands = info.running_shell_commands;
+	if (!commands) return null;
+	const running =
+		commands === 1
+			? "1 Shell command is running and will be stopped"
+			: `${commands} Shell commands are running and will be stopped`;
+	return `${running} — a dev server started in a Shell doesn't come back by itself.`;
 }
 
 /**
@@ -662,6 +682,8 @@ function updateMessage(
 				? "No AI turn is running now; any running when it restarts are stopped — sessions are kept."
 				: `${turns === 1 ? "1 AI turn is" : `${turns} AI turns are`} running now; any still running when it restarts are stopped — their sessions and history are kept.`,
 		);
+		const shells = shellCommandsCost(info);
+		if (shells) parts.push(shells);
 	}
 	parts.push(
 		"Other Pockode servers that run this file, cluster nodes included, keep the version they run until they restart.",

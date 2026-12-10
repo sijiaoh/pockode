@@ -63,6 +63,7 @@ Pockode uses Zustand for state management, an item store and a pure presentation
 | inputStore | The draft, per session: its text, the files picked for it with their uploads, and a prefill's one-shot reveal request (beside it, not in the state: the mounted composer's caret reader, for a prefill put in at the caret) | persist middleware for the text only — neither a `File` nor its `blob:` preview survives a reload. The files are here, not in the bar, because the bar is unmounted mid-draft and an upload outlives it. A surface outside the chat writes it only through `usePrefillComposer` ([why](../agent-handoff-ui.md#1-prefill-handoff)) |
 | questionDraftStore | What has been typed into each unanswered question, per session | persist middleware, plus a second map: what came out of storage waits there until the session's unanswered list vouches for it, so an answer to a withdrawn question can never reach the screen ([answering-ui.md §5](../answering-ui.md#5-drafts)) |
 | filesSearchStore | File search options | localStorage init |
+| shellStore | The current worktree's Shell list, the Shell on screen (its snapshot, records, live state, running output and the page of older records in flight), each Shell's command draft (in memory only — a command line can hold a secret) and lines at the input area saying what was not done, the Shells with a `shell.run` out (a request outlives the page that sent it), and the Shells this client is deleting or has deleted ([shell-ui.md](../shell-ui.md)). Text typed into a running program is never here: it lives in the input area and dies with the press that sends it | Both subscriptions feed it through `shellActions`; the list is mounted once by the app shell, since the page judges its URL by it. A running block's start is carried onto this clock through the snapshot's `server_time` (`readServerClock`, `onClientClock`), as [Times on a run](#times-on-a-run) says; the list records which worktree it answered for, so a URL of another is never judged by it |
 | gitSyncStore | The fetch/pull/push in flight in each worktree, whether the user or the Git workspace started it, and how the last one ended | Keyed by worktree; outlives the sheet that started the run |
 | gitCheckoutStore | The branch switch and the branch delete in flight in each worktree, and how the last of each failed | Keyed by worktree; outlives the Branches list or branch detail that started it |
 | gitOperationStore | The abort of an in-progress merge/rebase/cherry-pick/revert in each worktree, how it ended, and which operation's banner is collapsed ([git-conflict-ui.md](../git-conflict-ui.md#abort)) | Keyed by worktree; outlives the workspace the abort was pressed in |
@@ -1089,6 +1090,10 @@ sets it on the node as the item arrives:
   server's clock added to a moment on this one, so the two clocks never have to
   agree — the turn clock's rule
   ([turn-progress-ui.md §2.3](../turn-progress-ui.md#23-what-it-says)).
+- **The Shell's running block** follows the same two rules
+  (`runningSeenAt` in `web/src/lib/shellStore.ts`): a start a `shell.live`
+  brings is counted from its arrival, and one known only from the
+  `shell.subscribe` snapshot through that snapshot's `server_time`.
 - **Otherwise** — no `started_at`, or a page without `server_time` — there is
   no `seenAt` and no counter. A missing counter is the honest failure;
   subtracting a server time from the phone's clock would show drift as work.

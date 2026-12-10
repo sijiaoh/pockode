@@ -69,6 +69,11 @@ it("keeps the filter's dropdown inside the column at its narrowest", async () =>
 						onCreateSession={() => {}}
 						onDeleteSession={() => {}}
 						isSwitchingWorktree={false}
+						currentShellId={null}
+						onSelectShell={() => {}}
+						onCreateShell={async () => {}}
+						onDeleteShell={async () => {}}
+						onRetryShells={() => {}}
 					/>
 				</div>
 			</SidebarContext.Provider>

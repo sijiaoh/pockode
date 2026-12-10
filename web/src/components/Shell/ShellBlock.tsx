@@ -1,0 +1,503 @@
+import { canWriteClipboard, useIsExpanded } from "@pockode/shared";
+import { Ellipsis, Pencil, RotateCw } from "lucide-react";
+import {
+	memo,
+	type ReactNode,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { useElapsedMs } from "../../hooks/useElapsedMs";
+import type { FullScreenSource } from "../../lib/fullScreen";
+import { shellDir } from "../../lib/shellPath";
+import { formatDuration, formatElapsed } from "../../lib/toolRun";
+import type {
+	BlockRecord,
+	RunningBlockHead,
+	RunningOutput,
+	ShellLive,
+} from "../../types/shell";
+import { formatTime } from "../../utils/dateTime";
+import { useFullScreen } from "../Chat/FullScreenHost";
+import { hugeClamp, useHugeContent } from "../Chat/HugeContent";
+import CopyMenuRow from "../common/CopyMenuRow";
+import MenuRow from "../common/MenuRow";
+import { ClampedContent, type ClampView } from "../ui";
+import { iconButtonClass } from "../ui/iconButtonClass";
+import ResponsivePanel from "../ui/ResponsivePanel";
+import ShellOutput from "./ShellOutput";
+import ShellPathText from "./ShellPathText";
+import {
+	type KeptOutput,
+	lineNumber,
+	outcomeMeta,
+	outcomeNote,
+	outputText,
+	recordOutput,
+	runningOutput,
+} from "./shellBlocks";
+
+/**
+ * What a block's `⋯` offers beyond copying, which only the input area can do:
+ * null while the box is not in command mode (docs/shell-ui.md#a-block).
+ */
+export interface CommandActions {
+	/** Null while ➤ is: the connection is down, or a command is being sent. */
+	runAgain: ((command: string) => void) | null;
+	edit: (command: string) => void;
+}
+
+/** What every block of one history shares. */
+export interface BlockContext {
+	/** The worktree's root, which a block's directory is shown relative to. */
+	root: string;
+	shellName: string;
+	view: ClampView | null;
+	commandActions: CommandActions | null;
+}
+
+/** How long a block waits for its S before it says it is waiting. */
+const WAITING_NOTE_MS = 1000;
+
+const metaClass = "flex min-w-0 items-baseline text-xs text-th-text-muted";
+
+function Dir({
+	cwd,
+	endCwd,
+	root,
+}: {
+	cwd: string;
+	endCwd?: string;
+	root: string;
+}) {
+	const shown = shellDir(cwd, root, { withRoot: false });
+	const end =
+		endCwd !== undefined && endCwd !== cwd
+			? shellDir(endCwd, root, { withRoot: false })
+			: null;
+	return (
+		<span className="flex min-w-0 items-baseline">
+			<ShellPathText shown={shown} full={cwd} />
+			{end !== null && endCwd !== undefined && (
+				<>
+					<span className="shrink-0 px-1" aria-hidden="true">
+						→
+					</span>
+					<span className="sr-only">then</span>
+					<ShellPathText shown={end} full={endCwd} />
+				</>
+			)}
+		</span>
+	);
+}
+
+/** The parts after the directory, joined by ` · `. */
+function MetaParts({ parts }: { parts: ReactNode[] }) {
+	return (
+		<span className="shrink-0 whitespace-nowrap">
+			{parts.map((part, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: fixed parts in a fixed order
+				<span key={i}>&nbsp;· {part}</span>
+			))}
+		</span>
+	);
+}
+
+function CommandLine({ command, muted }: { command?: string; muted: boolean }) {
+	return (
+		<p
+			className={`min-w-0 flex-1 font-mono text-sm whitespace-pre-wrap break-all ${muted ? "text-th-text-muted" : "text-th-text-primary"}`}
+		>
+			<span className="text-th-text-muted" aria-hidden="true">
+				${" "}
+			</span>
+			{command ?? (
+				<span className="font-sans italic text-th-text-muted">
+					a line typed into the previous command
+				</span>
+			)}
+		</p>
+	);
+}
+
+/** A block's frame: the command, its `⋯`, then the meta line and the body. */
+function Frame({
+	command,
+	label,
+	meta,
+	menu,
+	muted = false,
+	children,
+}: {
+	command?: string;
+	label: string;
+	meta: ReactNode;
+	menu?: ReactNode;
+	muted?: boolean;
+	children?: ReactNode;
+}) {
+	return (
+		<article aria-label={label} className="group flex flex-col gap-0.5">
+			<div className="flex items-start gap-2">
+				<CommandLine command={command} muted={muted} />
+				{menu}
+			</div>
+			{meta}
+			{children}
+		</article>
+	);
+}
+
+function BlockMenu({
+	command,
+	output,
+	context,
+}: {
+	command?: string;
+	output: KeptOutput;
+	context: BlockContext;
+}) {
+	const [open, setOpen] = useState(false);
+	// At wide widths the dropdown hangs in the history, where one past the
+	// content's end — the last row's, hung below — or its start can never be
+	// scrolled to. Opened towards the larger side of the screen, it fits.
+	const [above, setAbove] = useState(false);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const isExpanded = useIsExpanded();
+	const actions = command ? context.commandActions : null;
+	const hasOutput = output.lines.length > 0;
+	// Nothing to offer: no clipboard, and no command to run again.
+	if (!canWriteClipboard() && !actions) return null;
+	if (!command && !hasOutput) return null;
+	const close = () => setOpen(false);
+	const title = command ?? "Output";
+
+	return (
+		// `data-menu-open` lifts the history's row over the next while open.
+		<div className="relative shrink-0" data-menu-open={open || undefined}>
+			<button
+				ref={triggerRef}
+				type="button"
+				onClick={(e) => {
+					const { top } = e.currentTarget.getBoundingClientRect();
+					setAbove(top > window.innerHeight / 2);
+					setOpen((o) => !o);
+				}}
+				aria-label={`Actions for ${title}`}
+				aria-expanded={open}
+				className={`${iconButtonClass({ grow: false })} -my-1.5 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100`}
+			>
+				<Ellipsis className="size-4" aria-hidden="true" />
+			</button>
+			<ResponsivePanel
+				isOpen={open}
+				onClose={close}
+				title={title}
+				triggerRef={triggerRef}
+				isExpanded={isExpanded}
+				desktopPosition="right"
+				desktopPlacement={above ? "above" : "below"}
+				desktopWidth="w-56"
+			>
+				<div className="py-1">
+					{command && (
+						<CopyMenuRow text={command} label="Copy command" onCopied={close} />
+					)}
+					{hasOutput && (
+						<CopyMenuRow
+							text={outputText(output, true)}
+							label="Copy output"
+							onCopied={close}
+						/>
+					)}
+					{command && actions && (
+						<>
+							{actions.runAgain && (
+								<MenuRow
+									icon={RotateCw}
+									label="Run again"
+									onClick={() => {
+										close();
+										actions.runAgain?.(command);
+									}}
+								/>
+							)}
+							<MenuRow
+								icon={Pencil}
+								label="Edit"
+								onClick={() => {
+									close();
+									actions.edit(command);
+								}}
+							/>
+						</>
+					)}
+				</div>
+			</ResponsivePanel>
+		</div>
+	);
+}
+
+/**
+ * A block's output under the transcript's clamps (docs/shell-ui.md#long-output):
+ * `whole` draws it all up to huge, otherwise it is clamped at the main budget
+ * and read from its end. Cut or huge, it offers the full-screen viewer, under
+ * `shell:<run_id>` so a viewer open on a running command carries on into its
+ * record.
+ */
+function BlockOutput({
+	runId,
+	command,
+	output,
+	failed,
+	whole,
+	context,
+}: {
+	runId: string;
+	command?: string;
+	output: KeptOutput;
+	failed: boolean;
+	whole: boolean;
+	context: BlockContext;
+}) {
+	const rootRef = useRef<HTMLDivElement>(null);
+	const [opened, setOpened] = useState(false);
+	const key = `shell:${runId}`;
+	const source = useMemo<FullScreenSource | undefined>(
+		() =>
+			output.lines.length === 0
+				? undefined
+				: {
+						title: command
+							? `${context.shellName} · ${command}`
+							: context.shellName,
+						subject: command ? { kind: "text", text: command } : undefined,
+						label: "Output",
+						noun: "output",
+						from: "end",
+						copyText: () => outputText(output, true),
+						content: {
+							kind: "output",
+							text: outputText(output, false),
+							failedTail: failed,
+						},
+					},
+		[output, failed, command, context.shellName],
+	);
+	const open = useFullScreen(key, source);
+	const { pending, huge } = useHugeContent({
+		content: source?.content,
+		from: "end",
+		noun: "output",
+		rootRef,
+		openedInPlace: opened,
+		enabled: open !== null,
+	});
+
+	if (!source) return null;
+	// Counted as the viewer counts what it opens: the kept lines, and the
+	// marker that says how many more were not kept.
+	const total = output.lines.length + (output.omitted ? 1 : 0);
+	// The end of the output, numbered from its last line so a streaming tail
+	// keeps its lines' nodes as it moves.
+	const sliced: KeptOutput | null =
+		huge?.slice.kind === "output"
+			? {
+					lines: huge.slice.text.split("\n"),
+					lastNumber: lineNumber(output, output.lines.length - 1),
+				}
+			: null;
+
+	return (
+		<div ref={rootRef} className="pt-1">
+			{pending ? null : whole && !huge ? (
+				<ShellOutput output={output} failed={failed} />
+			) : (
+				<ClampedContent
+					budget="main"
+					from="end"
+					name="output"
+					count={{ noun: "line", total }}
+					view={context.view}
+					onOpenChange={setOpened}
+					fullScreen={open ? { key, open } : undefined}
+					huge={hugeClamp(huge, key, open)}
+				>
+					<ShellOutput output={sliced ?? output} failed={failed} />
+				</ClampedContent>
+			)}
+		</div>
+	);
+}
+
+function Note({ children }: { children: ReactNode }) {
+	return <p className="pt-1 text-xs text-th-text-muted">{children}</p>;
+}
+
+/** The running block's clock: counted on this client's clock only. */
+function Elapsed({ since }: { since: number }) {
+	const ms = Math.max(0, useElapsedMs(since));
+	return <span className="tabular-nums">running {formatElapsed(ms)}</span>;
+}
+
+/** Whether `WAITING_NOTE_MS` has passed since `runId` was first drawn. */
+function useWaitedLong(runId: string, waiting: boolean): boolean {
+	const [waited, setWaited] = useState<string | null>(null);
+	useEffect(() => {
+		if (!waiting) return;
+		const timer = window.setTimeout(() => setWaited(runId), WAITING_NOTE_MS);
+		return () => clearTimeout(timer);
+	}, [runId, waiting]);
+	return waiting && waited === runId;
+}
+
+/** The block running now, from the live state. */
+export interface RunningRun {
+	head: RunningBlockHead;
+	live: ShellLive;
+	output: RunningOutput | null;
+	/** Its S on this client's clock; null before S. */
+	seenAt: number | null;
+}
+
+type RunBlockProps = { context: BlockContext } & (
+	| {
+			/** A finished block, as its record says (docs/shell-ui.md#a-block). */
+			record: BlockRecord;
+			/** The newest finished block, drawn whole. */
+			newest: boolean;
+			running?: undefined;
+	  }
+	| {
+			/** The block running now (docs/shell-ui.md#the-running-block). */
+			running: RunningRun;
+			record?: undefined;
+			newest?: undefined;
+	  }
+);
+
+/**
+ * A run, running or finished. One component for both, with every part in the
+ * same place, so the record that ends a run takes over its running block's
+ * elements rather than replacing them: focus on its controls, its clamp
+ * opened in place and the reader's anchor all survive the command ending.
+ * Memoised: the running block's output re-renders the history every flush,
+ * and a finished record has nothing new to draw.
+ */
+export const RunBlock = memo(function RunBlock({
+	record,
+	newest,
+	running,
+	context,
+}: RunBlockProps) {
+	const runId = record ? record.run_id : running.head.run_id;
+	const command = record ? record.command : running.head.command;
+	const runningOut = running?.output;
+	const output = useMemo(
+		() =>
+			record
+				? recordOutput(record)
+				: runningOutput(runningOut?.run_id === runId ? runningOut : null),
+		[record, runningOut, runId],
+	);
+	const started =
+		running !== undefined &&
+		running.head.started_at !== undefined &&
+		running.seenAt !== null;
+	const waitedLong = useWaitedLong(runId, running !== undefined && !started);
+
+	const outcome = record ? outcomeMeta(record) : null;
+	const parts: ReactNode[] = [];
+	if (record) {
+		// `submitted_at` when it never started; a line nobody submitted that
+		// never started has no time at all.
+		const time = record.started_at ?? record.submitted_at;
+		if (time) parts.push(formatTime(time));
+		if (record.started_at && record.ended_at) {
+			parts.push(
+				formatDuration(
+					Date.parse(record.ended_at) - Date.parse(record.started_at),
+				),
+			);
+		}
+		if (outcome) {
+			parts.push(
+				<span
+					key="outcome"
+					className={outcome.failed ? "text-th-error" : undefined}
+				>
+					{outcome.text}
+				</span>,
+			);
+		}
+	} else if (started && running.seenAt !== null) {
+		parts.push(<Elapsed key="elapsed" since={running.seenAt} />);
+	} else {
+		parts.push("waiting");
+	}
+	const note = record ? outcomeNote(record) : null;
+
+	return (
+		<Frame
+			command={command}
+			label={command ?? "A line typed into the previous command"}
+			meta={
+				<p className={metaClass}>
+					<Dir
+						cwd={record ? record.cwd : running.head.cwd}
+						endCwd={record?.end_cwd}
+						root={context.root}
+					/>
+					<MetaParts parts={parts} />
+				</p>
+			}
+			menu={
+				// The running block has the controls instead.
+				record && (
+					<BlockMenu command={command} output={output} context={context} />
+				)
+			}
+		>
+			{waitedLong && (
+				<Note>
+					Waiting for the shell to run this line.
+					{running?.live.process === "busy" &&
+						" If the line has an unclosed quote, type the rest below, or press Ctrl-C."}
+				</Note>
+			)}
+			<BlockOutput
+				runId={runId}
+				command={command}
+				output={output}
+				failed={outcome?.failed ?? false}
+				whole={running !== undefined || newest === true}
+				context={context}
+			/>
+			{note && <Note>{note}</Note>}
+			{record?.full_screen && (
+				<Note>A full-screen program ran here; its screen wasn't kept.</Note>
+			)}
+			{running?.live.full_screen && (
+				<div className="mt-1 border-l-2 border-th-warning pl-3 text-sm text-th-text-secondary">
+					<p className="font-semibold text-th-text-primary">
+						A full-screen program is running, which a Shell can't show.
+					</p>
+					<p>Quit it if you know how, or press Ctrl-C or Kill.</p>
+				</div>
+			)}
+		</Frame>
+	);
+});
+
+/** A command waiting its turn (docs/shell-ui.md#queued-commands). */
+export function QueuedBlock({ command }: { command: string }) {
+	return (
+		<Frame
+			command={command}
+			label={command}
+			muted
+			meta={<p className={metaClass}>Queued</p>}
+		/>
+	);
+}

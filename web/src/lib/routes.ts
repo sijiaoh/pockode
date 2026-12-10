@@ -22,6 +22,7 @@ const BASE = {
 	agentRoleDetail: "/agent-roles/$roleId",
 	schedules: "/schedules",
 	scheduleDetail: "/schedules/$scheduleId",
+	shell: "/shell/$shellId",
 } as const;
 
 const WT_PREFIX = "/w/$worktree";
@@ -52,6 +53,7 @@ export const WT_ROUTES = {
 	agentRoleDetail: `${WT_PREFIX}${BASE.agentRoleDetail}`,
 	schedules: `${WT_PREFIX}${BASE.schedules}`,
 	scheduleDetail: `${WT_PREFIX}${BASE.scheduleDetail}`,
+	shell: `${WT_PREFIX}${BASE.shell}`,
 } as const;
 
 /**

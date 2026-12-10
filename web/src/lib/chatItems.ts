@@ -208,7 +208,11 @@ export function readServerClock(
 	return at === undefined ? undefined : { serverTime: at, receivedAt };
 }
 
-function onClientClock(
+/**
+ * A server timestamp on this client's clock, carried over by `clock`; none
+ * without either.
+ */
+export function onClientClock(
 	at: number | undefined,
 	clock: ServerClockReading | undefined,
 ): Date | undefined {

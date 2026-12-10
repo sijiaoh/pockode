@@ -21,9 +21,15 @@ import {
 	useSessionStore,
 } from "../../lib/sessionStore";
 import { describeWorktree } from "../../lib/sessionView";
+import { useShellStore } from "../../lib/shellStore";
 import { useWorktreeStore } from "../../lib/worktreeStore";
 import type { WorktreeInfo } from "../../types/message";
 import { useSidebarRefresh } from "../Layout";
+import { NewShellButton, NewShellError, useNewShell } from "../Shell/NewShell";
+import ShellGroup, {
+	SidebarGroupHeader,
+	shellGroupShows,
+} from "../Shell/ShellGroup";
 import SessionFilterButton from "./SessionFilterButton";
 import SessionList from "./SessionList";
 import SessionListSkeleton from "./SessionListSkeleton";
@@ -35,6 +41,13 @@ interface Props {
 	onCreateSession: () => void;
 	onDeleteSession: (id: string, worktree: string | null) => void;
 	isSwitchingWorktree: boolean;
+	/** The Shell whose page is open; see docs/shell-ui.md#the-row. */
+	currentShellId: string | null;
+	onSelectShell: (id: string) => void;
+	/** Settles once the new Shell is open, or rejects with why it is not. */
+	onCreateShell: () => Promise<void>;
+	onDeleteShell: (id: string) => Promise<void>;
+	onRetryShells: () => void;
 }
 
 function SessionsTab({
@@ -43,6 +56,11 @@ function SessionsTab({
 	onCreateSession,
 	onDeleteSession,
 	isSwitchingWorktree,
+	currentShellId,
+	onSelectShell,
+	onCreateShell,
+	onDeleteShell,
+	onRetryShells,
 }: Props) {
 	const {
 		sessions,
@@ -122,6 +140,18 @@ function SessionsTab({
 	// whichever worktree the connection happens to be bound to.
 	const isStale = isSwitchingWorktree || isReloading;
 
+	// Nothing about Shells is drawn before the list answers — on Windows the
+	// button would otherwise appear and vanish — nor on Windows at all.
+	const shellList = useShellStore((s) => s.list);
+	const shellsOffered = shellList.answered && shellList.supported;
+	const newShell = useNewShell(onCreateShell);
+	// Shells are reached over the connection's worktree only, so a list of
+	// anybody else's sessions has none above it.
+	const showShellGroup =
+		shellsOffered &&
+		!isViewing &&
+		shellGroupShows(shellList.shells, shellList.error);
+
 	const queryClient = useQueryClient();
 	// Refreshing is barred for the same stretch, and not merely to hold the list
 	// still: it resubscribes over a connection still bound to the worktree being
@@ -196,11 +226,36 @@ function SessionsTab({
 						<Plus className="h-4 w-4" aria-hidden="true" />
 						New Chat
 					</button>
+					{shellsOffered && (
+						<NewShellButton
+							pending={newShell.pending}
+							// For New Chat's reason: created now, it would land in
+							// whichever worktree the connection happens to be bound to.
+							disabled={isStale || newShell.pending}
+							onPress={newShell.start}
+						/>
+					)}
 					<SessionFilterButton disabled={isStale} />
 				</div>
 			</div>
+			{newShell.error && (
+				<NewShellError message={newShell.error} onDismiss={newShell.dismiss} />
+			)}
 			{isViewing && <FilterContextLine filter={filter} worktrees={worktrees} />}
 			<div className="min-h-0 flex-1 overflow-y-auto">
+				{showShellGroup && (
+					<div inert={isStale}>
+						<ShellGroup
+							shells={shellList.shells}
+							currentShellId={currentShellId}
+							error={shellList.error}
+							onRetry={onRetryShells}
+							onSelect={onSelectShell}
+							onDelete={onDeleteShell}
+						/>
+						<SidebarGroupHeader>Sessions</SidebarGroupHeader>
+					</div>
+				)}
 				{showSkeleton ? (
 					<SessionListSkeleton />
 				) : loadError ? (
