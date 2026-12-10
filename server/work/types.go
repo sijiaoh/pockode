@@ -219,7 +219,8 @@ type CommentEvent struct {
 	Comment Comment
 }
 
-// OnCommentChangeListener receives notifications when comments are added.
+// OnCommentChangeListener receives notifications when comments are added or
+// edited.
 // Same mutex contract as OnChangeListener applies.
 type OnCommentChangeListener interface {
 	OnCommentChange(event CommentEvent)
@@ -229,9 +230,12 @@ type OnCommentChangeListener interface {
 // (create session, set title, send kickoff message).
 // For restarts (reused sessionID), the implementation should detect the
 // existing session and send a restart message instead.
+// updates, when non-nil, are the work's undelivered changes, claimed for this
+// message: the kickoff or restart carries them, and the caller settles the
+// claim by whether the start succeeded.
 // Satisfied by worktree integration code in the main server.
 type WorkStartHandler interface {
-	HandleWorkStart(ctx context.Context, w Work) error
+	HandleWorkStart(ctx context.Context, w Work, updates *PendingUpdates) error
 }
 
 // Normalize brings a work record read from disk up to the current model, and is

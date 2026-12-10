@@ -227,7 +227,7 @@ func TestBuildRestartMessage_ContainsBaseAndNudge(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := BuildKickoffMessage(tc.w)
-			restart := BuildRestartMessage(tc.w)
+			restart := BuildRestartMessage(tc.w, nil)
 
 			if !strings.Contains(restart, base) {
 				t.Error("restart message should contain the full kickoff base")
@@ -303,7 +303,7 @@ func TestBuildKickoffMessageWithSteps_NoSteps(t *testing.T) {
 	w := Work{ID: "t1", StoryID: "s1", AgentRoleID: testRoleID, Title: "T"}
 
 	msgWithoutSteps := BuildKickoffMessage(w)
-	msgWithEmptySteps := BuildKickoffMessageWithSteps(w, []string{}, 0)
+	msgWithEmptySteps := BuildKickoffMessageWithSteps(w, []string{}, 0, nil)
 
 	if msgWithoutSteps != msgWithEmptySteps {
 		t.Error("empty steps should produce same message as no steps")
@@ -314,7 +314,7 @@ func TestBuildKickoffMessageWithSteps_WithSteps(t *testing.T) {
 	w := Work{ID: "t1", StoryID: "s1", AgentRoleID: testRoleID, Title: "T"}
 	steps := []string{"Implement feature", "Write tests", "Update docs"}
 
-	msg := BuildKickoffMessageWithSteps(w, steps, 0)
+	msg := BuildKickoffMessageWithSteps(w, steps, 0, nil)
 
 	// Should contain base message
 	base := BuildKickoffMessage(w)
@@ -429,7 +429,7 @@ func TestBuildReopenMessage_ContainsBaseAndNudge(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := BuildKickoffMessage(tc.w)
-			reopen := BuildReopenMessage(tc.w)
+			reopen := BuildReopenMessage(tc.w, nil)
 
 			if !strings.Contains(reopen, base) {
 				t.Error("reopen message should contain the full kickoff base")
@@ -454,12 +454,16 @@ func TestEverySystemMessage_SpeaksTheCurrentVocabulary(t *testing.T) {
 	messages := map[string]string{}
 	for _, w := range []Work{story, task, job} {
 		prefix := string(w.Type())
-		messages[prefix+" kickoff"] = BuildKickoffMessageWithSteps(w, steps, 0)
-		messages[prefix+" restart"] = BuildRestartMessage(w)
+		messages[prefix+" kickoff"] = BuildKickoffMessageWithSteps(w, steps, 0, nil)
+		messages[prefix+" restart"] = BuildRestartMessage(w, nil)
 		messages[prefix+" auto_continue"] = BuildAutoContinuationMessage(w)
 		messages[prefix+" auto_continue with steps"] = BuildAutoContinuationMessageWithSteps(w, steps, 0)
 		messages[prefix+" step_advance"] = BuildStepAdvanceMessage(w, "Do B", 2, 2)
-		messages[prefix+" reopen"] = BuildReopenMessage(w)
+		messages[prefix+" reopen"] = BuildReopenMessage(w, nil)
+		messages[prefix+" work_updated"] = BuildWorkUpdatedMessage(w, PendingUpdates{
+			Title: ptr("T2"), Body: ptr("B2"),
+			Comments: []PendingComment{{Comment: Comment{ID: "c1", Body: "new"}}, {Comment: Comment{ID: "c2", Body: "edit"}, Edited: true}},
+		})
 	}
 	messages["child_question"] = BuildChildQuestionMessage(story, "Child", "c1", "sess-c1",
 		[]session.PendingQuestion{{RequestID: "req-1", Header: "Database", Question: "Which?"}})
@@ -543,7 +547,7 @@ func TestBuildChildCompletionMessage_TellsTheParentItsWaitIsGone(t *testing.T) {
 // A stopped story is told nothing while it is stopped — child closures included —
 // so the restart message is the only thing that can send it to look.
 func TestBuildRestartMessage_SendsAStoryToRereadItsTasks(t *testing.T) {
-	msg := BuildRestartMessage(Work{ID: "s1", AgentRoleID: testRoleID, Title: "S"})
+	msg := BuildRestartMessage(Work{ID: "s1", AgentRoleID: testRoleID, Title: "S"}, nil)
 
 	assertContains(t, msg, "While a story is stopped Pockode sends it nothing", "why re-reading is needed")
 	assertContains(t, msg, "task_list (story_id = this story's ID)", "how to re-read the tasks")
@@ -743,5 +747,70 @@ func TestBuildPockodeLeadSkill_ReadsTheBranchItself(t *testing.T) {
 	skill := BuildPockodeLeadSkill()
 	for _, want := range []string{"git branch --show-current", "detached", "ask the user", "into the branch you read at the start"} {
 		assertContains(t, skill, want, "reading the branch itself")
+	}
+}
+
+// The notice quotes only what changed, each thing as it is now, and says which
+// comments the agent is meeting for the first time.
+func TestBuildWorkUpdatedMessage_QuotesOnlyWhatChanged(t *testing.T) {
+	w := Work{ID: "t1", StoryID: "s1", AgentRoleID: testRoleID, Title: "T"}
+	msg := BuildWorkUpdatedMessage(w, PendingUpdates{
+		Body: ptr("Use Postgres."),
+		Comments: []PendingComment{
+			{Comment: Comment{ID: "c-new", Body: "fresh"}},
+			{Comment: Comment{ID: "c-old", Body: "revised"}, Edited: true},
+		},
+	})
+
+	for _, want := range []string{"Use Postgres.", "New comment (ID: c-new", "Edited comment (ID: c-old", "fresh", "revised"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("missing %q:\n%s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "### Title") {
+		t.Errorf("quoted a title nothing changed:\n%s", msg)
+	}
+	if strings.Contains(msg, "cut short") || strings.Contains(msg, "not shown here") {
+		t.Errorf("points at truncation that did not happen:\n%s", msg)
+	}
+	// A task has no tasks to wait for.
+	if strings.Contains(msg, "waiting for your tasks") {
+		t.Errorf("tells a task about a story's wait:\n%s", msg)
+	}
+}
+
+// Anything too long is cut short and the notice says where the rest is, so an
+// agent is never handed a partial text as if it were the whole.
+func TestBuildWorkUpdatedMessage_CutsLongTextShortAndSaysWhere(t *testing.T) {
+	w := Work{ID: "s1", AgentRoleID: testRoleID, Title: "S"}
+	long := strings.Repeat("é", updateTextLimit+1)
+	comments := make([]PendingComment, updateCommentLimit+2)
+	for i := range comments {
+		comments[i] = PendingComment{Comment: Comment{ID: "c" + strconv.Itoa(i), Body: "comment " + strconv.Itoa(i)}}
+	}
+	msg := BuildWorkUpdatedMessage(w, PendingUpdates{Body: &long, Comments: comments})
+
+	if strings.Contains(msg, long) || !strings.Contains(msg, strings.Repeat("é", updateTextLimit)+" "+truncationMark) {
+		t.Error("the long description was not cut at the limit")
+	}
+	if !strings.Contains(msg, "work_get") || !strings.Contains(msg, "work_comment_list") {
+		t.Errorf("no pointer to where the rest is:\n%s", msg)
+	}
+	// The newest are the ones quoted.
+	if strings.Contains(msg, "comment 0\n") || strings.Contains(msg, "comment 1\n") || !strings.Contains(msg, "comment "+strconv.Itoa(updateCommentLimit+1)) {
+		t.Errorf("quoted the wrong comments:\n%s", msg)
+	}
+	if !strings.Contains(msg, "2 earlier comments changed as well") {
+		t.Errorf("did not count the comments left out:\n%s", msg)
+	}
+}
+
+func TestBuildRestartMessage_CarriesTheChanges(t *testing.T) {
+	w := Work{ID: "s1", AgentRoleID: testRoleID, Title: "S"}
+	if msg := BuildRestartMessage(w, nil); strings.Contains(msg, "This work was updated") {
+		t.Errorf("a restart with no changes mentions some:\n%s", msg)
+	}
+	if msg := BuildRestartMessage(w, &PendingUpdates{Title: ptr("Renamed")}); !strings.Contains(msg, "Renamed") {
+		t.Errorf("the restart does not carry the change:\n%s", msg)
 	}
 }

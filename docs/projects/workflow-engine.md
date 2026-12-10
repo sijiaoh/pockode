@@ -110,11 +110,11 @@ and continue orchestration.
 ## The Work Engine
 
 `work.Engine` is the only thing that moves a work item without being asked to. It
-has eight inputs and no special cases beside them:
+has nine inputs and no special cases beside them:
 
 | Input | What it does |
 |---|---|
-| A turn ended | aborted → `stopped`; otherwise read in order — a question of its own leaves it alone, an *active* subtask's unanswered question earns its own nudge, a `child` wait leaves it alone, nothing at all earns the ordinary nudge; `stopped` once the shared allowance runs out |
+| A turn ended | aborted → `stopped`; otherwise read in order — changes made with `notify` that the agent has not been told of are sent as `work_updated` in place of anything else, spending no allowance and clearing no wait; a question of its own leaves it alone, an *active* subtask's unanswered question earns its own nudge, a `child` wait leaves it alone, nothing at all earns the ordinary nudge; `stopped` once the shared allowance runs out |
 | A user message | back to `active`, wait and nudges cleared |
 | A posted question was answered, by the user or by another agent (`question_answer`) | nudges cleared and a `stopped` work woken, the same either way; a `child` wait deliberately left standing — no subtask closed |
 | An agent posted a question | passed up to an *active* parent story as `child_question`, which clears nothing and is never retried; a story's own question goes to its watcher, if any, as `watched_story_question` |
@@ -122,6 +122,7 @@ has eight inputs and no special cases beside them:
 | A child work left `active` | a child that *closed*: tell an *active* parent and clear a `child` wait; a child that left any other way: clear a `child` wait nothing is left to end, and wake the parent to decide; a watched story closing or being stopped tells its watcher |
 | The session was deleted | → `stopped`; every story it was watching is released |
 | Server startup | `active` with no wait → `stopped` + comment; a work with an unanswered question is preserved; a work waiting on children is preserved only while one of them is still `active`, and otherwise `stopped` + comment |
+| A work was changed with `notify` | an `active` work with no turn under way is sent `work_updated` at once; a running turn gets it at its end (above); a work not `active` gets its changes with its next kickoff, restart or reopen |
 
 The full reasoning for each — including why a work with a question outstanding
 survives a restart and a driven one does not, why a stranded wait stops the work

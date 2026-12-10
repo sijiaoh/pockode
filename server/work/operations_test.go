@@ -15,11 +15,14 @@ type recordingStarter struct {
 	err    error
 	calls  int
 	gotCtx context.Context
+	// gotUpdates is the changes the last start was handed to carry.
+	gotUpdates *PendingUpdates
 }
 
-func (r *recordingStarter) HandleWorkStart(ctx context.Context, _ Work) error {
+func (r *recordingStarter) HandleWorkStart(ctx context.Context, _ Work, updates *PendingUpdates) error {
 	r.calls++
 	r.gotCtx = ctx
+	r.gotUpdates = updates
 	return r.err
 }
 
@@ -28,7 +31,9 @@ type recordingNotifier struct {
 	advanced []Work
 }
 
-func (n *recordingNotifier) NotifyReopen(w Work)   { n.reopened = append(n.reopened, w) }
+func (n *recordingNotifier) NotifyReopen(w Work, _ *PendingUpdates) {
+	n.reopened = append(n.reopened, w)
+}
 func (n *recordingNotifier) NotifyStepDone(w Work) { n.advanced = append(n.advanced, w) }
 
 func TestOperations_StartWork_ClaimsAndReturnsWork(t *testing.T) {
@@ -98,7 +103,7 @@ func TestOperations_StartWork_MissingRole(t *testing.T) {
 	store := newTestStore(t)
 	w := createStory(t, store, "No role")
 	empty := ""
-	if err := store.Update(context.Background(), w.ID, UpdateFields{AgentRoleID: &empty}); err != nil {
+	if err := store.Update(context.Background(), w.ID, UpdateFields{AgentRoleID: &empty}, false); err != nil {
 		t.Fatal(err)
 	}
 	ops := NewOperations(store, &recordingStarter{}, nil, nil)

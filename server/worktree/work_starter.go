@@ -31,7 +31,7 @@ func NewWorkStarter(wm *Manager, ars agentrole.Store, ss *settings.Store) *WorkS
 // work item that has already been claimed (status=active, sessionID set).
 // If a session with the same ID already exists (restart case), it skips
 // session creation and sends a restart message instead.
-func (s *WorkStarter) HandleWorkStart(ctx context.Context, w work.Work) error {
+func (s *WorkStarter) HandleWorkStart(ctx context.Context, w work.Work, updates *work.PendingUpdates) error {
 	if w.AgentRoleID == "" {
 		return fmt.Errorf("work %s has no agent_role_id", w.ID)
 	}
@@ -60,9 +60,9 @@ func (s *WorkStarter) HandleWorkStart(ctx context.Context, w work.Work) error {
 		// Deliberately not re-applying the role's engine: a session owns its own
 		// agent, model and effort from the moment it is created, and editing the
 		// role afterwards must not reach back into conversations already running.
-		return s.sendRestart(ctx, wt, w, role.Steps)
+		return s.sendRestart(ctx, wt, w, role.Steps, updates)
 	}
-	return s.createAndSendKickoff(ctx, wt, w, role)
+	return s.createAndSendKickoff(ctx, wt, w, role, updates)
 }
 
 // engineSource names the places a session's rejected engine has to be fixed.
@@ -77,8 +77,8 @@ func engineSource(role agentrole.AgentRole, resolved session.Engine) string {
 	return source
 }
 
-func (s *WorkStarter) sendRestart(ctx context.Context, wt *Worktree, w work.Work, steps []string) error {
-	msg := work.BuildRestartMessage(w)
+func (s *WorkStarter) sendRestart(ctx context.Context, wt *Worktree, w work.Work, steps []string, updates *work.PendingUpdates) error {
+	msg := work.BuildRestartMessage(w, updates)
 	meta := work.NewMessageMeta(w, w.CurrentStep+1, len(steps))
 	if err := wt.ChatClient.SendSystemMessage(ctx, w.SessionID, msg, work.MessageSubtypeRestart, meta); err != nil {
 		return fmt.Errorf("send restart message: %w", err)
@@ -86,7 +86,7 @@ func (s *WorkStarter) sendRestart(ctx context.Context, wt *Worktree, w work.Work
 	return nil
 }
 
-func (s *WorkStarter) createAndSendKickoff(ctx context.Context, wt *Worktree, w work.Work, role agentrole.AgentRole) error {
+func (s *WorkStarter) createAndSendKickoff(ctx context.Context, wt *Worktree, w work.Work, role agentrole.AgentRole, updates *work.PendingUpdates) error {
 	steps := role.Steps
 	defaults := s.settingsStore.Get()
 
@@ -109,7 +109,7 @@ func (s *WorkStarter) createAndSendKickoff(ctx context.Context, wt *Worktree, w 
 	}
 
 	// Include first step in kickoff message if agent role has steps
-	msg := work.BuildKickoffMessageWithSteps(w, steps, w.CurrentStep)
+	msg := work.BuildKickoffMessageWithSteps(w, steps, w.CurrentStep, updates)
 	meta := work.NewMessageMeta(w, w.CurrentStep+1, len(steps))
 	if err := wt.ChatClient.SendSystemMessage(ctx, w.SessionID, msg, work.MessageSubtypeKickoff, meta); err != nil {
 		if delErr := wt.SessionStore.Delete(ctx, w.SessionID); delErr != nil {

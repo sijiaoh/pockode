@@ -69,7 +69,7 @@ type SessionTerminator interface {
 const DefaultMaxNudges = 3
 
 // Engine drives work items. It is the only thing that moves a work item without
-// being told to by a person or by an agent, and it has exactly eight inputs:
+// being told to by a person or by an agent, and it has exactly nine inputs:
 //
 //   - HandleTurnEnded — a turn of the work's session settled.
 //   - HandleUserMessage — the user handed the session something to go on.
@@ -85,6 +85,8 @@ const DefaultMaxNudges = 3
 //     closing or stopping is read off the same event.
 //   - OnSessionDeleted — the work's session, or a story's watcher, was deleted.
 //   - RecoverStartup — the server started with work left over from a previous run.
+//   - OnWorkChange / OnCommentChange (a notified change) — someone changed an
+//     active work in a way its agent is to be told of (Store.ClaimPendingUpdates).
 //
 // There are no other triggers and no special cases beside them. What the old
 // AutoResumer and StatusSyncer did with process state changes is gone: a process
@@ -426,7 +428,9 @@ const authFailedComment = "Stopped automatically: the agent's CLI couldn't authe
 // by the death of the process carrying it. Carrying on is the one thing nobody
 // asked for, so the work stops.
 //
-// A turn that completed or failed is read off three things, in this order:
+// A turn that completed or failed first delivers any changes to the work its
+// agent is to be told of (deliverUpdates), and is otherwise read off three
+// things, in this order:
 //
 //  1. This session's own unanswered questions. One is enough to leave the work
 //     alone: the agent asked and stopped, and the answer is what carries on
@@ -492,6 +496,15 @@ func (e *Engine) HandleTurnEnded(sessionID string, outcome session.TurnOutcome) 
 	// an answer either, and a nudge would only buy another identical failure.
 	if outcome == session.OutcomeAuthFailed {
 		e.stop(w.ID, "authentication failed", authFailedComment)
+		return
+	}
+
+	// Ahead of everything that reads what the agent left behind: whatever it
+	// was doing, it has not been told what changed while it did it, and the
+	// notice starts the turn a nudge would have — without spending the
+	// allowance, since the agent going quiet is not what it is about, and
+	// without touching a wait, since nothing it was waiting for has happened.
+	if e.deliverUpdates(*w) {
 		return
 	}
 
@@ -971,9 +984,10 @@ func agentResolver(q agent.SettledQuestion) *agent.QuestionResolver {
 
 // --- Input 6: a child work left active ---
 
-// OnWorkChange implements OnChangeListener. Two things are read off a work
+// OnWorkChange implements OnChangeListener. Three things are read off a work
 // changing: a child leaving active, which its parent may have to be told about,
-// and a work leaving active, which takes its session's lease away.
+// a work leaving active, which takes its session's lease away, and an active
+// work changed with notify, whose agent may have to be told (input 9).
 func (e *Engine) OnWorkChange(event ChangeEvent) {
 	// A work is born open with no session and nothing to report, so a create is
 	// news to nobody.
@@ -984,6 +998,13 @@ func (e *Engine) OnWorkChange(event ChangeEvent) {
 	if event.Op == OperationUpdate {
 		e.enforceSessionLease(child)
 		e.notifyWatcherOfEnd(event)
+		// Only a work that was already active: one that just became active
+		// is being started, restarted or reopened, and that message carries
+		// its changes — or, woken by a person's message, the turn it starts
+		// ends into deliverUpdates.
+		if event.PrevStatus == StatusActive && child.Status == StatusActive {
+			e.goFollowUp(func() { e.deliverUpdatesNow(child.ID) })
+		}
 	}
 	// A missing resolver is deliberately *not* checked here. It used to be, and
 	// it silently dropped every event that arrived before the resolver was
@@ -1536,6 +1557,132 @@ func (e *Engine) recoverStrandedWaits() {
 	}
 }
 
+// --- Input 9: a notified change ---
+
+// OnCommentChange implements OnCommentChangeListener: a comment added or
+// edited with notify may be news for the agent running its work.
+func (e *Engine) OnCommentChange(event CommentEvent) {
+	workID := event.Comment.WorkID
+	e.goFollowUp(func() { e.deliverUpdatesNow(workID) })
+}
+
+// deliverUpdatesNow tells an active work's agent what changed, unless a turn
+// of its is under way — then the turn's end does (HandleTurnEnded), so an
+// agent hears of changes at most once a turn, and every change made during
+// one arrives together. A work the engine is not driving is told nothing:
+// starting, restarting or reopening it carries its changes instead.
+//
+// Called for every change to an active work and every comment, notified or
+// not; the store's pending state is what says whether there is anything to
+// tell.
+func (e *Engine) deliverUpdatesNow(workID string) {
+	pending, err := e.store.HasPendingUpdates(workID)
+	if err != nil || !pending {
+		return
+	}
+	w, found, err := e.store.Get(workID)
+	if err != nil {
+		slog.Warn("failed to read a work to tell its agent of changes", "workId", workID, "error", err)
+		return
+	}
+	if !found || w.Status != StatusActive || w.SessionID == "" {
+		return
+	}
+	if e.turnUnderWay(w) {
+		return
+	}
+	e.deliverUpdates(w)
+}
+
+// turnUnderWay reports whether w's session is in a turn that will end into
+// HandleTurnEnded and is not to be interrupted before then: one running, or
+// one held by a permission request, which refuses every message anyway. A
+// turn parked on background work is not — a message is what it is waiting
+// for to go on — and neither is a session idle on its questions or on its
+// subtasks.
+//
+// A session that cannot be read counts as under way: the changes stay pending
+// for its next turn end, where they are delivered without reading anything.
+func (e *Engine) turnUnderWay(w Work) bool {
+	turn, err := e.sessionTurn(w.Worktree, w.SessionID)
+	if err != nil {
+		slog.Warn("could not read a session's turn to tell it of changes; leaving them for its turn end",
+			"workId", w.ID, "sessionId", w.SessionID, "worktree", w.Worktree, "error", err)
+		return true
+	}
+	if turn.Phase == session.PhaseRunning {
+		return true
+	}
+	for _, b := range turn.Blockers {
+		if b.Kind == session.BlockerPermission {
+			return true
+		}
+	}
+	return false
+}
+
+// deliverUpdates sends w's agent a work_updated notice of everything changed
+// with notify that it has not been told of, and reports whether a notice is
+// on its way: this one, or another delivery's already in flight. Either starts
+// a turn, which is what a turn-end caller needs to know to send nothing more.
+//
+// The store's claim is what keeps two deliveries from carrying one change,
+// and the settle is what keeps a failed send from losing it: undelivered,
+// everything stays pending for the next turn end or the next start. Changes
+// made while the notice was being sent stay pending too, and are not chased
+// here — the notice started a turn, and they are for that turn's end.
+func (e *Engine) deliverUpdates(w Work) bool {
+	u, ok, err := e.store.ClaimPendingUpdates(e.ctx, w.ID)
+	if errors.Is(err, ErrUpdatesInFlight) {
+		return true
+	}
+	if err != nil {
+		if e.ctx.Err() == nil {
+			slog.Warn("failed to claim a work's changes for its agent", "workId", w.ID, "error", err)
+		}
+		return false
+	}
+	if !ok {
+		return false
+	}
+
+	// Settled even while shutting down: an unsettled claim holds the work's
+	// changes until the server restarts.
+	delivered := false
+	defer func() {
+		if _, err := e.store.SettlePendingUpdates(context.WithoutCancel(e.ctx), u, delivered); err != nil {
+			slog.Warn("failed to record a delivery of a work's changes; they may be told again",
+				"workId", w.ID, "delivered", delivered, "error", err)
+		}
+	}()
+
+	sender, release, ok := e.resolveSender(w.Worktree)
+	if !ok {
+		slog.Warn("could not reach a work's agent with its changes; they stay pending",
+			"workId", w.ID, "sessionId", w.SessionID)
+		return false
+	}
+	defer release()
+
+	// The claim read the title as it is now; w may predate it.
+	if u.Title != nil {
+		w.Title = *u.Title
+	}
+	msg := BuildWorkUpdatedMessage(w, u)
+	meta := NewMessageMeta(w, w.CurrentStep+1, e.stepCount(w))
+	if err := sender.SendSystemMessage(e.ctx, w.SessionID, msg, MessageSubtypeWorkUpdated, meta); err != nil {
+		if e.ctx.Err() == nil {
+			slog.Warn("failed to tell a work's agent of changes; they stay pending",
+				"workId", w.ID, "sessionId", w.SessionID, "error", err)
+		}
+		return false
+	}
+	delivered = true
+	slog.Info("work changes sent to its agent", "workId", w.ID, "sessionId", w.SessionID,
+		"title", u.Title != nil, "body", u.Body != nil, "comments", len(u.Comments))
+	return true
+}
+
 // --- Follow-ups requested by the command path ---
 
 // NotifyStepDone sends the next-step prompt after an in-process step advance.
@@ -1553,12 +1700,17 @@ func (e *Engine) NotifyStepDone(w Work) {
 	e.goFollowUp(func() { e.sendStepAdvance(w, sp) })
 }
 
-// NotifyReopen sends the reopen message after an in-process work_reopen.
-func (e *Engine) NotifyReopen(w Work) {
-	if e.getResolver() == nil || w.SessionID == "" {
+// NotifyReopen sends the reopen message after an in-process work_reopen,
+// carrying the work's changes the caller claimed for it.
+func (e *Engine) NotifyReopen(w Work, updates *PendingUpdates) {
+	if e.getResolver() == nil || w.SessionID == "" || !e.enter() {
+		settleForMessage(context.WithoutCancel(e.ctx), e.store, updates, false)
 		return
 	}
-	e.goFollowUp(func() { e.sendReopen(w) })
+	go func() {
+		defer e.leave()
+		e.sendReopen(w, updates)
+	}()
 }
 
 func (e *Engine) sendStepAdvance(w Work, sp StepProvider) {
@@ -1593,16 +1745,20 @@ func (e *Engine) sendStepAdvance(w Work, sp StepProvider) {
 	slog.Info("step advance message sent", "workId", w.ID, "sessionId", w.SessionID, "step", w.CurrentStep+1, "totalSteps", len(steps))
 }
 
-func (e *Engine) sendReopen(w Work) {
+func (e *Engine) sendReopen(w Work, updates *PendingUpdates) {
 	sender, release, ok := e.resolveSender(w.Worktree)
+	settleCtx := context.WithoutCancel(e.ctx)
 	if !ok {
+		settleForMessage(settleCtx, e.store, updates, false)
 		return
 	}
 	defer release()
 
-	msg := BuildReopenMessage(w)
+	msg := BuildReopenMessage(w, updates)
 	meta := NewMessageMeta(w, w.CurrentStep+1, e.stepCount(w))
-	if err := sender.SendSystemMessage(e.ctx, w.SessionID, msg, MessageSubtypeReopen, meta); err != nil {
+	err := sender.SendSystemMessage(e.ctx, w.SessionID, msg, MessageSubtypeReopen, meta)
+	settleForMessage(settleCtx, e.store, updates, err == nil)
+	if err != nil {
 		if e.ctx.Err() != nil {
 			return
 		}
@@ -1629,7 +1785,7 @@ func (e *Engine) stop(workID, reason, comment string) {
 	if comment == "" {
 		return
 	}
-	if _, err := e.store.AddComment(e.ctx, workID, comment); err != nil {
+	if _, err := e.store.AddComment(e.ctx, workID, comment, false); err != nil {
 		if e.ctx.Err() == nil {
 			slog.Warn("failed to explain why work was stopped", "workId", workID, "error", err)
 		}

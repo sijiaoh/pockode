@@ -359,7 +359,7 @@ func TestUpdate_Title(t *testing.T) {
 	story := createStory(t, s, "Old")
 
 	newTitle := "New"
-	if err := s.Update(context.Background(), story.ID, UpdateFields{Title: &newTitle}); err != nil {
+	if err := s.Update(context.Background(), story.ID, UpdateFields{Title: &newTitle}, false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1218,7 +1218,7 @@ func TestListener_Events(t *testing.T) {
 	}
 
 	newTitle := "Updated"
-	s.Update(context.Background(), story.ID, UpdateFields{Title: &newTitle})
+	s.Update(context.Background(), story.ID, UpdateFields{Title: &newTitle}, false)
 	if len(events) != 2 || events[1].Op != OperationUpdate {
 		t.Fatalf("expected update event, got %d events", len(events))
 	}
@@ -1332,7 +1332,7 @@ func TestConcurrent_UpdateSameWork(t *testing.T) {
 	for i := 0; i < n; i++ {
 		go func(i int) {
 			title := fmt.Sprintf("Title %d", i)
-			errs <- s.Update(context.Background(), story.ID, UpdateFields{Title: &title})
+			errs <- s.Update(context.Background(), story.ID, UpdateFields{Title: &title}, false)
 		}(i)
 	}
 
@@ -1401,7 +1401,7 @@ func TestConcurrent_MixedOperations(t *testing.T) {
 		go func(i int) {
 			defer func() { done <- struct{}{} }()
 			title := fmt.Sprintf("Story v%d", i)
-			s.Update(context.Background(), story.ID, UpdateFields{Title: &title})
+			s.Update(context.Background(), story.ID, UpdateFields{Title: &title}, false)
 		}(i)
 	}
 
@@ -1503,7 +1503,7 @@ func TestAddComment(t *testing.T) {
 	s := newTestStore(t)
 	story := createStory(t, s, "S")
 
-	c, err := s.AddComment(context.Background(), story.ID, "hello")
+	c, err := s.AddComment(context.Background(), story.ID, "hello", false)
 	if err != nil {
 		t.Fatalf("AddComment: %v", err)
 	}
@@ -1520,7 +1520,7 @@ func TestAddComment(t *testing.T) {
 
 func TestAddComment_WorkNotFound(t *testing.T) {
 	s := newTestStore(t)
-	_, err := s.AddComment(context.Background(), "nonexistent", "hello")
+	_, err := s.AddComment(context.Background(), "nonexistent", "hello", false)
 	if err == nil {
 		t.Fatal("expected error for nonexistent work")
 	}
@@ -1535,8 +1535,8 @@ func TestListComments(t *testing.T) {
 		t.Fatalf("expected empty list, got %d", len(comments))
 	}
 
-	s.AddComment(context.Background(), story.ID, "first")
-	s.AddComment(context.Background(), story.ID, "second")
+	s.AddComment(context.Background(), story.ID, "first", false)
+	s.AddComment(context.Background(), story.ID, "second", false)
 
 	comments, _ = s.ListComments(story.ID)
 	if len(comments) != 2 {
@@ -1552,8 +1552,8 @@ func TestListComments_FilterByWorkID(t *testing.T) {
 	story1 := createStory(t, s, "S1")
 	story2 := createStory(t, s, "S2")
 
-	s.AddComment(context.Background(), story1.ID, "on s1")
-	s.AddComment(context.Background(), story2.ID, "on s2")
+	s.AddComment(context.Background(), story1.ID, "on s1", false)
+	s.AddComment(context.Background(), story2.ID, "on s2", false)
 
 	comments, _ := s.ListComments(story1.ID)
 	if len(comments) != 1 || comments[0].Body != "on s1" {
@@ -1566,7 +1566,7 @@ func TestComments_Persistence(t *testing.T) {
 
 	s1, _ := NewFileStore(dir)
 	story := createStory(t, s1, "S")
-	s1.AddComment(context.Background(), story.ID, "persisted")
+	s1.AddComment(context.Background(), story.ID, "persisted", false)
 
 	s2, err := NewFileStore(dir)
 	if err != nil {
@@ -1583,9 +1583,9 @@ func TestUpdateComment(t *testing.T) {
 	s := newTestStore(t)
 	story := createStory(t, s, "S")
 
-	c, _ := s.AddComment(context.Background(), story.ID, "original")
+	c, _ := s.AddComment(context.Background(), story.ID, "original", false)
 
-	updated, err := s.UpdateComment(context.Background(), c.ID, "edited")
+	updated, err := s.UpdateComment(context.Background(), c.ID, "edited", false)
 	if err != nil {
 		t.Fatalf("UpdateComment: %v", err)
 	}
@@ -1607,7 +1607,7 @@ func TestUpdateComment(t *testing.T) {
 
 func TestUpdateComment_NotFound(t *testing.T) {
 	s := newTestStore(t)
-	_, err := s.UpdateComment(context.Background(), "nonexistent", "text")
+	_, err := s.UpdateComment(context.Background(), "nonexistent", "text", false)
 	if err != ErrCommentNotFound {
 		t.Errorf("expected ErrCommentNotFound, got %v", err)
 	}
@@ -1618,8 +1618,8 @@ func TestUpdateComment_Persistence(t *testing.T) {
 
 	s1, _ := NewFileStore(dir)
 	story := createStory(t, s1, "S")
-	c, _ := s1.AddComment(context.Background(), story.ID, "original")
-	s1.UpdateComment(context.Background(), c.ID, "persisted edit")
+	c, _ := s1.AddComment(context.Background(), story.ID, "original", false)
+	s1.UpdateComment(context.Background(), c.ID, "persisted edit", false)
 
 	s2, err := NewFileStore(dir)
 	if err != nil {

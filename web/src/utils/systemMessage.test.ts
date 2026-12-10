@@ -83,6 +83,15 @@ describe("workEventWording", () => {
 		).toEqual({ label: "Question settled", summary: "Watched story" });
 	});
 
+	// Changes to the work the message went to: its own title is what the line
+	// is about.
+	it("names the updated work", () => {
+		expect(workEventWording("work_updated", { title: "Ship it" })).toEqual({
+			label: "Updated",
+			summary: "Ship it",
+		});
+	});
+
 	it("leaves an auto-continue's summary blank", () => {
 		expect(workEventWording("auto_continue", { title: "Ship it" })).toEqual({
 			label: "Continued",

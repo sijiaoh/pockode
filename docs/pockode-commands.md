@@ -206,19 +206,14 @@ with `git branch --show-current` — the branch finished stories are merged into
 — and stop and ask the user if HEAD is detached; split the agreed work into
 stories sized as single units; create each with a role from `agent_role_list`
 filtered to `work_type` `story`; start each with `story_start`, with `watch`
-set and a new worktree; leave the stories' tasks alone; do not edit or comment
-on a story once it has started; answer a story's questions when the discussion
-or the project settles them, and otherwise leave them, since the user is
-already being asked; merge each closed story into the branch; release with
-`story_unwatch` a story it no longer needs to follow before it closes —
+set and a new worktree; leave the stories' tasks alone; answer a story's
+questions when the discussion or the project settles them, and otherwise leave
+them, since the user is already being asked; merge each closed story into the
+branch; release with `story_unwatch` a story it no longer needs to follow
+before it closes —
 dropped, or taken over by the user — finding its watches through
 `story_list`'s `watched` if it has lost track; report when all are merged. The
 template itself is the source of truth, and this summary does not replace it.
-
-**Rule 5 is temporary.** A running story is not told when its title or body
-changes or a comment is added, so the rule forbids doing either. A TODO next to
-the template says to remove it once a running story is notified of such
-changes.
 
 ### Known limitation: the rules live only in the lead's context
 
