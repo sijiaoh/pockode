@@ -76,6 +76,7 @@ type AgentEvent interface {
 | Message | `message` (user-typed or system-driven; persisted + broadcast) | No |
 | Read point | `message_ingested` (the agent has taken in a message sent mid-turn) | No |
 | Message ending | `message_discarded` (a Stop threw away a message the agent had not read) | No |
+| Peer message | `peer_message` (another agent's message the CLI took in by itself; Claude only) | No |
 | Turn | `turn_started` (a turn opened; written by Pockode, never by an agent) | No |
 
 Terminal events end the current message response. Non-terminal events are appended to the active assistant message.
@@ -205,7 +206,7 @@ The `message` event covers both messages a user types and the automatic prompts 
 
 | Field | Meaning |
 |-------|---------|
-| `Origin` | `""`/`"user"` = user-typed; `"system"` = Pockode system automation (currently the Work system); `"agent"` = another agent's answer to a posted question (`question_answer`) |
+| `Origin` | `""`/`"user"` = user-typed; `"system"` = Pockode system automation (currently the Work system); `"agent"` = another agent's answer to a posted question (`question_answer`). A message another agent sends through the CLI itself is not a `message` at all but a [`peer_message`](#a-message-from-another-agent-peer_message) |
 | `Subtype` | For system messages, which prompt produced it (`kickoff`, `restart`, …, and a permission reviewer's `permission_review` / `permission_review_nudge`) — an `agent.MessageSubtype`, whose values the sending packages declare |
 | `Meta` | For system messages, a `{work_id, work_type, title, step?, child?}` summary the UI renders from instead of the prompt body |
 
@@ -306,6 +307,60 @@ questions can put them back on the unanswered list — live state, not a record
 Transcripts written before this record existed carry a `warning` with
 `code: "message_discarded"` and an excerpt instead; it names no message and is
 drawn as the plain warning it is.
+
+#### A Message From Another Agent (`peer_message`)
+
+Another agent can put a message into a Claude session without going through
+Pockode: a background subagent or a teammate calling `SendMessage`, or another
+session reaching this one through cross-session messaging. The CLI folds it in
+by itself and replays it under `--replay-user-messages` as a `user` frame whose
+`origin.kind` is `"peer"`; that replay becomes this record
+(`server/agent/claude/peer_message.go`, `agent.PeerMessageEvent`):
+
+| Field | Meaning |
+|---|---|
+| `name` | The sender's display name as the CLI normalized it; may be absent |
+| `from` | The address the sender gave for replies. Sender-authored and forgeable, so never shown as a verified identity; a fallback label when `name` is absent |
+| `body` | The message with the CLI's envelope stripped, byte-exact with what the model read — Markdown |
+| `content` | The message as delivered, envelope and all, set only when there is no `body` (several messages coalesced into one delivery, an older sender). Kept unparsed: the envelope's format is the CLI's |
+| `sender_task_id` | The CLI task id of a subagent or teammate sender; absent for another session |
+| `observed_at` | When Pockode received it (`agent.ObserveAt`, [code/agent-integration.md](code/agent-integration.md#history-records-and-live-events)) |
+
+**Why a record of its own, not a `message` with origin `"agent"`.** The other
+origins are all one thing — text Pockode sent the agent — and everything a
+`message` record carries follows from that: it opens or joins a turn on the send
+path (a `prompt` turn, named by `turn_started`), waits to be read
+(`message_ingested`), can be thrown away by a Stop (`message_discarded`), and
+offers resend and fork. None of it holds for a peer message. The CLI had already
+taken it in before Pockode heard of it, so it is read on arrival, nothing can
+discard it, and resending it would forge another agent's words under the user's
+name. Recorded as a `message`, it would have to be exempted from the opener,
+queued, read and discarded logic and from both actions, one check each — and a
+check forgotten anywhere would treat it as something the user sent. As its own
+record it simply takes part in none of that: it is something the agent's side of
+the conversation received.
+
+**It opens a turn the way output does.** The CLI starts a turn for a peer
+message sent to an idle session by itself, so `peer_message` is in
+`ActivatesSession`
+([why](code/agent-integration.md#why-activatessession-is-not-indicatesagentactivity)):
+while idle it opens an `output` turn and lands inside it, ahead of that turn's output,
+and it ends a background wait — which is what a subagent messaging its parent
+does. Mid-turn it opens nothing and is drawn where it arrived. Only a
+main-thread message counts: a peer replay naming a `parent_tool_use_id` (never
+observed) is dropped with a log line, since it would open a main turn the CLI
+never runs.
+
+**How it is drawn.** As a part inside the assistant bubble where it arrived,
+never as a user row, so a turn it opened begins its bubble with it and one that
+arrives mid-turn does not split the reply. It shares the block of
+[an answer another agent gave](answering-ui.md#an-answer-another-agent-gave)
+(`AgentAuthoredBlock` in `web/src/components/Chat/MessageItem.tsx`), headed
+*Message from another agent calling itself "{name}"* — the name quoted as the
+claim it is — or just *Message from another agent*. A `body` renders as
+Markdown; a `content` is shown verbatim. It has no actions, and the reply's Copy
+leaves it out. `sender_task_id` is not linked to the subagent's row: nothing on
+the client maps a CLI task id to one.
 
 #### Questions and Their Answers
 

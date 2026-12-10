@@ -234,9 +234,17 @@ client.
 Claude replays more than Pockode's messages — its own reminders
 (`isSynthetic`), and messages that reached it from elsewhere (an `origin`:
 another agent, a task notification). Pockode is the only writer to stdin and
-sends with neither, so a replay counts only when it carries neither flag and its
-uuid is one this session sent and has not yet seen read (`unreadMessages`).
-Every other replay is dropped without a word, and none is ever shown as output.
+sends with neither, so a replay counts as a read point only when it carries
+neither flag and its uuid is one this session sent and has not yet seen read
+(`unreadMessages`). One other replay is kept: an `origin` of kind `"peer"` is
+another agent's message, recorded as a `peer_message`
+([agent-event.md](../agent-event.md#a-message-from-another-agent-peer_message))
+and never taken as a read point. Every other replay is dropped without a word.
+A replay too large to read whole still yields a read point when its uuid
+survives; one whose surviving tail carries an `origin` becomes a
+`scanner_buffer_overflow` warning instead, because it may have been a peer
+message the user is owed a word about, and the origin's kind can sit outside
+that tail, so any origin counts.
 An id leaves `unreadMessages` when it is echoed or when a Stop's `cancelled`
 list names it ([Stop Ends the Background Work Too](#stop-ends-the-background-work-too)),
 so a message is read or discarded, never both. The set's lock guards the ids
@@ -385,8 +393,12 @@ itself rather than a symmetric pair of risks: over-including in
 is not over, while over-including in `IndicatesAgentActivity` costs nothing.
 So `command_output` and `raw` are in `ActivatesSession` despite being
 borderline — neither can come from a turn that never started — while `system`,
-borderline in the other direction, is not. `IndicatesAgentActivity` is written as
-the union (`system || tool_activity || thinking_delta || plan || ActivatesSession()`)
+borderline in the other direction, is not. `peer_message` is in it although the
+agent did not write it: it is in the agent's conversation the moment the CLI
+reports it, and the CLI starts a turn for one sent to an idle session, so it has
+to be able to open that turn and end a background wait.
+`IndicatesAgentActivity` is written as the union
+(`system || tool_activity || thinking_delta || plan || ActivatesSession()`)
 rather than as a second literal list, so a future output event type added to one
 cannot silently go missing from the other. The named types are named rather than
 derived:
@@ -914,8 +926,8 @@ progress ([Subagent threads](#subagent-threads)).
 Arrival times are
 recorded separately, as what they are: `ObservedAt` is when the server saw a
 `tool_call`, `tool_result`, `permission_response`, `done`, `interrupted`,
-`process_ended`, `error` or `message_ingested` arrive (or wrote one it
-synthesized), stamped once where the event enters a session (`agent.ObserveAt`,
+`process_ended`, `error`, `message_ingested` or `peer_message` arrive (or wrote
+one it synthesized), stamped once where the event enters a session (`agent.ObserveAt`,
 called by `process.Process` for the agent's events and by `chat.Client` for a
 permission answer) so the stored and
 the broadcast record carry the same moment. A `message` record carries one too,
@@ -2384,7 +2396,7 @@ recording one is precisely what stops a session being unstarted.
 |-------------|-----------------|-------------|
 | `assistant` | `message.model` is `<synthetic>` | `WarningEvent` (the CLI's own notice, not the agent — [why](#why-activatessession-is-not-indicatesagentactivity)) |
 | `assistant` | anything else | `TextEvent` + `ToolCallEvent` + `ThinkingEvent` (a `thinking` / `redacted_thinking` block — see [Thinking](#thinking)) |
-| `user` | `isReplay: true` | `MessageIngestedEvent` for an echo of Pockode's own unread message, nothing for any other — handled before the parser ([The Read Point](#the-read-point)) |
+| `user` | `isReplay: true` | `MessageIngestedEvent` for an echo of Pockode's own unread message, `PeerMessageEvent` for `origin.kind` `"peer"`, nothing for any other — handled before the parser ([The Read Point](#the-read-point)) |
 | `user` | anything else | `ToolResultEvent` |
 | `result` | any | `InterruptedEvent`, `ErrorEvent`, or `DoneEvent` (see below) |
 | `control_request` | `can_use_tool`, `tool_name` is `AskUserQuestion` | `WarningEvent` + a `deny` that does not interrupt ([why](#refusing-the-clis-own-question)) |
@@ -2505,7 +2517,8 @@ turn nobody was running, with the reaper needing a hole cut in it to avoid killi
 tasks. The event is recorded like any other, so the wait is visible
 in the transcript where it happened.
 
-**Only content ends the wait.** `SignalOutput` — text, a tool call — and
+**Only content ends the wait.** `SignalOutput` — text, a tool call, another
+agent's message (a subagent messaging its parent brings the turn back) — and
 `SignalToolResult` — a result — clear the blocker, because content is the only
 proof the CLI resumed. A `system`
 frame does not, and that exclusion is load-bearing rather than cautious: the
@@ -3660,15 +3673,17 @@ put the call's whole runtime into the next thinking.
 What does *not* move it is as deliberate:
 
 - **A message sent into a running turn.** Sending it moves nothing: a thinking
-  under way when it was sent goes on regardless. Nor does its read point
+  under way when it was sent goes on regardless. Another agent's message
+  arriving mid-turn moves nothing for the same reason. Nor does its read point
   ([The Read Point](#the-read-point)), which is the transcript's boundary and
   not something the agent said.
 - **Background work finishing while the turn runs.** Its result is nothing the
   agent said. Only when the turn is parked does that result start the clock,
   because there it is what brings the turn back.
 - **The time a turn is over or parked.** An ending clears the main thread's
-  start, and so does parking, so what follows begins from a message or from the
-  result that ends the wait. The one exception is a message sent after the
+  start, and so does parking, so what follows begins from a message — Pockode's,
+  or another agent's that the CLI opened the turn for — or from the result that
+  ends the wait. The one exception is a message sent after the
   turn's last output that the ending had not answered — the CLI had finished
   before it arrived — which opens the next turn, so its send time is kept and
   that turn counts as running. Not after Stop, which may have discarded it with

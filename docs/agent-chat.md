@@ -470,8 +470,8 @@ repaired.
 - **An item is `{id, kind, seq?, last_seq?, <kind>: payload}`**, the payload under
   the field named after its kind: `message`, `text`, `thinking`, `tool`,
   `question`, `plan`, `read`, `system`, `warning`, `error`, `raw`,
-  `command_output`. The shapes are the `projection.PageItem` family
-  ([`server/projection/page.go`](../server/projection/page.go)). Not items: a
+  `command_output`, `peer_message`. The shapes are the `projection.PageItem`
+  family ([`server/projection/page.go`](../server/projection/page.go)). Not items: a
   turn's ending (`done`, `interrupted`, `process_ended` are its `turn`; an
   `error` is both an item and the turn's outcome), a `turn_started`, a
   `background_wait`, and the records that settle an item, which are folded
