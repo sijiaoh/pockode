@@ -262,10 +262,12 @@ is one the other admits. `child` is the only wait there is, so this check has
 nothing else to cover: a question needs none of it, because nothing about it is
 on the work record and a person can always be asked.
 
-**The engine has eight inputs and no special cases beside them**: a turn ended,
+**The engine has nine inputs and no special cases beside them**: a turn ended,
 a user handed the session something to go on, a posted question was answered, an
 agent posted one, a posted question stopped waiting, a child work left `active`,
-a session was deleted, the server started. Everything the old `AutoResumer` and
+a session was deleted, the server started, and a work was changed with
+`notify` — which reaches its agent at a turn boundary, never mid-turn
+([code/work-system.md](code/work-system.md#input-9-a-notified-change)). Everything the old `AutoResumer` and
 `StatusSyncer` did with process state changes turned out to be a rule about a
 turn ending, which is what the engine reads instead.
 
@@ -560,6 +562,6 @@ reader recognises a decision rather than a gap.
 |---|---|
 | [lifecycle-ui.md](lifecycle-ui.md) | The presentation layer: the eight activities, the attention strip, unanswered questions as a second dimension, work list grouping, button rules |
 | [code/agent-integration.md](code/agent-integration.md) | The process and session layers in code: the reducer, the lease table, expiry records, retirement, restart repair, and both CLI adapters |
-| [code/work-system.md](code/work-system.md) | The work layer in code: statuses and transitions, the engine's eight inputs, the command surface, prompts |
+| [code/work-system.md](code/work-system.md) | The work layer in code: statuses and transitions, the engine's nine inputs, the command surface, prompts |
 | [projects/workflow-engine.md](projects/workflow-engine.md) | The same engine from the project system's side, with the prompt builders |
 | [agent-event.md](agent-event.md) | The event stream the reducer's signals are translated from |
