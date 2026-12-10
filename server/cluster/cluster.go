@@ -54,6 +54,9 @@ func Run(cfg Config) error {
 		return fmt.Errorf("password is required")
 	}
 
+	// The log is not rotated: only the holder of a data-directory lock may
+	// rotate it (see logger.File), and a cluster takes none. Its nodes are
+	// servers and rotate their own.
 	logger.Init(logger.Config{
 		DataDir: cfg.DataDir,
 		DevMode: cfg.DevMode,

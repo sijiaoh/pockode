@@ -305,7 +305,7 @@ Flags:
 		}
 	}
 
-	logger.Init(logger.Config{
+	logFile := logger.Init(logger.Config{
 		DataDir:   dataDir,
 		DevMode:   devMode,
 		LogLevel:  *logLevelFlag,
@@ -322,6 +322,9 @@ Flags:
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// Only the lock holder rotates the log: a refused server may still be
+	// appending to it.
+	logFile.StartRotating()
 
 	// Bound here and served on as is, never released in between: see
 	// netutil.ListenAvailable. Holding it also means server.json, published
