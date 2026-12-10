@@ -916,7 +916,7 @@ func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, event
 		arrived := time.Now()
 
 		if scanner.Truncated() {
-			if events, ok := truncatedReplay(log, unread, line, scanner.Tail()); ok {
+			if events, ok := truncatedReplay(log, unread, line, scanner.Tail(), scanner.Len()); ok {
 				for _, ev := range events {
 					if !send(ev, arrived) {
 						return
@@ -953,6 +953,12 @@ func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, event
 		// Before parseLine, which would read the echoed message as the CLI's
 		// own output.
 		if event.Type == "user" && event.IsReplay {
+			if msg, ok := peerMessage(log, event); ok {
+				if !send(msg, arrived) {
+					return
+				}
+				continue
+			}
 			for _, ev := range readPoint(log, unread, event.UUID, event.IsSynthetic, hasOrigin(event.Origin)) {
 				if !send(ev, arrived) {
 					return
@@ -1012,11 +1018,22 @@ var (
 // the message; and Pockode's messages are text and image blocks, which carry no
 // uuid, isSynthetic or origin key of their own for the patterns to mistake.
 //
-// Nothing is lost that the user is owed a word about: the message is Pockode's
-// own, already in the transcript, and the read point is all the echo was for.
-func truncatedReplay(log *slog.Logger, unread *unreadMessages, head, tail []byte) ([]agent.AgentEvent, bool) {
+// For one of Pockode's own messages nothing is lost that the user is owed a
+// word about: the message is already in the transcript, and the read point is
+// all the echo was for. A message with an origin came from elsewhere — another
+// agent's, which would have been recorded (peerMessage) — and is gone, so the
+// user is told; its origin's kind may sit too far ahead of the tail to tell a
+// peer's from the rest, so any origin is.
+func truncatedReplay(log *slog.Logger, unread *unreadMessages, head, tail []byte, size int) ([]agent.AgentEvent, bool) {
 	if !userFramePattern.Match(head) || !isReplayPattern.Match(tail) {
 		return nil, false
+	}
+	if originPattern.Match(tail) {
+		log.Error("dropped a replayed message too large to buffer", "lineLength", size, "limit", agent.MaxLineBytes)
+		return []agent.AgentEvent{agent.WarningEvent{
+			Message: fmt.Sprintf("A message from another agent was too large to display (%d bytes) and was skipped", size),
+			Code:    "scanner_buffer_overflow",
+		}}, true
 	}
 	var uuid string
 	if m := uuidPattern.FindAllSubmatch(tail, -1); m != nil {
@@ -1491,7 +1508,8 @@ type cliEvent struct {
 	ToolUseResult json.RawMessage `json:"tool_use_result,omitempty"`
 	// IsReplay marks a user frame as the CLI echoing a message back under
 	// --replay-user-messages rather than producing one; IsSynthetic and Origin
-	// say the message was not Pockode's. See readPoint.
+	// say the message was not Pockode's. See readPoint, and peerMessage for the
+	// one kind of somebody else's message that is recorded.
 	IsReplay    bool            `json:"isReplay,omitempty"`
 	IsSynthetic bool            `json:"isSynthetic,omitempty"`
 	Origin      json.RawMessage `json:"origin,omitempty"`

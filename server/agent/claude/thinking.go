@@ -39,10 +39,11 @@ func thinkingDisplayArgs(version string) []string {
 // Claude reports no thinking time, and its thinking text arrives whole in one
 // frame, so the duration is the time from the thread's last transcript output —
 // text, a tool call, a tool result, a previous thinking block, or the message
-// that opened the turn — to the block's arrival: how long the agent was quiet
-// before saying this. Transcript output on purpose: the CLI writes
-// thinking_tokens estimates and bookkeeping frames all through a think, and
-// measuring from the last line of any kind would make nearly every thinking 0s.
+// that opened the turn, Pockode's or another agent's — to the block's arrival:
+// how long the agent was quiet before saying this. Transcript output on
+// purpose: the CLI writes thinking_tokens estimates and bookkeeping frames all
+// through a think, and measuring from the last line of any kind would make
+// nearly every thinking 0s.
 //
 // Kept per thread, because a backgrounded subagent writes between the main
 // agent's own lines: the main thread is "", a subagent the call that spawned it,
@@ -150,6 +151,17 @@ func (c *thinkingClock) observe(event agent.AgentEvent, at time.Time) (agent.Age
 			c.turnOpen = true
 		}
 		c.markLocked(e.ParentToolUseID, at)
+
+	case agent.PeerMessageEvent:
+		// Another agent's message is one the CLI opens a turn for by itself
+		// when nothing is running — after an ending, or a background wait — and
+		// there it is where the quiet begins, like a message Pockode sent.
+		// Mid-turn it moves nothing, for the reason messageSent gives.
+		if !c.turnOpen {
+			c.turnOpen = true
+			c.parked = false
+			c.markLocked("", at)
+		}
 
 	case agent.DoneEvent, agent.ErrorEvent, agent.InterruptedEvent, agent.BackgroundWaitEvent:
 		// What the CLI does next starts from a message, or — after a background

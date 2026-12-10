@@ -113,6 +113,7 @@ var wireTypes = []Wire{
 	MessageRecord{},
 	MessageIngestedRecord{},
 	MessageDiscardedRecord{},
+	PeerMessageRecord{},
 	PermissionResponseRecord{},
 	RawRecord{},
 	CommandOutputRecord{},
@@ -431,6 +432,8 @@ const (
 	TurnOriginPrompt TurnOrigin = "prompt"
 	// TurnOriginOutput is the agent producing content with no turn open and
 	// nothing asking it to: output after a done with no message in between.
+	// That includes another agent's message (PeerMessageRecord), which the CLI
+	// starts a turn for by itself and which then opens the turn.
 	TurnOriginOutput TurnOrigin = "output"
 	// TurnOriginAnswer is an answer to a permission request that outlived the
 	// turn it was raised in.
@@ -465,6 +468,18 @@ type TurnStartedRecord struct {
 type MessageDiscardedRecord struct {
 	// MessageID: see MessageRecord.MessageID.
 	MessageID string `json:"message_id,omitempty"`
+}
+
+// PeerMessageRecord is a message another agent sent this session; see
+// PeerMessageEvent. Content is set only when Body is not.
+type PeerMessageRecord struct {
+	Name         string `json:"name,omitempty"`
+	From         string `json:"from,omitempty"`
+	Body         string `json:"body,omitempty"`
+	Content      string `json:"content,omitempty"`
+	SenderTaskID string `json:"sender_task_id,omitempty"`
+	// ObservedAt: see ObserveAt.
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
 }
 
 // PermissionResponseRecord is the answer a permission request got; see
@@ -561,6 +576,7 @@ func (BackgroundWaitRecord) Type() EventType     { return EventTypeBackgroundWai
 func (MessageRecord) Type() EventType            { return EventTypeMessage }
 func (MessageIngestedRecord) Type() EventType    { return EventTypeMessageIngested }
 func (MessageDiscardedRecord) Type() EventType   { return EventTypeMessageDiscarded }
+func (PeerMessageRecord) Type() EventType        { return EventTypePeerMessage }
 func (PermissionResponseRecord) Type() EventType { return EventTypePermissionResponse }
 func (RawRecord) Type() EventType                { return EventTypeRaw }
 func (CommandOutputRecord) Type() EventType      { return EventTypeCommandOutput }
@@ -660,6 +676,11 @@ func (r MessageDiscardedRecord) MarshalJSON() ([]byte, error) {
 	return marshalWire(r.Type(), fields(r))
 }
 
+func (r PeerMessageRecord) MarshalJSON() ([]byte, error) {
+	type fields PeerMessageRecord
+	return marshalWire(r.Type(), fields(r))
+}
+
 func (r PermissionResponseRecord) MarshalJSON() ([]byte, error) {
 	type fields PermissionResponseRecord
 	return marshalWire(r.Type(), fields(r))
@@ -722,6 +743,7 @@ func (BackgroundWaitRecord) isWire()     {}
 func (MessageRecord) isWire()            {}
 func (MessageIngestedRecord) isWire()    {}
 func (MessageDiscardedRecord) isWire()   {}
+func (PeerMessageRecord) isWire()        {}
 func (PermissionResponseRecord) isWire() {}
 func (RawRecord) isWire()                {}
 func (CommandOutputRecord) isWire()      {}
@@ -749,6 +771,7 @@ func (BackgroundWaitRecord) HistoryRecord()     {}
 func (MessageRecord) HistoryRecord()            {}
 func (MessageIngestedRecord) HistoryRecord()    {}
 func (MessageDiscardedRecord) HistoryRecord()   {}
+func (PeerMessageRecord) HistoryRecord()        {}
 func (PermissionResponseRecord) HistoryRecord() {}
 func (RawRecord) HistoryRecord()                {}
 func (CommandOutputRecord) HistoryRecord()      {}

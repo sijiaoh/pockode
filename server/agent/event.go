@@ -178,10 +178,15 @@ func (e EventType) IndicatesAgentActivity() bool {
 // hatch — but it records work ending, not the agent saying anything, so
 // TurnInputOf keeps it from opening a turn or ending a wait
 // (ToolResultEvent.SettlesBackgroundWork).
+//
+// A peer message is in because it is in the agent's conversation the moment
+// the CLI reports it, and because the CLI starts a turn for one sent to an idle
+// session by itself: being content is what lets it open that turn (an `output`
+// one) and end a background wait, which a subagent messaging its parent does.
 func (e EventType) ActivatesSession() bool {
 	switch e {
 	case EventTypeText, EventTypeToolCall, EventTypeToolResult, EventTypeThinking,
-		EventTypeCommandOutput, EventTypeRaw:
+		EventTypeCommandOutput, EventTypeRaw, EventTypePeerMessage:
 		return true
 	default:
 		return false
@@ -1030,9 +1035,10 @@ func UserResolver() QuestionResolver { return QuestionResolver{Kind: ResolverUse
 //
 // On message it is when the message reached Pockode, the instant a turn it
 // opened began (stamped by chat.Client.sendEvent, not here); on
-// message_ingested, when the agent reported reading the message; on error, when the turn
-// failed. Those three, with done, interrupted and process_ended, are what a
-// client measures a reply's span between.
+// message_ingested, when the agent reported reading the message; on
+// peer_message, when the CLI reported another agent's message; on error, when
+// the turn failed. Message, message_ingested and error, with done, interrupted
+// and process_ended, are what a client measures a reply's span between.
 //
 // Absent on every record written before the field existed, and where no
 // honest moment exists: a background_lost result, and the process_ended a
@@ -1073,6 +1079,9 @@ func ObserveAt[E AgentEvent](event E, at time.Time) E {
 		e.ObservedAt = at
 		stamped = e
 	case MessageIngestedEvent:
+		e.ObservedAt = at
+		stamped = e
+	case PeerMessageEvent:
 		e.ObservedAt = at
 		stamped = e
 	}
@@ -1209,6 +1218,11 @@ const (
 	// annotation, and the answer would lose the one fact that matters about it.
 	// Who exactly answered is on the answer itself (QuestionAnswer.ResolvedBy),
 	// which is where a reader of the *record* needs it.
+	//
+	// A message another agent sends through the CLI itself (SendMessage,
+	// cross-session messaging) is not one of these but a PeerMessageEvent: it
+	// never goes through Pockode's send path, so it has no turn to open as a
+	// prompt, no read point to wait for and nothing to resend.
 	MessageOriginAgent MessageOrigin = "agent"
 )
 

@@ -143,6 +143,7 @@ func TestSession_EchoOfOwnMessageIsItsReadPoint(t *testing.T) {
 // Every other replay is ignored — not shown as the agent's output, and no read
 // point. Pockode is the only writer to stdin and sends with neither flag, so a
 // replay carrying one is somebody else's message even under one of our ids.
+// (A peer's is recorded as what it is; see TestSession_PeerMessageIsRecorded.)
 func TestSession_OtherReplaysAreIgnored(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -150,7 +151,7 @@ func TestSession_OtherReplaysAreIgnored(t *testing.T) {
 		line   string
 	}{
 		{"synthetic", agent.Prompt{Text: "hi", ID: "msg-1"}, replayLine("msg-1", "reminder", `,"isSynthetic":true`)},
-		{"from another agent", agent.Prompt{Text: "hi", ID: "msg-1"}, replayLine("msg-1", "hello from a peer", `,"origin":{"kind":"peer"}`)},
+		{"from a channel", agent.Prompt{Text: "hi", ID: "msg-1"}, replayLine("msg-1", "hello from a channel", `,"origin":{"kind":"channel","server":"x"}`)},
 		// Among them the echo of a message sent without an id (see
 		// TestSession_SendMessage_NoIDNoUUID), which the CLI mints one for.
 		{"a uuid Pockode did not send", agent.Prompt{Text: "hi", ID: "msg-1"}, replayLine("cli-minted", "hi", "")},

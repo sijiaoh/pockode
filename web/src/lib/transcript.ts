@@ -1077,6 +1077,17 @@ function freshItemPart(
 				type: "command_output",
 				content: item.command_output?.content ?? "",
 			};
+		case "peer_message": {
+			const peer = item.peer_message ?? {};
+			const sender = peer.name || peer.from;
+			return {
+				id,
+				type: "peer_message",
+				...(sender ? { sender } : {}),
+				text: peer.body ?? peer.content ?? "",
+				markdown: peer.body !== undefined,
+			};
+		}
 		case "warning":
 			return {
 				id,

@@ -113,6 +113,24 @@ func TestPage_ItemsAreWholeAndNested(t *testing.T) {
 	}
 }
 
+// A peer message is an item of its own in the turn it opened, carrying what
+// the sender reported — not a message item, which would give it a message's
+// read, discard and resend handling.
+func TestPage_PeerMessage(t *testing.T) {
+	p := foldLines(
+		`null|{"type":"turn_started","turn_id":"T1","origin":"output"}`,
+		`T1|{"type":"peer_message","name":"researcher","from":"agent-1","body":"found it","sender_task_id":"task-7"}`,
+		`T1|{"type":"text","content":"thanks"}`,
+	)
+	page := newestPage(t, p)
+	assertStrings(t, "page", pageShape(page), []string{"T1: peer_message@2-2 text@3-3"})
+	got := page.Turns[0].Items[0].PeerMessage
+	want := PeerMessageItem{Name: "researcher", From: "agent-1", Body: "found it", SenderTaskID: "task-7"}
+	if got == nil || *got != want {
+		t.Errorf("peer message = %+v, want %+v", got, want)
+	}
+}
+
 // A message a Stop discarded says so, and its turn lists it; a read point is
 // an item where the agent read the message.
 func TestPage_DiscardedAndReadMessages(t *testing.T) {

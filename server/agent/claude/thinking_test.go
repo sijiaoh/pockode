@@ -231,6 +231,37 @@ func TestThinkingClock_Duration(t *testing.T) {
 			want: []int64{0},
 		},
 		{
+			// The CLI opens a turn for it by itself, as for a message of ours.
+			name: "another agent's message opens a turn after an ending",
+			steps: []clockStep{
+				{at: 0, sent: true},
+				{at: 1 * time.Second, event: agent.DoneEvent{}},
+				{at: 30 * time.Second, event: agent.PeerMessageEvent{Body: "found it"}},
+				{at: 34 * time.Second, event: agent.ThinkingEvent{}},
+			},
+			want: []int64{4000},
+		},
+		{
+			name: "another agent's message brings a parked turn back",
+			steps: []clockStep{
+				{at: 0, sent: true},
+				{at: 1 * time.Second, event: agent.BackgroundWaitEvent{}},
+				{at: 30 * time.Second, event: agent.PeerMessageEvent{Body: "found it"}},
+				{at: 32 * time.Second, event: agent.ThinkingEvent{}},
+			},
+			want: []int64{2000},
+		},
+		{
+			name: "another agent's message mid-turn does not cut a thinking short",
+			steps: []clockStep{
+				{at: 0, sent: true},
+				{at: 1 * time.Second, event: agent.TextEvent{Content: "on it"}},
+				{at: 5 * time.Second, event: agent.PeerMessageEvent{Body: "fyi"}},
+				{at: 9 * time.Second, event: agent.ThinkingEvent{}},
+			},
+			want: []int64{8000},
+		},
+		{
 			name: "a measured instant is never recorded as unmeasured",
 			steps: []clockStep{
 				{at: 0, sent: true},

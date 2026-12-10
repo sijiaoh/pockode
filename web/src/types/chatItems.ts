@@ -47,6 +47,7 @@ export type ItemKind =
 	| "question"
 	| "plan"
 	| "read"
+	| "peer_message"
 	| "system"
 	| "warning"
 	| "error"
@@ -173,6 +174,17 @@ export interface ReadItem {
 	observed_at?: string;
 }
 
+/** `projection.PeerMessageItem`. Nothing in it is verified. */
+export interface PeerMessageItem {
+	name?: string;
+	from?: string;
+	body?: string;
+	/** Set only when `body` is not. */
+	content?: string;
+	sender_task_id?: string;
+	observed_at?: string;
+}
+
 export interface NoteItem {
 	content?: string;
 }
@@ -205,6 +217,7 @@ export interface PageItem {
 	question?: QuestionItem;
 	plan?: PlanItem;
 	read?: ReadItem;
+	peer_message?: PeerMessageItem;
 	system?: NoteItem;
 	warning?: WarningItem;
 	error?: ErrorItem;

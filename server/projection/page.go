@@ -95,18 +95,19 @@ type PageItem struct {
 	// the item cuts through.
 	LastSeq session.HistorySeq `json:"last_seq,omitempty"`
 
-	Message       *MessageItem  `json:"message,omitempty"`
-	Text          *TextItem     `json:"text,omitempty"`
-	Thinking      *ThinkingItem `json:"thinking,omitempty"`
-	Tool          *ToolItem     `json:"tool,omitempty"`
-	Question      *Question     `json:"question,omitempty"`
-	Plan          *PlanItem     `json:"plan,omitempty"`
-	Read          *ReadItem     `json:"read,omitempty"`
-	System        *NoteItem     `json:"system,omitempty"`
-	Warning       *WarningItem  `json:"warning,omitempty"`
-	Error         *ErrorItem    `json:"error,omitempty"`
-	Raw           *NoteItem     `json:"raw,omitempty"`
-	CommandOutput *NoteItem     `json:"command_output,omitempty"`
+	Message       *MessageItem     `json:"message,omitempty"`
+	Text          *TextItem        `json:"text,omitempty"`
+	Thinking      *ThinkingItem    `json:"thinking,omitempty"`
+	Tool          *ToolItem        `json:"tool,omitempty"`
+	Question      *Question        `json:"question,omitempty"`
+	Plan          *PlanItem        `json:"plan,omitempty"`
+	Read          *ReadItem        `json:"read,omitempty"`
+	PeerMessage   *PeerMessageItem `json:"peer_message,omitempty"`
+	System        *NoteItem        `json:"system,omitempty"`
+	Warning       *WarningItem     `json:"warning,omitempty"`
+	Error         *ErrorItem       `json:"error,omitempty"`
+	Raw           *NoteItem        `json:"raw,omitempty"`
+	CommandOutput *NoteItem        `json:"command_output,omitempty"`
 }
 
 // MessageItem is a message sent to the agent (agent.MessageRecord), its
@@ -185,6 +186,18 @@ type PlanItem struct {
 type ReadItem struct {
 	MessageID  string     `json:"message_id,omitempty"`
 	ObservedAt *time.Time `json:"observed_at,omitempty"`
+}
+
+// PeerMessageItem is a message another agent sent the session; see
+// agent.PeerMessageEvent for what each field is, and that none of it is
+// verified. Content is set only when Body is not.
+type PeerMessageItem struct {
+	Name         string     `json:"name,omitempty"`
+	From         string     `json:"from,omitempty"`
+	Body         string     `json:"body,omitempty"`
+	Content      string     `json:"content,omitempty"`
+	SenderTaskID string     `json:"sender_task_id,omitempty"`
+	ObservedAt   *time.Time `json:"observed_at,omitempty"`
 }
 
 // NoteItem is a line with nothing but its text: a system frame, CLI output
@@ -418,6 +431,16 @@ func (p *Projection) entryItem(i int, withChildren bool) PageItem {
 	case KindRead:
 		r := e.record.(agent.MessageIngestedRecord)
 		out.Read = &ReadItem{MessageID: r.MessageID, ObservedAt: r.ObservedAt}
+	case KindPeerMessage:
+		r := e.record.(agent.PeerMessageRecord)
+		out.PeerMessage = &PeerMessageItem{
+			Name:         r.Name,
+			From:         r.From,
+			Body:         r.Body,
+			Content:      r.Content,
+			SenderTaskID: r.SenderTaskID,
+			ObservedAt:   r.ObservedAt,
+		}
 	case KindSystem:
 		out.System = &NoteItem{Content: e.record.(agent.SystemRecord).Content}
 	case KindRaw:
