@@ -36,7 +36,9 @@ type Store interface {
 	// Update changes a work's fields. notify says the change is meant for the
 	// agent running the work: whatever it actually changed is recorded as
 	// undelivered (see ClaimPendingUpdates). The same holds for notify on
-	// AddComment and UpdateComment.
+	// AddComment and UpdateComment. A title or body changed while the work
+	// is open is never undelivered: no agent has been told anything yet, and
+	// the kickoff has it read both as they are then.
 	Update(ctx context.Context, id string, fields UpdateFields, notify bool) error
 	Delete(ctx context.Context, id string) error
 
@@ -442,6 +444,12 @@ func (s *FileStore) Update(_ context.Context, id string, fields UpdateFields, no
 		w.AgentRoleID = *fields.AgentRoleID
 	}
 	w.UpdatedAt = now
+
+	// An open work has never run, so there is no agent to tell: the kickoff
+	// points it at work_get, which reads the title and body as they are then.
+	if w.Status == StatusOpen {
+		notify = false
+	}
 
 	undo := func() {}
 	if notify && (titleChanged || bodyChanged) {

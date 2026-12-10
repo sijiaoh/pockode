@@ -63,6 +63,11 @@ func (h *rpcMethodHandler) handleWorkUpdate(ctx context.Context, conn *jsonrpc2.
 		return
 	}
 
+	if (params.Title != nil || params.Body != nil) && params.Notify == nil {
+		h.replyError(ctx, conn, req.ID, jsonrpc2.CodeInvalidParams, "notify is required when changing title or body")
+		return
+	}
+
 	if err := agentrole.CheckReassignment(h.agentRoleStore, h.workStore, params.ID, params.AgentRoleID); err != nil {
 		h.replyWorkError(ctx, conn, req.ID, err, "failed to validate agent role")
 		return
@@ -73,9 +78,8 @@ func (h *rpcMethodHandler) handleWorkUpdate(ctx context.Context, conn *jsonrpc2.
 		Body:        params.Body,
 		AgentRoleID: params.AgentRoleID,
 	}
-	// A person editing a work from the web always means it for the agent:
-	// only an agent writes records it would not want delivered.
-	if err := h.workStore.Update(ctx, params.ID, fields, true); err != nil {
+	notify := params.Notify != nil && *params.Notify
+	if err := h.workStore.Update(ctx, params.ID, fields, notify); err != nil {
 		h.replyWorkError(ctx, conn, req.ID, err, "failed to update work")
 		return
 	}

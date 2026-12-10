@@ -1100,3 +1100,117 @@ describe("a role restricted to the other kind", () => {
 		expect(screen.queryByText(/No role takes tasks/)).toBeNull();
 	});
 });
+
+describe("telling the agent of an edit", () => {
+	const realActions = useWSStore.getState().actions;
+	const updateWork = vi.fn();
+	beforeEach(() => {
+		mockUseWorkDetailSubscription.mockReset();
+		useWorkStore.setState({ works: [], isLoading: false, error: null });
+		useAgentRoleStore.setState({
+			roles: [createRole()],
+			isLoading: false,
+			error: null,
+		});
+		updateWork.mockReset().mockResolvedValue(undefined);
+		useWSStore.setState({ actions: { ...realActions, updateWork } });
+	});
+	afterEach(() => {
+		useWSStore.setState({ actions: realActions });
+	});
+
+	const editors = [
+		{
+			field: "description",
+			editButton: "Edit description",
+			input: () => screen.getByPlaceholderText("Add description..."),
+			sent: (text: string) => ({ body: text }),
+		},
+		{
+			field: "title",
+			editButton: "Edit title",
+			input: () => screen.getByRole("textbox", { name: "Title" }),
+			sent: (text: string) => ({ title: text }),
+		},
+	] as const;
+
+	describe.each(editors)("in the $field editor", (editor) => {
+		async function edit(text: string) {
+			const user = userEvent.setup();
+			await user.click(screen.getByRole("button", { name: editor.editButton }));
+			await user.clear(editor.input());
+			await user.type(editor.input(), text);
+			return user;
+		}
+
+		it("offers the choice on an active work, checked", async () => {
+			renderWithWork(createWork({ status: "active" }));
+			await edit("New");
+
+			expect(
+				screen.getByRole("checkbox", { name: "Tell the agent" }),
+			).toBeChecked();
+			expect(screen.queryByText(/won't be told/)).toBeNull();
+		});
+
+		it("sends notify false once unchecked, and says what that means", async () => {
+			renderWithWork(createWork({ status: "active" }));
+			const user = await edit("New");
+
+			const checkbox = screen.getByRole("checkbox", { name: "Tell the agent" });
+			await user.click(checkbox);
+			expect(checkbox).toHaveAccessibleDescription(
+				"The agent won't be told. It sees this change only if it reads the work again.",
+			);
+			await user.click(screen.getByRole("button", { name: "Save" }));
+
+			expect(updateWork).toHaveBeenCalledWith({
+				id: "work-1",
+				...editor.sent("New"),
+				notify: false,
+			});
+		});
+
+		it("sends notify true when left checked", async () => {
+			renderWithWork(createWork({ status: "active" }));
+			const user = await edit("New");
+			await user.click(screen.getByRole("button", { name: "Save" }));
+
+			expect(updateWork).toHaveBeenCalledWith({
+				id: "work-1",
+				...editor.sent("New"),
+				notify: true,
+			});
+		});
+
+		it("starts checked again on the next edit", async () => {
+			renderWithWork(createWork({ status: "active" }));
+			const user = await edit("New");
+			await user.click(
+				screen.getByRole("checkbox", { name: "Tell the agent" }),
+			);
+			await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+			await edit("Again");
+			expect(
+				screen.getByRole("checkbox", { name: "Tell the agent" }),
+			).toBeChecked();
+		});
+
+		it.each(["open", "stopped", "closed"] as const)(
+			"offers nothing on a %s work, and always tells",
+			async (status) => {
+				renderWithWork(createWork({ status }));
+				const user = await edit("New");
+
+				expect(screen.queryByRole("checkbox")).toBeNull();
+				await user.click(screen.getByRole("button", { name: "Save" }));
+				expect(updateWork).toHaveBeenCalledWith({
+					id: "work-1",
+					...editor.sent("New"),
+					notify: true,
+				});
+			},
+		);
+	});
+});

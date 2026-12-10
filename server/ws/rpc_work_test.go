@@ -249,9 +249,11 @@ func TestHandler_WorkUpdate_Title(t *testing.T) {
 
 	// Update title
 	newTitle := "Updated title"
+	notify := true
 	resp := env.call("work.update", rpc.WorkUpdateParams{
-		ID:    created.ID,
-		Title: &newTitle,
+		ID:     created.ID,
+		Title:  &newTitle,
+		Notify: &notify,
 	})
 
 	if resp.Error != nil {
@@ -263,9 +265,11 @@ func TestHandler_WorkUpdate_NotFound(t *testing.T) {
 	env := newTestEnv(t, &mockAgent{})
 
 	newTitle := "title"
+	notify := true
 	resp := env.call("work.update", rpc.WorkUpdateParams{
-		ID:    "non-existent-id",
-		Title: &newTitle,
+		ID:     "non-existent-id",
+		Title:  &newTitle,
+		Notify: &notify,
 	})
 
 	if resp.Error == nil || !strings.Contains(resp.Error.Message, "work not found") {
@@ -910,8 +914,9 @@ func TestHandler_WorkStart_RefusesAJobWhileAnotherRunIsActive(t *testing.T) {
 	}
 }
 
-// A person's edit from the web is always meant for the agent.
-func TestHandler_WorkUpdate_Notifies(t *testing.T) {
+// Whether a person's title or body edit is news for the agent is the person's
+// choice, never a default: the server cannot tell a typo from an instruction.
+func TestHandler_WorkUpdate_RequiresNotify(t *testing.T) {
 	env := newTestEnv(t, &mockAgent{})
 
 	createResp := env.call("work.create", rpc.WorkCreateParams{
@@ -921,16 +926,57 @@ func TestHandler_WorkUpdate_Notifies(t *testing.T) {
 	var created work.Work
 	json.Unmarshal(createResp.Result, &created)
 
-	body := "Changed requirement"
-	if resp := env.call("work.update", rpc.WorkUpdateParams{ID: created.ID, Body: &body}); resp.Error != nil {
-		t.Fatalf("unexpected error: %s", resp.Error.Message)
+	text := "changed"
+	for name, params := range map[string]rpc.WorkUpdateParams{
+		"title": {ID: created.ID, Title: &text},
+		"body":  {ID: created.ID, Body: &text},
+	} {
+		resp := env.call("work.update", params)
+		if resp.Error == nil || resp.Error.Code != jsonrpc2.CodeInvalidParams {
+			t.Errorf("%s without notify: error = %+v, want invalid params", name, resp.Error)
+		}
 	}
 
-	u, ok, err := env.workStore.ClaimPendingUpdates(context.Background(), created.ID)
-	if err != nil || !ok {
-		t.Fatalf("claim = %v, %v; want the edit pending", ok, err)
+	got, _, err := env.workStore.Get(created.ID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if u.Body == nil || *u.Body != body {
-		t.Errorf("Body = %v, want %q", u.Body, body)
+	if got.Title != "Original title" || got.Body != "" {
+		t.Errorf("refused update was applied: %+v", got)
+	}
+}
+
+func TestHandler_WorkUpdate_Notify(t *testing.T) {
+	for _, notify := range []bool{true, false} {
+		t.Run(fmt.Sprintf("notify=%v", notify), func(t *testing.T) {
+			env := newTestEnv(t, &mockAgent{})
+
+			createResp := env.call("work.create", rpc.WorkCreateParams{
+				AgentRoleID: env.testRoleID,
+				Title:       "Original title",
+			})
+			var created work.Work
+			json.Unmarshal(createResp.Result, &created)
+			// Only a work that has run has an agent to tell.
+			if _, err := env.workStore.Start(context.Background(), created.ID, "sess-1"); err != nil {
+				t.Fatal(err)
+			}
+
+			body := "Changed requirement"
+			if resp := env.call("work.update", rpc.WorkUpdateParams{ID: created.ID, Body: &body, Notify: &notify}); resp.Error != nil {
+				t.Fatalf("unexpected error: %s", resp.Error.Message)
+			}
+
+			u, ok, err := env.workStore.ClaimPendingUpdates(context.Background(), created.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok != notify {
+				t.Fatalf("pending = %v, want %v", ok, notify)
+			}
+			if ok && (u.Body == nil || *u.Body != body) {
+				t.Errorf("Body = %v, want %q", u.Body, body)
+			}
+		})
 	}
 }

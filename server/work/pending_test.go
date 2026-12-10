@@ -38,10 +38,46 @@ func hasPending(t *testing.T, s *FileStore, id string) bool {
 
 func ptr(s string) *string { return &s }
 
-func TestPendingUpdates_OnlyNotifiedChangesArePending(t *testing.T) {
+// createStartedStory is a story that has run: an open one never has anything
+// pending for its title or body, since there is no agent yet to tell.
+func createStartedStory(t *testing.T, s *FileStore, title string) Work {
+	t.Helper()
+	w := createStory(t, s, title)
+	startWork(t, s, w.ID)
+	return w
+}
+
+// An open work has no agent to tell: its kickoff has the agent read the title
+// and body as they are then. Once it has run, the same edit is news again.
+func TestPendingUpdates_OpenWorkEditIsNotPending(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
 	story := createStory(t, s, "S")
+
+	if err := s.Update(ctx, story.ID, UpdateFields{Title: ptr("T"), Body: ptr("B")}, true); err != nil {
+		t.Fatal(err)
+	}
+	if hasPending(t, s, story.ID) {
+		t.Fatal("an open work's edit is pending")
+	}
+
+	startWork(t, s, story.ID)
+	if err := s.Stop(ctx, story.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Update(ctx, story.ID, UpdateFields{Body: ptr("B2")}, true); err != nil {
+		t.Fatal(err)
+	}
+	u, ok := claim(t, s, story.ID)
+	if !ok || u.Body == nil || *u.Body != "B2" || u.Title != nil {
+		t.Errorf("claim = %+v, %v; want only the body edited while stopped", u, ok)
+	}
+}
+
+func TestPendingUpdates_OnlyNotifiedChangesArePending(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	story := createStartedStory(t, s, "S")
 
 	if err := s.Update(ctx, story.ID, UpdateFields{Body: ptr("record")}, false); err != nil {
 		t.Fatal(err)
@@ -83,7 +119,7 @@ func TestPendingUpdates_OnlyNotifiedChangesArePending(t *testing.T) {
 func TestPendingUpdates_CarryCurrentState(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	story := createStory(t, s, "S")
+	story := createStartedStory(t, s, "S")
 
 	for _, body := range []string{"one", "two", "three"} {
 		if err := s.Update(ctx, story.ID, UpdateFields{Body: ptr(body)}, true); err != nil {
@@ -103,7 +139,7 @@ func TestPendingUpdates_CarryCurrentState(t *testing.T) {
 func TestPendingUpdates_Comments(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	story := createStory(t, s, "S")
+	story := createStartedStory(t, s, "S")
 	other := createStory(t, s, "Other")
 
 	record, _ := s.AddComment(ctx, story.ID, "record", false)
@@ -153,7 +189,7 @@ func TestPendingUpdates_Comments(t *testing.T) {
 func TestPendingUpdates_DeliveredClaimIsForgotten(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	story := createStory(t, s, "S")
+	story := createStartedStory(t, s, "S")
 	s.Update(ctx, story.ID, UpdateFields{Title: ptr("T")}, true)
 
 	u, _ := claim(t, s, story.ID)
@@ -171,7 +207,7 @@ func TestPendingUpdates_DeliveredClaimIsForgotten(t *testing.T) {
 func TestPendingUpdates_FailedDeliveryKeepsEverything(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	story := createStory(t, s, "S")
+	story := createStartedStory(t, s, "S")
 	s.Update(ctx, story.ID, UpdateFields{Title: ptr("T")}, true)
 	c, _ := s.AddComment(ctx, story.ID, "c", true)
 
@@ -188,7 +224,7 @@ func TestPendingUpdates_FailedDeliveryKeepsEverything(t *testing.T) {
 func TestPendingUpdates_OneClaimAtATime(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	story := createStory(t, s, "S")
+	story := createStartedStory(t, s, "S")
 	s.Update(ctx, story.ID, UpdateFields{Title: ptr("T1")}, true)
 
 	first, _ := claim(t, s, story.ID)
@@ -224,7 +260,7 @@ func TestPendingUpdates_OneClaimAtATime(t *testing.T) {
 func TestPendingUpdates_RetitledDuringDeliveryStaysPending(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	story := createStory(t, s, "S")
+	story := createStartedStory(t, s, "S")
 	s.Update(ctx, story.ID, UpdateFields{Title: ptr("T1")}, true)
 
 	first, _ := claim(t, s, story.ID)
@@ -244,7 +280,7 @@ func TestPendingUpdates_Persist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	story := createStory(t, s1, "S")
+	story := createStartedStory(t, s1, "S")
 	s1.Update(ctx, story.ID, UpdateFields{Body: ptr("B")}, true)
 	// A claim cut short by a restart was never settled: its updates are
 	// delivered again rather than lost.
@@ -276,7 +312,7 @@ func TestPendingUpdates_Persist(t *testing.T) {
 func TestPendingUpdates_DeleteForgets(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	story := createStory(t, s, "S")
+	story := createStartedStory(t, s, "S")
 	task := createTask(t, s, story.ID, "T")
 	s.AddComment(ctx, task.ID, "c", true)
 
@@ -296,7 +332,7 @@ func TestPendingUpdates_DeleteForgets(t *testing.T) {
 func TestPendingUpdates_StaleSettleLeavesTheNextClaimOut(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
-	story := createStory(t, s, "S")
+	story := createStartedStory(t, s, "S")
 	s.Update(ctx, story.ID, UpdateFields{Title: ptr("T")}, true)
 
 	first, _ := claim(t, s, story.ID)

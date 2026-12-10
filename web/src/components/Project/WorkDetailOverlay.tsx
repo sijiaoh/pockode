@@ -10,7 +10,16 @@ import {
 	Pencil,
 	Trash2,
 } from "lucide-react";
-import { Fragment, useCallback, useMemo, useState } from "react";
+import {
+	Fragment,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import { useInlineEdit } from "../../hooks/useInlineEdit";
 import { useRoleNameMap } from "../../hooks/useRoleNameMap";
@@ -622,16 +631,83 @@ function PendingQuestionsSection({
 	);
 }
 
+/**
+ * Whether a person's edit of a work's title or body is sent to its agent
+ * (docs/lifecycle-ui.md §6.2). Only an idle active work pays for a notice — it
+ * starts a turn at once — so that is the one state that offers the choice;
+ * otherwise the change rides on the restart or reopen, and is always told.
+ *
+ * The checkbox is mounted only while an editor is open, so every edit starts
+ * checked: a remembered opt-out would swallow the next edit that is an
+ * instruction. It reports its value through a ref the save reads.
+ */
+function useTellAgent(work: Work) {
+	const tellRef = useRef(true);
+	const offered = work.status === "active";
+	const notify = useCallback(
+		() => (offered ? tellRef.current : true),
+		[offered],
+	);
+	const renderControl = ({ saving }: { saving: boolean }) =>
+		offered ? <TellAgentCheckbox tellRef={tellRef} disabled={saving} /> : null;
+	return { notify, renderControl };
+}
+
+function TellAgentCheckbox({
+	tellRef,
+	disabled,
+}: {
+	tellRef: RefObject<boolean>;
+	disabled: boolean;
+}) {
+	const [checked, setChecked] = useState(true);
+	const hintId = useId();
+	// The mount resets what the last edit left in the ref.
+	useEffect(() => {
+		tellRef.current = true;
+	}, [tellRef]);
+
+	return (
+		<div className="mt-1">
+			<label className="flex min-h-[44px] items-center gap-2 text-sm text-th-text-primary">
+				<input
+					type="checkbox"
+					checked={checked}
+					onChange={(e) => {
+						// Written here, not in an effect, so a save the next
+						// moment reads what is shown.
+						tellRef.current = e.target.checked;
+						setChecked(e.target.checked);
+					}}
+					disabled={disabled}
+					aria-describedby={checked ? undefined : hintId}
+					className="h-4 w-4 accent-th-accent"
+				/>
+				Tell the agent
+			</label>
+			{!checked && (
+				<p id={hintId} className="text-xs text-th-text-muted">
+					The agent won't be told. It sees this change only if it reads the work
+					again.
+				</p>
+			)}
+		</div>
+	);
+}
+
 function WorkTitle({ work }: { work: Work }) {
 	const updateWork = useWSStore((s) => s.actions.updateWork);
+	const { notify, renderControl } = useTellAgent(work);
 	return (
 		<InlineEditableHeading
 			value={work.title}
 			onSave={useCallback(
-				(trimmed: string) => updateWork({ id: work.id, title: trimmed }),
-				[updateWork, work.id],
+				(trimmed: string) =>
+					updateWork({ id: work.id, title: trimmed, notify: notify() }),
+				[updateWork, work.id, notify],
 			)}
 			label="Title"
+			footer={renderControl}
 		/>
 	);
 }
@@ -750,6 +826,7 @@ function DescriptionNote({ work }: { work: Work }) {
 
 function InlineEditableBody({ work }: { work: Work }) {
 	const updateWork = useWSStore((s) => s.actions.updateWork);
+	const { notify, renderControl } = useTellAgent(work);
 	const {
 		editing,
 		setEditing,
@@ -763,8 +840,9 @@ function InlineEditableBody({ work }: { work: Work }) {
 	} = useInlineEdit<HTMLTextAreaElement>({
 		initialValue: work.body ?? "",
 		onSave: useCallback(
-			(trimmed: string) => updateWork({ id: work.id, body: trimmed }),
-			[updateWork, work.id],
+			(trimmed: string) =>
+				updateWork({ id: work.id, body: trimmed, notify: notify() }),
+			[updateWork, work.id, notify],
 		),
 		allowEmpty: true,
 	});
@@ -788,6 +866,7 @@ function InlineEditableBody({ work }: { work: Work }) {
 					minRows={3}
 					className={`w-full resize-none rounded-lg bg-th-bg-primary px-3 py-2 text-sm text-th-text-primary placeholder:text-th-text-muted ${inputClass}`}
 				/>
+				{renderControl({ saving })}
 				<div className="mt-2 flex items-center gap-2">
 					<button
 						type="button"
