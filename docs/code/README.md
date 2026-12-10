@@ -19,6 +19,7 @@ Index of Pockode code explanation documents. These documents focus on "why it's 
 | [AI CLI Update](cli-update.md) | Whether each AI CLI has a newer release, and updating it from a phone | `server/cliupdate/`, `server/agent/*/update.go` |
 | [Self-Restart](self-restart.md) | Replacing a running server or cluster with the executable on disk: what is saved at startup, the check before anything stops, the password hand-over, unix exec and the Windows successor | `server/internal/restart/`, `server/internal/shutdown/`, `server/ws/rpc_server.go` |
 | [Self-Update](self-update.md) | Installing a newer release over the running executable from the UI: which releases are offered, what the installer trusts, one install per OS user, and the two renames on Windows | `server/internal/release/`, `server/selfinstall/`, `server/ws/rpc_server_update.go` |
+| [Logging](logging.md) | `server.log` and its rotation: 10 MB, five timestamped backups, a failed rename that loses no line, and why only the holder of the data-directory lock rotates | `server/logger/` |
 | [Fuzzy Matching](fuzzy-matching.md) | fzf's matching, scoring and query syntax ported in: why a port, the third-party boundary, and wiring it into a search | `server/fuzzy/` |
 
 Two of these — [Agent Integration](agent-integration.md) and

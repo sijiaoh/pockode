@@ -379,7 +379,7 @@ use `WriteFileAtomic` would make things worse, not better:
 | `contents.WriteFile` — files in the user's own project | A rename would break hard links, reset an executable script to `0644`, swap the inode out from under editors and watchers, and leave `.tmp`/`.lock` files sitting in the working tree |
 | `.git-credentials` | git's own `credential-store` helper locks that path with the same `<file>.lock` name `WriteFileAtomic` uses; a leftover lock file makes git fail with `unable to get credential storage lock` |
 | The worktree setup hook template | Everything after `set -eu` is comments, so any prefix a crash could leave is still a valid no-op script |
-| `server.log` | Append-only and tolerant of a truncated last line, and too hot a path to fsync |
+| `server.log` | Append-only and tolerant of a truncated last line, and too hot a path to fsync; its rotation is a plain rename that never loses a line ([logging.md](../code/logging.md)) |
 
 When a JSON state file fails to parse, `filestore.ReadJSONOrQuarantine` moves it
 to `<path>.corrupt` and the store starts from empty instead of failing — damaged
