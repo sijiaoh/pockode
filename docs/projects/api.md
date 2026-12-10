@@ -79,7 +79,7 @@ All methods use JSON-RPC 2.0 over WebSocket. Work, agent_role and schedule metho
 | Method | Params | Result | Description |
 |--------|--------|--------|-------------|
 | `work.create` | `WorkCreateParams` | `WorkDetailItem` | Create a story. A person creates stories only; a task is created by its story's agent with MCP `task_create`, so a request naming a `story_id` is refused with InvalidParams rather than ignored — ignoring it would answer a request for a task with a new story. No method creates a job: a run is made by its schedule ([data-model](data-model.md#jobs)) |
-| `work.update` | `WorkUpdateParams` | `{}` | Update data fields (pointer semantics); always delivered to the agent running the work, as MCP `notify: true` is |
+| `work.update` | `WorkUpdateParams` | `{}` | Update data fields (pointer semantics). `notify` is required when `title` or `body` is set and says whether the agent running the work is told, as MCP `notify` does ([why, and what the page sends](../code/work-system.md#work-tools)) |
 | `work.delete` | `WorkDeleteParams` | `{}` | Delete a work item (cascade-deletes children and sessions) |
 | `work.start` | `WorkStartParams` | `WorkDetailItem` | Atomic claim + session creation; a job is refused while another run of its schedule is active ([why](#a-schedule-has-one-run-going)) |
 | `work.stop` | `WorkStopParams` | `{}` | Stop a work item (any started, unclosed work → stopped) |

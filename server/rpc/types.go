@@ -1720,6 +1720,10 @@ type WorkUpdateParams struct {
 	Title       *string `json:"title,omitempty"`
 	Body        *string `json:"body,omitempty"`
 	AgentRoleID *string `json:"agent_role_id,omitempty"`
+	// Notify says whether the agent running the work is told of a title or
+	// body change. Required when Title or Body is set, so the choice is never
+	// made by a silent default; ignored otherwise.
+	Notify *bool `json:"notify,omitempty"`
 }
 
 type WorkDeleteParams struct {

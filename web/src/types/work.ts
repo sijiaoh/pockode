@@ -128,12 +128,22 @@ export interface WorkCreateParams {
 	body?: string;
 }
 
-export interface WorkUpdateParams {
+export type WorkUpdateParams = {
 	id: string;
-	title?: string;
-	body?: string;
 	agent_role_id?: string;
-}
+} & (
+	| { title?: never; body?: never; notify?: never }
+	| {
+			title?: string;
+			body?: string;
+			/**
+			 * Whether the agent running the work is told of the change. The
+			 * server requires it with a title or body: it cannot tell a typo
+			 * from an instruction, so the choice is never a silent default.
+			 */
+			notify: boolean;
+	  }
+);
 
 export interface Comment {
 	id: string;

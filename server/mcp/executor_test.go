@@ -2002,6 +2002,10 @@ func TestNotify_MarksTheWorkPending(t *testing.T) {
 			}
 
 			id := extractID(t, toolText(callTool(t, ts.exec, "story_create", map[string]string{"title": "S", "agent_role_id": ts.roleID})))
+			// An open work's title and body are never pending (no agent yet).
+			if _, err := ts.store.Start(ctx, id, "sess-story"); err != nil {
+				t.Fatal(err)
+			}
 			call("work_update", id, map[string]any{"id": id, "body": "new"})
 			out := call("work_comment_add", id, map[string]any{"work_id": id, "body": "c"})
 			call("work_comment_update", id, map[string]any{"id": extractCommentID(t, out), "body": "edited"})

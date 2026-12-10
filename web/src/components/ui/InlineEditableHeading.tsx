@@ -1,4 +1,5 @@
 import { Check, Loader2, Pencil, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { useInlineEdit } from "../../hooks/useInlineEdit";
 import { inputClass } from "./inputClass";
 
@@ -9,6 +10,11 @@ interface Props {
 	onSave: (trimmed: string) => Promise<void>;
 	/** What the value is: `Title`, `Name` — the field's accessible name. */
 	label: string;
+	/**
+	 * Drawn under the input while editing, and only then: a choice that goes
+	 * with this save (a work's "Tell the agent"). Mounted afresh on every edit.
+	 */
+	footer?: (state: { saving: boolean }) => ReactNode;
 }
 
 /**
@@ -20,6 +26,7 @@ export default function InlineEditableHeading({
 	value: stored,
 	onSave,
 	label,
+	footer,
 }: Props) {
 	const {
 		editing,
@@ -76,6 +83,7 @@ export default function InlineEditableHeading({
 						<X className="size-4" />
 					</button>
 				</div>
+				{footer?.({ saving })}
 				{error && (
 					<p className="mt-1 text-xs text-th-error" role="alert">
 						{error}
