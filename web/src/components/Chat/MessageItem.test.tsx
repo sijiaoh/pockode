@@ -378,6 +378,59 @@ describe("MessageItem", () => {
 		});
 	});
 
+	// A message another agent sent on its own: the name is the sender's claim,
+	// and its words must not read as the reply's.
+	describe("a message from another agent", () => {
+		const withPeer = (
+			peer: Omit<
+				Extract<AssistantMessage["parts"][number], { type: "peer_message" }>,
+				"id" | "type"
+			>,
+		): AssistantMessage => ({
+			id: "pm-1",
+			role: "assistant",
+			parts: [
+				{ id: "p1", type: "peer_message", ...peer },
+				{ id: "p2", type: "text", content: "On it." },
+			],
+			status: "complete",
+			createdAt: new Date(),
+		});
+
+		it("quotes the name it gave and renders its Markdown", () => {
+			render(
+				<MessageItem
+					sessionId="session-1"
+					message={withPeer({
+						sender: "researcher",
+						text: "Found **the bug**",
+						markdown: true,
+					})}
+				/>,
+			);
+			expect(
+				screen.getByText(
+					'Message from another agent calling itself "researcher"',
+				),
+			).toBeInTheDocument();
+			expect(screen.getByText("the bug").tagName).toBe("STRONG");
+		});
+
+		it("shows coalesced messages as delivered, unparsed", () => {
+			const delivered = "<agent-message from=x>**a**</agent-message>";
+			render(
+				<MessageItem
+					sessionId="session-1"
+					message={withPeer({ text: delivered, markdown: false })}
+				/>,
+			);
+			expect(
+				screen.getByText("Message from another agent"),
+			).toBeInTheDocument();
+			expect(screen.getByText(delivered)).toBeInTheDocument();
+		});
+	});
+
 	describe("work event", () => {
 		afterEach(() => {
 			vi.restoreAllMocks();

@@ -1013,6 +1013,16 @@ function ContentPartBody(props: ContentPartItemProps) {
 	if (part.type === "command_output") {
 		return <CommandOutputItem id={part.id} content={part.content} />;
 	}
+	if (part.type === "peer_message") {
+		return (
+			<PeerMessageItem
+				sender={part.sender}
+				text={part.text}
+				markdown={part.markdown}
+				onOpenFile={onOpenFile}
+			/>
+		);
+	}
 	if (part.type === "thinking") {
 		return <ThinkingItem thoughts={part.thoughts} />;
 	}
@@ -1223,11 +1233,7 @@ function AgentAnswerItem({
 	discarded?: boolean;
 }) {
 	return (
-		<div className="rounded border border-th-border bg-th-bg-secondary p-2.5 text-xs text-th-text-secondary sm:p-3">
-			<p className="mb-2 flex items-center gap-1.5 text-th-text-muted">
-				<Bot className="size-3.5 shrink-0" />
-				{answeredByLine(answering)}
-			</p>
+		<AgentAuthoredBlock header={answeredByLine(answering)}>
 			{/* The answers, or the prose the agent was sent when there are none
 			    to draw. The fallback is not an expected state — the origin is set
 			    by the same call that fills `answering` — but the one thing this
@@ -1239,7 +1245,71 @@ function AgentAnswerItem({
 				<p className="whitespace-pre-wrap">{content}</p>
 			)}
 			{discarded && <DiscardedNote className="mt-2 text-th-text-muted" />}
+		</AgentAuthoredBlock>
+	);
+}
+
+/**
+ * The one look for words another agent put into this session — an answer it
+ * gave (AgentAnswerItem) or a message it sent (PeerMessageItem): set apart
+ * from both the user's bubble and the agent's own reply, and headed by who it
+ * says it came from.
+ */
+function AgentAuthoredBlock({
+	header,
+	children,
+}: {
+	header: string;
+	children: ReactNode;
+}) {
+	return (
+		<div className="rounded border border-th-border bg-th-bg-secondary p-2.5 text-xs text-th-text-secondary sm:p-3">
+			<p className="mb-2 flex items-center gap-1.5 break-words text-th-text-muted">
+				<Bot className="size-3.5 shrink-0" />
+				<span className="min-w-0">{header}</span>
+			</p>
+			{children}
 		</div>
+	);
+}
+
+/**
+ * A message another agent sent this session (a `peer_message` part). The name
+ * in the header is the one the sender gave, so it is quoted as a claim rather
+ * than stated as who sent it. No actions: the user did not send it and cannot
+ * send it again, and the turn it arrived in is the agent's.
+ */
+function PeerMessageItem({
+	sender,
+	text,
+	markdown,
+	onOpenFile,
+}: {
+	sender: string | undefined;
+	text: string;
+	markdown: boolean;
+	onOpenFile?: (path: string) => void;
+}) {
+	return (
+		<AgentAuthoredBlock
+			header={
+				sender
+					? `Message from another agent calling itself "${sender}"`
+					: "Message from another agent"
+			}
+		>
+			{markdown ? (
+				<MarkdownContent
+					content={text}
+					variant="note"
+					onOpenFile={onOpenFile}
+				/>
+			) : (
+				// Several messages delivered as one, in the CLI's own wrapping:
+				// parsing them apart is guesswork, so they are shown as delivered.
+				<p className="break-words whitespace-pre-wrap">{text}</p>
+			)}
+		</AgentAuthoredBlock>
 	);
 }
 

@@ -649,6 +649,26 @@ export type ContentPart = { id: string } & (
 	  }
 	| { type: "raw"; content: string }
 	| { type: "command_output"; content: string }
+	| {
+			/**
+			 * A message another agent sent this session on its own initiative
+			 * (a Claude peer message). Unlike an `"agent"`-origin user message it
+			 * is not something Pockode sent: the CLI took it in by itself, so it is
+			 * drawn where it arrived in the reply rather than as a message the
+			 * user could act on.
+			 *
+			 * `sender` is what the sender called itself — its name, or failing
+			 * that the address it gave for replies — and is not verified.
+			 */
+			type: "peer_message";
+			sender?: string;
+			/**
+			 * Markdown when `markdown`; otherwise the delivery as the CLI got it,
+			 * several messages coalesced and not parsed apart.
+			 */
+			text: string;
+			markdown: boolean;
+	  }
 );
 
 /**

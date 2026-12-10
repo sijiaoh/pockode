@@ -7,6 +7,7 @@ import type {
 	MessageItem,
 	PageItem,
 	PageTurn,
+	PeerMessageItem,
 	QuestionItem,
 	ToolItem,
 } from "../types/chatItems";
@@ -149,6 +150,10 @@ export function error(message: string): PageItem {
 
 export function system(content: string): PageItem {
 	return item("system", { system: { content } });
+}
+
+export function peerMessage(fields: PeerMessageItem): PageItem {
+	return item("peer_message", { peer_message: { observed_at: AT, ...fields } });
 }
 
 export function codexPlan(

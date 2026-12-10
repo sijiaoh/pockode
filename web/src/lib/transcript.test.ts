@@ -8,6 +8,7 @@ import {
 	msg,
 	noTurn,
 	page,
+	peerMessage,
 	question,
 	read,
 	resetItems,
@@ -92,6 +93,45 @@ describe("buildTranscript", () => {
 			"user:hi",
 			"assistant:complete:Looking.,Read(success),Done.",
 		]);
+	});
+
+	it("draws a peer message in the reply it arrived in, never as the user's", () => {
+		const { build } = load(
+			page([
+				turn(
+					{ origin: "output" },
+					peerMessage({ name: "researcher", from: "a-1", body: "**found**" }),
+					text("Thanks."),
+				),
+				turn(
+					{},
+					msg("hi"),
+					text("Looking."),
+					peerMessage({ from: "uds:/tmp/x", content: "<agent-message>…" }),
+					text("Done."),
+				),
+			]),
+		);
+		const messages = build();
+		expect(shape(messages)).toEqual([
+			"assistant:complete:peer_message,Thanks.",
+			"user:hi",
+			"assistant:complete:Looking.,peer_message,Done.",
+		]);
+		const [opened, midTurn] = assistants(messages).flatMap((m) =>
+			m.parts.filter((p) => p.type === "peer_message"),
+		);
+		expect(opened).toMatchObject({
+			sender: "researcher",
+			text: "**found**",
+			markdown: true,
+		});
+		// No body: the delivery as it came, under the address it gave.
+		expect(midTurn).toMatchObject({
+			sender: "uds:/tmp/x",
+			text: "<agent-message>…",
+			markdown: false,
+		});
 	});
 
 	it("joins a speaker's consecutive texts and thinking into one part", () => {
