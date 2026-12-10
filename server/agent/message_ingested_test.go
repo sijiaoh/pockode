@@ -9,13 +9,13 @@ import "testing"
 // agent-side record was a read point must still be switchable to another agent,
 // because nothing of the agent's own is in the conversation yet; and the same
 // predicate is what the process reads as the CLI producing content again, which
-// is the one thing that ends a background wait (process.turnInputFor). For the
-// agent that reports no read point of its own, Pockode writes this record
-// itself, and Pockode writing a record is not the CLI coming back.
+// is the one thing that ends a background wait (process.turnInputFor). The
+// record comes from the CLI echoing Pockode's own message back, and repeating
+// what it was sent is not the CLI producing anything.
 //
 // IndicatesAgentActivity is the weaker of the two — it only says the turn is
-// alive (session.SignalNoise) — and is false here for the same reason: a record
-// Pockode may have written itself says nothing about the CLI.
+// alive (session.SignalNoise) — and is false here for the same reason: the echo
+// is the message, not the agent's answer to it.
 func TestMessageIngested_AnswersTheStatePredicates(t *testing.T) {
 	e := EventTypeMessageIngested
 

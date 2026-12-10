@@ -353,10 +353,11 @@ export interface MessageRecord {
 	 * that job: several messages can be queued into one turn, and they are read
 	 * — or discarded — one at a time.
 	 *
-	 * Pockode's own id rather than the agent's: the agent that echoes one back
-	 * (Codex) echoes back the id it was given, and the agent that echoes nothing
-	 * has no id of its own to use. Empty on every record written before this
-	 * field existed, and on a message whose id was never established.
+	 * Pockode's own id rather than the agent's: both agents echo a message back
+	 * under the id they were given it with, so one id serves the message and
+	 * whatever the agent later says about it. Empty on every record written
+	 * before this field existed, and on a message whose id was never
+	 * established.
 	 */
 	message_id?: string;
 	/**

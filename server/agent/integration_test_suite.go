@@ -1087,7 +1087,9 @@ const midTurnQuietWindow = 20 * time.Second
 // The opener carries one as well, and that is the point of it: an echo of the
 // turn's first message has to be passed over because it is the turn's first,
 // not because it happened to carry nothing to identify it. Sending the opener
-// without an id would let a broken skip look correct.
+// without an id would let a broken skip look correct. Codex's session passes it
+// over itself; Claude's reports it, and process.Process drops it by this id —
+// which only works if the id comes back.
 const (
 	midTurnOpenerID  = "pockode-msg-opener"
 	midTurnMessageID = "pockode-msg-midturn"
@@ -1136,14 +1138,9 @@ type midTurnReadPoints struct {
 // answer rather than after, that the id survives the round trip, and that the
 // message which opened the turn does not produce one — is CLI behaviour, and
 // there is nothing below this level that can check it. The unit tests hold the
-// server's side of it (agent/codex/appserver_test.go, chat/ingest_test.go); this
-// holds the CLI's.
-//
-// An agent that reports nothing has the read point written for it at the moment
-// the message is handed over (chat.Client.sendEvent), which is a server-side
-// decision with no CLI behaviour in it — so what is checked here is the one
-// thing that would make that write wrong: that the session does not also emit a
-// read point of its own, which would cut the transcript twice for one message.
+// server's side of it (agent/codex/appserver_test.go,
+// agent/claude/unread_messages_test.go, process/readpoint_test.go); this holds
+// the CLI's.
 func testMidTurnMessage(t *testing.T, a Agent) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*integrationTimeout)
 	defer cancel()
@@ -1158,11 +1155,6 @@ func testMidTurnMessage(t *testing.T, a Agent) {
 		t.Fatalf("Start failed: %v", err)
 	}
 	defer sess.Close()
-
-	// Which of the two shapes this agent is. Asked of the session rather than of
-	// the CLI's name, because that is the same question chat.Client asks before
-	// deciding to write the read point itself.
-	_, reportsIngest := sess.(MessageIngestReporter)
 
 	// A turn long enough to still be running when the second message arrives,
 	// made of tool calls rather than text so that there is a moment to aim at.
@@ -1194,6 +1186,17 @@ func testMidTurnMessage(t *testing.T, a Agent) {
 			}
 			RequireEventFields(t, event)
 
+			if e, ok := event.(MessageIngestedEvent); ok && e.MessageID == midTurnOpenerID {
+				// process.Process drops this one by id, so history never holds
+				// it. What that relies on is that it comes before anything of
+				// the turn is said.
+				if sent {
+					t.Error("the read point for the message that opened the turn arrived after the turn's output, " +
+						"so dropping it leaves that output above the question it answers")
+				}
+				continue
+			}
+
 			record := -1
 			if _, persisted := event.Encode().(Record); persisted {
 				record = cut.records
@@ -1216,13 +1219,8 @@ func testMidTurnMessage(t *testing.T, a Agent) {
 				cut.seen++
 				cut.point = record
 				cut.id = e.MessageID
-				if !reportsIngest {
-					t.Errorf("the session emitted a read point though it does not implement MessageIngestReporter, " +
-						"so the send path has written one too and the transcript is cut twice for one message")
-				}
 				if !sent {
-					t.Error("a read point arrived for the message that opened the turn; nothing had been said yet, " +
-						"so it marks a boundary where the message record already is (see claimTurnOpener)")
+					t.Errorf("a read point for %q arrived before the mid-turn message was sent", e.MessageID)
 				}
 			case TextEvent:
 				if strings.Contains(e.Content, midTurnMarker) {
@@ -1247,7 +1245,7 @@ func testMidTurnMessage(t *testing.T, a Agent) {
 			}
 
 		case <-quiet:
-			cut.check(t, reportsIngest)
+			cut.check(t)
 			return
 
 		case <-ctx.Done():
@@ -1258,17 +1256,8 @@ func testMidTurnMessage(t *testing.T, a Agent) {
 
 // check holds what the turn as a whole has to show about the boundary, as
 // opposed to what each event has to show as it arrives.
-func (c midTurnReadPoints) check(t *testing.T, reportsIngest bool) {
+func (c midTurnReadPoints) check(t *testing.T) {
 	t.Helper()
-
-	if !reportsIngest {
-		// Already reported per event if it happened; this is the count, for a
-		// run where several arrived.
-		if c.seen != 0 {
-			t.Errorf("got %d read points from an agent that reports none", c.seen)
-		}
-		return
-	}
 
 	if c.seen != 1 {
 		t.Fatalf("got %d read points, want exactly one: the turn was sent one mid-turn message, "+

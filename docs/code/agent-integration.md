@@ -216,51 +216,71 @@ type Session interface {
 
 A message sent while a turn is running is steered into that turn by both CLIs,
 so a turn has one ending and any number of messages. `message_ingested` is the
-signal that says which message the output after it belongs to, and the CLIs'
-very different abilities to report it are absorbed here rather than exposed:
+signal that says which message the output after it belongs to. Both CLIs echo a
+message back at the moment they fold it into the conversation, carrying the id
+Pockode sent it with, and each adapter turns that echo into the event:
 
 | | Codex | Claude |
 |---|---|---|
-| What the CLI offers | a `userMessage` item echoed back when the message is read, carrying the `clientId` sent as `turn/start`'s `clientUserMessageId` | nothing: the only user-direction frames are tool results |
-| Who writes the record | the session, off the echo (`codex.appSession.handleUserMessageItem`) | the send path, at the moment of delivery (`chat.Client.sendEvent`) |
-| How exact it is | the boundary the CLI itself drew | early by however long the CLI took to read the message |
+| The echo | a `userMessage` item, carrying the `clientId` sent as `turn/start`'s `clientUserMessageId` | a `user` frame with `isReplay: true` (asked for with `--replay-user-messages`), carrying the `uuid` the message went out with |
+| Where it becomes the event | `codex.appSession.handleUserMessageItem` | `claude.readPoint`, called from `streamOutput` before the line reaches the parser |
+| A message sent without an id | echoed with none: a read point with an empty `MessageID`, applied where it sits | echoed under a uuid the CLI minted, which matches nothing: no read point |
 
-`agent.MessageIngestReporter` is the whole of the switch: a session that
-implements it is left to report its own read point, and one that does not has
-the approximation written for it. Nothing about which is which reaches a client,
-and nothing needs a capability table — an agent that gains an echo later changes
-on its own side only.
+The boundary is the one the CLI itself drew, so it is exact: a message steered
+in while a foreground tool runs is echoed only after that tool's result
+(measured on claude 2.1.337). Nothing about which agent reported it reaches a
+client.
+
+Claude replays more than Pockode's messages — its own reminders
+(`isSynthetic`), and messages that reached it from elsewhere (an `origin`:
+another agent, a task notification). Pockode is the only writer to stdin and
+sends with neither, so a replay counts only when it carries neither flag and its
+uuid is one this session sent and has not yet seen read (`unreadMessages`).
+Every other replay is dropped without a word, and none is ever shown as output.
+An id leaves `unreadMessages` when it is echoed or when a Stop's `cancelled`
+list names it ([Stop Ends the Background Work Too](#stop-ends-the-background-work-too)),
+so a message is read or discarded, never both. The set's lock guards the ids
+alone and is never held across the stdin write: the stdout reader takes it for
+every echo, and a reader stuck behind a message of several MB blocked on a full
+pipe would stop draining the very stdout that write is waiting on. An id is
+added before the write, so its echo cannot arrive first, and removed if the
+write fails. An echo of a message carrying images comes back with their base64
+and can be too long to buffer; it still gives its read point, read from the
+line's tail (*A line too large to buffer*, under [Graceful Degradation](#graceful-degradation)).
 
 Two rules are load-bearing and easy to lose:
 
-- **A message that opened its turn produces no record.** Codex echoes that one
-  back too, so the session passes over the first echo of each turn
-  (`claimTurnOpener`, keyed on the turn id the item arrived stamped with). On
-  the send path the same question is answered by the reducer that applies the
-  prompt — `session.TurnTransition.Started` — and not by reading the turn state
-  beforehand: two sends reaching one idle session would both believe they
-  started it, and the second message would lose its boundary. Without this rule
+- **A message that opened its turn produces no record.** Both CLIs echo that
+  one too. `process.Process.SendMessage` notes the id of a message that opened
+  its turn, before the agent has it, and `handleEvent` drops the read point
+  naming it (`dropsReadPoint`). Whether the message opened the turn is answered
+  by the reducer that applies the prompt — `session.TurnTransition.Started` —
+  and not by reading the turn state beforehand: two sends reaching one idle
+  session would both believe they started it, and the second message would lose
+  its boundary. By id, not by position: Claude may read a message queued during
+  one turn only at the start of the next, and that message needs its read
+  point. Codex's adapter passes its opener over earlier, by the turn id the
+  item arrived stamped with (`claimTurnOpener`), because an opener sent without
+  an id comes back with none and only the turn identifies it. Without this rule
   every message would carry a boundary — a record saying the agent picked
   something up mid-turn when it had just been handed the thing that started the
   turn. The transcript survives one (it replaces the placeholder the message
   opened rather than adding a bubble beside it), which is deliberate robustness
   and not a licence to write them.
-- **The record is written after the message it is about has been broadcast.**
-  History holds them in the right order either way — the message is appended
-  first — but a subscriber told the agent had read a message it had not yet been
-  sent has to hold the record and wait. That is why Pockode's own copy is
-  written in `chat`, not injected into the process's event stream.
+- **The message record is written before the agent has the message.**
+  `chat.Client` appends and broadcasts the message, then hands it to the
+  process, so a subscriber is never told the agent read a message it has not
+  been sent yet. The send path writes no read point of its own.
 
 Half of that is CLI behaviour, which no test below the CLI can check: that the
 echo comes at all, that it comes *before* the answer to the message, that the id
-survives the round trip, that the turn's opening message produces none, and — on
-the other side of the table — that an agent with no echo does not report a read
-point anyway, which would cut the transcript twice for the one the send path
-already wrote. All five are held by the shared integration suite's
-`MidTurnMessage` scenario, on the turn it was already sending, so covering them
-costs nothing beyond what that scenario cost before. The server's half is
-unit-covered (`agent/codex/appserver_test.go`, `chat/ingest_test.go`); neither
-half stands in for the other.
+survives the round trip, and that a read point naming the turn's opening
+message, if one comes, comes before anything the turn says. All are held by the
+shared integration suite's `MidTurnMessage` scenario, for both agents, on the
+turn it was already sending. The server's half is unit-covered
+(`agent/codex/appserver_test.go`, `agent/claude/unread_messages_test.go`,
+`process/readpoint_test.go`, `chat/ingest_test.go`); neither half stands in for
+the other.
 
 ### Event Types
 
@@ -897,7 +917,7 @@ recorded separately, as what they are: `ObservedAt` is when the server saw a
 `process_ended`, `error` or `message_ingested` arrive (or wrote one it
 synthesized), stamped once where the event enters a session (`agent.ObserveAt`,
 called by `process.Process` for the agent's events and by `chat.Client` for a
-permission answer and the read point it writes for Claude) so the stored and
+permission answer) so the stored and
 the broadcast record carry the same moment. A `message` record carries one too,
 minted once in `chat.Client.sendEvent` and handed to `process.Process.SendMessage`
 as the prompt's moment, so a turn the message opens has `TurnState.OpenedAt`
@@ -2055,6 +2075,7 @@ args := []string{
     "--output-format", "stream-json",
     "--input-format", "stream-json",
     "--verbose",
+    "--replay-user-messages",
     "--permission-prompt-tool", "stdio",
 }
 
@@ -2363,7 +2384,8 @@ recording one is precisely what stops a session being unstarted.
 |-------------|-----------------|-------------|
 | `assistant` | `message.model` is `<synthetic>` | `WarningEvent` (the CLI's own notice, not the agent — [why](#why-activatessession-is-not-indicatesagentactivity)) |
 | `assistant` | anything else | `TextEvent` + `ToolCallEvent` + `ThinkingEvent` (a `thinking` / `redacted_thinking` block — see [Thinking](#thinking)) |
-| `user` | — | `ToolResultEvent` |
+| `user` | `isReplay: true` | `MessageIngestedEvent` for an echo of Pockode's own unread message, nothing for any other — handled before the parser ([The Read Point](#the-read-point)) |
+| `user` | anything else | `ToolResultEvent` |
 | `result` | any | `InterruptedEvent`, `ErrorEvent`, or `DoneEvent` (see below) |
 | `control_request` | `can_use_tool`, `tool_name` is `AskUserQuestion` | `WarningEvent` + a `deny` that does not interrupt ([why](#refusing-the-clis-own-question)) |
 | `control_request` | `can_use_tool` | `PermissionRequestEvent` |
@@ -2617,8 +2639,10 @@ Claude's `SendInterrupt` sends, in this order:
    send (its failed history write is already logged as an error); and an older
    CLI without `interrupt_cancel_queued_v1`, which ignores the field, so nothing
    is discarded and the list never comes. Which messages to read the list
-   against is kept in `unreadMessages`, taken whole at every Stop — why that is
-   enough is in its comment.
+   against is kept in `unreadMessages`: those sent and not yet echoed back
+   ([The Read Point](#the-read-point)). A message the CLI has read is not
+   cancelled, and one that outlives a Stop stays in the set, so its later echo
+   is still its read point.
 
 The tasks are stopped first, so the window in which one finishes and queues a
 notification is as small as possible. The order also decides what comes back,
@@ -3635,11 +3659,10 @@ put the call's whole runtime into the next thinking.
 
 What does *not* move it is as deliberate:
 
-- **A message sent into a running turn.** The agent reads it at its next call to
-  the model, which nothing reports, and a thinking under way when it was sent
-  goes on regardless. The Claude read point is written at the moment of
-  delivery for the transcript's sake ([The Read Point](#the-read-point)), and
-  restarting the clock there would cut that thinking short.
+- **A message sent into a running turn.** Sending it moves nothing: a thinking
+  under way when it was sent goes on regardless. Nor does its read point
+  ([The Read Point](#the-read-point)), which is the transcript's boundary and
+  not something the agent said.
 - **Background work finishing while the turn runs.** Its result is nothing the
   agent said. Only when the turn is parked does that result start the clock,
   because there it is what brings the turn back.
@@ -5997,11 +6020,20 @@ and stdout is a session's only channel — so one oversized line took every late
 event with it, including the `result` that ends the turn. Nothing was left to
 report any outcome, and the transcript spun on a tool call whose result was never
 coming. `agent.LineScanner` reads the same lines and keeps going instead,
-returning the head of an oversized one with `Truncated()` set.
+returning the head of an oversized one with `Truncated()` set, and its last
+`agent.LineTailBytes` (4 KiB) as `Tail()` — the last 4 KiB of the whole line,
+overlapping the head when the line spilled less than that past the ceiling, so
+fields that sit near the end are there however little or much overflowed.
 
 Both CLIs report the gap rather than swallowing it. Claude does one more thing:
 the head of a line is still readable, and two frame types are somebody's *only*
 ending, so it answers in their place rather than leaving that somebody waiting.
+One more is recognised before those and is no gap at all: the echo of a message
+Pockode sent with images in it, which comes back with their base64. That frame
+puts the message first and its `uuid` and flags after it (measured on claude
+2.1.337), so it is read from the tail (`truncatedReplay`) and gives its
+[read point](#the-read-point) like any echo, with no warning — the message is
+Pockode's own and already in the transcript.
 
 | Truncated frame | Answered with | Why |
 |---|---|---|
@@ -6018,7 +6050,7 @@ stderr carries no payload, only prose: sizing it for base64 that cannot arrive
 would just hand a bigger buffer to a process that is already failing.
 
 The recovery reads those fields with a regexp, not a decoder: the line stops
-mid-value, so nothing will parse it. That is safe against a false match inside
+mid-value (or, in the tail, starts mid-value), so nothing will parse it. That is safe against a false match inside
 prose because JSON escapes a quote in a string value as `\"`, which the patterns
 do not accept. The `tool_result` type is checked as well as the id, because
 `tool_use_id` also rides on frames that say nothing about a call being over —

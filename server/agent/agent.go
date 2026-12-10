@@ -396,7 +396,7 @@ type Prompt struct {
 	Text string
 	// ID is Pockode's own id for the message record this text came from, for an
 	// agent that can carry an id through and name the message by it later —
-	// when it reads the message (see MessageIngestReporter), or when a Stop
+	// when it reads the message (MessageIngestedEvent), or when a Stop
 	// discards it unread (Claude). An agent that cannot has nothing to do with
 	// it. Empty when the message has no record to name — nothing downstream may
 	// then claim it does.
@@ -404,23 +404,6 @@ type Prompt struct {
 	// Attachments are the files the user sent with the message. Only a session
 	// that is an AttachmentReceiver is ever handed any.
 	Attachments []Attachment
-}
-
-// MessageIngestReporter is implemented by agent sessions that say for
-// themselves when the agent has taken a message in, by emitting a
-// MessageIngestedEvent.
-//
-// It exists so that the difference between the CLIs stops inside the server. An
-// agent that implements this is the only one that knows its own read point, so
-// Pockode must not guess one for it; an agent that does not gets the
-// conservative approximation written for it at the moment the message is handed
-// over (chat.Client.sendEvent). Clients are told neither way: they see one kind
-// of record and follow one rule.
-//
-// The marker method carries no information because there is none to carry:
-// either the events arrive or they do not.
-type MessageIngestReporter interface {
-	ReportsMessageIngest()
 }
 
 // SessionNotifier is implemented by agent sessions that can carry a message from

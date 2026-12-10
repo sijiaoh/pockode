@@ -360,8 +360,8 @@ type TurnTransition struct {
 	// Started is Ended's opposite number: this input opened a turn that was not
 	// open. Reported for the same reason — the state afterwards cannot tell a
 	// turn this input started from one that was already running — and read by
-	// the send path, where "did my prompt start this turn, or join one?" decides
-	// whether the message has a read point at all
+	// process.Process.SendMessage, where "did my prompt start this turn, or join
+	// one?" decides whether the message has a read point at all
 	// (agent.MessageIngestedEvent). Asking that of the state beforehand would be
 	// a race: two sends reaching one idle session would both believe they
 	// started it.

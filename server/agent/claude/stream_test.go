@@ -35,6 +35,19 @@ func runStreamOutputWithDeclines(t *testing.T, stdout string) ([]agent.AgentEven
 // tracker a process would have been started with.
 func runStreamOutputWithPlans(t *testing.T, stdout string, plans *planTracker) ([]agent.AgentEvent, []declined) {
 	t.Helper()
+	return runStreamOutputFull(t, stdout, plans, &sync.Map{}, &unreadMessages{})
+}
+
+// runSessionStream is runStreamOutput for a session that has already sent
+// messages, and perhaps a Stop, to the CLI.
+func runSessionStream(t *testing.T, sess *cliSession, stdout string) []agent.AgentEvent {
+	t.Helper()
+	got, _ := runStreamOutputFull(t, stdout, newPlanTracker(slog.Default(), nil), sess.pendingRequests, &sess.unread)
+	return got
+}
+
+func runStreamOutputFull(t *testing.T, stdout string, plans *planTracker, pending *sync.Map, unread *unreadMessages) ([]agent.AgentEvent, []declined) {
+	t.Helper()
 
 	events := make(chan agent.AgentEvent, 32)
 	var got []agent.AgentEvent
@@ -48,11 +61,11 @@ func runStreamOutputWithPlans(t *testing.T, stdout string, plans *planTracker) (
 
 	var declines []declined
 	streamOutput(context.Background(), slog.Default(), strings.NewReader(stdout), events,
-		&sync.Map{}, nil, &backgroundTaskTracker{}, plans, &thinkingClock{},
+		pending, nil, &backgroundTaskTracker{}, plans, &thinkingClock{},
 		newUsageObserver(slog.Default(), agent.StartOptions{}),
 		testRefusals(func(requestID, reason string) {
 			declines = append(declines, declined{requestID, reason})
-		}, nil), attachments.Store{})
+		}, nil), unread, attachments.Store{})
 	close(events)
 	<-done
 	return got, declines

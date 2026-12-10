@@ -362,7 +362,7 @@ func (c *Client) sendEvent(ctx context.Context, sessionID string, event agent.Me
 	}
 
 	prompt := agent.Prompt{Text: event.Content, ID: event.MessageID, Attachments: attachments}
-	openedTurn, err := proc.SendMessage(prompt, receivedAt)
+	err = proc.SendMessage(prompt, receivedAt)
 	for errors.Is(err, process.ErrProcessReplaced) {
 		// Stopped between the fetch and here for a successor — to run as the
 		// account chosen since, by another message's fetch. Nothing reached it,
@@ -373,22 +373,10 @@ func (c *Client) sendEvent(ctx context.Context, sessionID string, event agent.Me
 		if proc, err = c.processToDeliverTo(ctx, sessionID, len(attachments) > 0); err != nil {
 			return Sent{}, err
 		}
-		openedTurn, err = proc.SendMessage(prompt, receivedAt)
+		err = proc.SendMessage(prompt, receivedAt)
 	}
 	if err != nil {
 		return Sent{}, err
-	}
-
-	// A message that joined a turn already under way is the one that needs a
-	// boundary drawn: what the agent produces from here answers it rather than
-	// the message above. One that opened its turn has nothing above it to cut
-	// away. See agent.MessageIngestedEvent.
-	//
-	// seq.Valid() is the third condition and not a formality: a message whose
-	// own record could not be written is not in the transcript, so a boundary
-	// drawn for it would cut a conversation nothing in it asked a question of.
-	if seq.Valid() && !openedTurn && !proc.ReportsMessageIngest() {
-		c.noteIngested(ctx, sessionID, event.MessageID)
 	}
 
 	return Sent{Seq: seq, MessageID: event.MessageID}, nil
@@ -441,26 +429,6 @@ func (c *Client) processToDeliverTo(ctx context.Context, sessionID string, hasAt
 			return proc, nil
 		}
 	}
-}
-
-// noteIngested writes the read point for an agent that cannot report its own:
-// the message has been handed over, and that moment is the earliest the agent
-// could have taken it in. See agent.MessageIngestedEvent for why that
-// approximation is the right direction to be wrong in.
-//
-// Written here rather than injected into the process's event stream so that it
-// lands after the message it is about has been announced. History would hold
-// them in the right order either way — the message was appended first — but a
-// subscriber would be told the agent had read a message it had not yet been
-// told about.
-//
-// A failed append is reported by the sequencer and fails nothing here. The
-// message was delivered and the turn is under way; losing the boundary costs
-// the reader a bubble break on the next reload, which is not worth failing a
-// send that succeeded.
-func (c *Client) noteIngested(ctx context.Context, sessionID, messageID string) {
-	record := agent.ObserveAt(agent.MessageIngestedEvent{MessageID: messageID}, time.Now()).ToRecord()
-	_, _ = c.stream.Append(ctx, sessionID, record)
 }
 
 func (c *Client) SendPermissionResponse(ctx context.Context, sessionID string, data agent.PermissionRequestData, choice agent.PermissionChoice) error {

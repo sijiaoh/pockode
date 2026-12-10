@@ -271,6 +271,9 @@ func buildArgs(opts agent.StartOptions, launch claudeLaunch) []string {
 		"--output-format", "stream-json",
 		"--input-format", "stream-json",
 		"--verbose",
+		// Echoes each message on stdin back at the moment the CLI reads it,
+		// which is the read point; see readPoint.
+		"--replay-user-messages",
 	}
 
 	// Always use permission-prompt-tool so we receive control_request events
@@ -488,7 +491,7 @@ func (a *Agent) Start(ctx context.Context, opts agent.StartOptions) (agent.Sessi
 			lossStore.clear(log)
 		}
 
-		streamOutput(procCtx, log, proc.Stdout, events, pendingRequests, resumeState, backgroundTasks, newPlanTracker(log, planSeed(procCtx, opts, launch)), &sess.thinking, usage, sess.refusals(), attachmentStore)
+		streamOutput(procCtx, log, proc.Stdout, events, pendingRequests, resumeState, backgroundTasks, newPlanTracker(log, planSeed(procCtx, opts, launch)), &sess.thinking, usage, sess.refusals(), &sess.unread, attachmentStore)
 		agent.WaitForProcess(procCtx, log, proc, stderrCh, events)
 		resumeState.processExited(procCtx.Err() != nil)
 
@@ -549,14 +552,9 @@ func (s *cliSession) takeNote() string {
 
 // SendMessage sends a message to Claude.
 //
-// Prompt.ID goes out as the message's uuid, which is what lets a Stop that
-// discards it say so (see unreadMessages). It does not make the read point
-// knowable: nothing Claude puts in the conversation names the message it is
-// answering — the only user-direction frames it produces are tool results, and
-// a message steered into a running turn is never echoed (measured on
-// claude-code 2.1.263). So this session does not implement
-// agent.MessageIngestReporter and the send path writes the read point for it;
-// see agent.MessageIngestedEvent.
+// Prompt.ID goes out as the message's uuid, which is how the CLI names the
+// message back: in the echo that is its read point, or in the list of a Stop
+// that discards it unread (see unreadMessages).
 func (s *cliSession) SendMessage(prompt agent.Prompt) error {
 	// Read before anything else is done with the prompt: a file that cannot be
 	// read fails the send, and the queued note must still be there for the
@@ -767,9 +765,9 @@ func (s *cliSession) declineControlRequest(requestID, message string) {
 // interruptMarker is stored in pendingRequests to identify interrupt responses.
 // Needed because control_response only contains request_id, not the request type.
 type interruptMarker struct {
-	// unread is what the CLI may still have been holding unread when the
-	// interrupt went out, for its response to be read against.
-	unread map[string]struct{}
+	// unread is the session's set of messages the CLI has not read yet, for
+	// the response's cancelled list to be read against.
+	unread *unreadMessages
 }
 
 // stopTaskMarker is stored in pendingRequests for each stop_task sent, so its
@@ -819,17 +817,15 @@ func (s *cliSession) SendInterrupt() error {
 		return fmt.Errorf("failed to marshal interrupt request: %w", err)
 	}
 
-	return s.unread.takeAll(func(unread map[string]struct{}) error {
-		// Store marker so parseControlResponse can identify interrupt responses.
-		s.pendingRequests.Store(requestID, interruptMarker{unread: unread})
+	// Store marker so parseControlResponse can identify interrupt responses.
+	s.pendingRequests.Store(requestID, interruptMarker{unread: &s.unread})
 
-		s.log.Info("sending interrupt signal")
-		if err := s.writeStdin(data); err != nil {
-			s.pendingRequests.Delete(requestID)
-			return err
-		}
-		return nil
-	})
+	s.log.Info("sending interrupt signal")
+	if err := s.writeStdin(data); err != nil {
+		s.pendingRequests.Delete(requestID)
+		return err
+	}
+	return nil
 }
 
 // sendStopTask asks the CLI to stop one background task. It returns nothing
@@ -889,7 +885,7 @@ func (s *cliSession) writeStdin(data []byte) error {
 	return err
 }
 
-func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, events chan<- agent.AgentEvent, pendingRequests *sync.Map, resumeState *claudeResumeStateManager, backgroundTasks *backgroundTaskTracker, plans *planTracker, thinking *thinkingClock, usage *usageObserver, refusals controlRefusals, store attachments.Store) {
+func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, events chan<- agent.AgentEvent, pendingRequests *sync.Map, resumeState *claudeResumeStateManager, backgroundTasks *backgroundTaskTracker, plans *planTracker, thinking *thinkingClock, usage *usageObserver, refusals controlRefusals, unread *unreadMessages, store attachments.Store) {
 	scanner := agent.NewLineScanner(stdout, agent.MaxLineBytes)
 	authFailures := &authFailureTracker{}
 	callNames := &toolCallNames{}
@@ -920,6 +916,14 @@ func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, event
 		arrived := time.Now()
 
 		if scanner.Truncated() {
+			if events, ok := truncatedReplay(log, unread, line, scanner.Tail()); ok {
+				for _, ev := range events {
+					if !send(ev, arrived) {
+						return
+					}
+				}
+				continue
+			}
 			// Through the plan tracker too, so that a plan call whose result
 			// was lost lets go of its held input.
 			for _, ev := range plans.observe(cliEvent{}, oversizedLineEvents(log, line, scanner.Len(), refusals.decline)) {
@@ -946,6 +950,17 @@ func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, event
 		}
 		usage.observe(line, event)
 
+		// Before parseLine, which would read the echoed message as the CLI's
+		// own output.
+		if event.Type == "user" && event.IsReplay {
+			for _, ev := range readPoint(log, unread, event.UUID, event.IsSynthetic, hasOrigin(event.Origin)) {
+				if !send(ev, arrived) {
+					return
+				}
+			}
+			continue
+		}
+
 		parsed := parseLine(log, line, event, pendingRequests, backgroundTasks, callNames, authFailures, refusals, store)
 		for _, ev := range plans.observe(event, parsed) {
 			if !send(ev, arrived) {
@@ -968,18 +983,47 @@ func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, event
 
 // What can still be read out of a truncated line. Regexps rather than a JSON
 // decode because the line stops mid-value and no decoder will take it; the CLI
-// writes compact JSON, and each of these fields sits ahead of the payload that
-// did the overflowing, so they survive in the head.
+// writes compact JSON, and each of these fields sits either ahead of the payload
+// that did the overflowing, surviving in the head, or — an echo's flags and
+// uuid — after it, surviving in the tail (see truncatedReplay).
 //
 // A bare quote is what keeps this from matching prose that merely talks about
 // these fields: inside a JSON string value every quote arrives escaped as \",
 // which none of these patterns accept.
 var (
+	userFramePattern      = regexp.MustCompile(`^\s*\{\s*"type"\s*:\s*"user"`)
+	isReplayPattern       = regexp.MustCompile(`"isReplay"\s*:\s*true`)
+	isSyntheticPattern    = regexp.MustCompile(`"isSynthetic"\s*:\s*true`)
+	originPattern         = regexp.MustCompile(`"origin"\s*:\s*\{`)
+	uuidPattern           = regexp.MustCompile(`"uuid"\s*:\s*"([^"]+)"`)
 	controlRequestPattern = regexp.MustCompile(`"type"\s*:\s*"control_request"`)
 	toolResultPattern     = regexp.MustCompile(`"type"\s*:\s*"tool_result"`)
 	requestIDPattern      = regexp.MustCompile(`"request_id"\s*:\s*"([^"]+)"`)
 	toolUseIDPattern      = regexp.MustCompile(`"tool_use_id"\s*:\s*"([^"]+)"`)
 )
+
+// truncatedReplay recognises an echoed message too large to buffer — a message
+// carrying images comes back with their base64 — and reports false for any
+// other truncated line.
+//
+// Read from the tail because that is where an echo names itself: the message
+// comes first and the uuid and flags after it (measured on claude 2.1.337).
+// The last uuid in the tail is the frame's own, since the frame's fields follow
+// the message; and Pockode's messages are text and image blocks, which carry no
+// uuid, isSynthetic or origin key of their own for the patterns to mistake.
+//
+// Nothing is lost that the user is owed a word about: the message is Pockode's
+// own, already in the transcript, and the read point is all the echo was for.
+func truncatedReplay(log *slog.Logger, unread *unreadMessages, head, tail []byte) ([]agent.AgentEvent, bool) {
+	if !userFramePattern.Match(head) || !isReplayPattern.Match(tail) {
+		return nil, false
+	}
+	var uuid string
+	if m := uuidPattern.FindAllSubmatch(tail, -1); m != nil {
+		uuid = string(m[len(m)-1][1])
+	}
+	return readPoint(log, unread, uuid, isSyntheticPattern.Match(tail), originPattern.Match(tail)), true
+}
 
 // oversizedLineEvents reports a CLI line too large to buffer, and answers in
 // its place whatever was waiting on it.
@@ -1445,6 +1489,18 @@ type cliEvent struct {
 	// only for the durations in reportedDurationMs and a subagent's report in
 	// reportedSubagent.
 	ToolUseResult json.RawMessage `json:"tool_use_result,omitempty"`
+	// IsReplay marks a user frame as the CLI echoing a message back under
+	// --replay-user-messages rather than producing one; IsSynthetic and Origin
+	// say the message was not Pockode's. See readPoint.
+	IsReplay    bool            `json:"isReplay,omitempty"`
+	IsSynthetic bool            `json:"isSynthetic,omitempty"`
+	Origin      json.RawMessage `json:"origin,omitempty"`
+}
+
+// hasOrigin reports whether a replay carried an origin. Kept raw: only its
+// presence matters here.
+func hasOrigin(origin json.RawMessage) bool {
+	return len(origin) > 0 && string(origin) != "null"
 }
 
 // anchorID is the frame's uuid when it can anchor a fork, and empty when the
