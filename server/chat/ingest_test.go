@@ -3,12 +3,9 @@ package chat
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
-	"time"
 
 	"github.com/pockode/server/agent"
-	"github.com/pockode/server/projection"
 	"github.com/pockode/server/session"
 )
 
@@ -55,13 +52,11 @@ func recordAs[T agent.Record](t *testing.T, rec agent.Record) T {
 
 // A message that arrives mid-turn is steered into the turn already running, so
 // the turn's own ending says nothing about which message the output that
-// follows belongs to. The read point is what says it, and it has to be in the
-// transcript: the split it marks must survive a reload, a resubscribe and a
-// second device.
-//
-// This agent reports no read point of its own, so the send path writes one at
-// the moment of delivery — see agent.MessageIngestedEvent.
-func TestClient_MidTurnMessageRecordsTheReadPoint(t *testing.T) {
+// follows belongs to. The read point is what says it, and only the agent knows
+// where it falls: the send path writes none of its own, and records the one
+// the agent reports — in the transcript, since the split it marks must survive
+// a reload, a resubscribe and a second device.
+func TestClient_MidTurnMessageRecordsTheAgentsReadPoint(t *testing.T) {
 	f := newMidTurnFixture(t)
 	sess := f.startTurn(t)
 
@@ -69,26 +64,15 @@ func TestClient_MidTurnMessageRecordsTheReadPoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
-
-	records := f.records(t)
-	if len(records) != 4 {
-		t.Fatalf("history = %+v, want both messages, the first's turn_started and one read point", records)
+	if records := f.records(t); len(records) != 3 {
+		t.Fatalf("history = %+v, want both messages and the first's turn_started, and no read point before the agent reports one", records)
 	}
-	readPoint, ok := records[3].(agent.MessageIngestedRecord)
-	if !ok {
-		t.Fatalf("last record is %q, want the read point", records[3].Type())
-	}
-	// The read point names the message it is about rather than leaving it to be
-	// inferred from position, which is what keeps two queued messages apart.
-	second := recordAs[agent.MessageRecord](t, records[2])
+	second := recordAs[agent.MessageRecord](t, f.records(t)[2])
 	if second.MessageID == "" {
 		t.Fatal("the message record carries no id for the read point to name")
 	}
-	if readPoint.MessageID != second.MessageID {
-		t.Errorf("read point names %q, want the second message %q", readPoint.MessageID, second.MessageID)
-	}
-	// And the agent was handed the same id, which is the only way an agent that
-	// echoes messages back can report the read point itself.
+	// The agent was handed the same id, which is the only way it can name the
+	// message it read.
 	sent := sess.sent()
 	if len(sent) != 2 || sent[1].ID != second.MessageID {
 		t.Errorf("prompts handed to the agent = %+v, want the second carrying %q", sent, second.MessageID)
@@ -99,6 +83,13 @@ func TestClient_MidTurnMessageRecordsTheReadPoint(t *testing.T) {
 		t.Errorf("sender told id %q, want the record's %q", reply.MessageID, second.MessageID)
 	}
 
+	sess.events <- agent.MessageIngestedEvent{MessageID: second.MessageID}
+	f.waitForRecords(t, 4)
+
+	readPoint := recordAs[agent.MessageIngestedRecord](t, f.records(t)[3])
+	if readPoint.MessageID != second.MessageID {
+		t.Errorf("read point names %q, want the second message %q", readPoint.MessageID, second.MessageID)
+	}
 	// Everyone is told, the sender included: unlike the message itself, no
 	// client has a local echo of this to fall back on.
 	last := f.stream.records()[len(f.stream.records())-1]
@@ -110,10 +101,10 @@ func TestClient_MidTurnMessageRecordsTheReadPoint(t *testing.T) {
 // The message that starts a turn has nothing above it to cut away, so a read
 // point for it would only mark a boundary where the message record already is —
 // and the frontend would draw an empty bubble for the content that never
-// preceded it.
+// preceded it. The agent reports reading it all the same; it goes no further.
 func TestClient_MessageThatStartsATurnRecordsNoReadPoint(t *testing.T) {
 	f := newMidTurnFixture(t)
-	f.startTurn(t)
+	sess := f.startTurn(t)
 
 	records := f.records(t)
 	if len(records) != 2 {
@@ -124,115 +115,16 @@ func TestClient_MessageThatStartsATurnRecordsNoReadPoint(t *testing.T) {
 	if started.MessageID != message.MessageID || started.Origin != agent.TurnOriginPrompt {
 		t.Errorf("turn_started = %+v, want it to name the message %q as its prompt", started, message.MessageID)
 	}
-}
 
-// A message sent between turns is the same case: the turn it starts is its own.
-func TestClient_MessageBetweenTurnsRecordsNoReadPoint(t *testing.T) {
-	f := newMidTurnFixture(t)
-	sess := f.startTurn(t)
-
-	sess.events <- agent.DoneEvent{}
-	f.waitForPhase(t, session.PhaseIdle)
-
-	if _, err := f.client.SendMessage(context.Background(), "sess", "second", nil, ""); err != nil {
-		t.Fatalf("SendMessage: %v", err)
-	}
+	sess.events <- agent.MessageIngestedEvent{MessageID: message.MessageID}
+	// Anything recorded after it, to know it has been handled.
+	sess.events <- agent.TextEvent{Content: "on it"}
+	f.waitForRecords(t, 3)
 
 	for _, rec := range f.records(t) {
 		if rec.Type() == agent.EventTypeMessageIngested {
-			t.Fatalf("history = %+v, want no read point for a message that started its own turn", f.records(t))
+			t.Fatalf("history = %+v, want no read point for the message that started the turn", f.records(t))
 		}
-	}
-}
-
-// Several messages can be queued into one turn, and the agent reads them one at
-// a time — so each needs a boundary of its own, naming its own message. This is
-// the case position alone cannot resolve, and the reason the records are joined
-// by an id at all.
-func TestClient_EachQueuedMessageGetsItsOwnReadPoint(t *testing.T) {
-	f := newMidTurnFixture(t)
-	f.startTurn(t)
-
-	for _, text := range []string{"second", "third"} {
-		if _, err := f.client.SendMessage(context.Background(), "sess", text, nil, ""); err != nil {
-			t.Fatalf("SendMessage(%q): %v", text, err)
-		}
-	}
-
-	records := f.records(t)
-	if len(records) != 6 {
-		t.Fatalf("history = %+v, want three messages, the first's turn_started and two read points", records)
-	}
-	for _, pair := range [][2]int{{2, 3}, {4, 5}} {
-		message, isMessage := records[pair[0]].(agent.MessageRecord)
-		readPoint, isReadPoint := records[pair[1]].(agent.MessageIngestedRecord)
-		if !isMessage || !isReadPoint {
-			t.Fatalf("records %d and %d are %q and %q, want a message and its read point",
-				pair[0], pair[1], records[pair[0]].Type(), records[pair[1]].Type())
-		}
-		if readPoint.MessageID != message.MessageID {
-			t.Errorf("read point at %d names %q, want the message above it %q (%q)",
-				pair[1], readPoint.MessageID, message.MessageID, message.Content)
-		}
-	}
-}
-
-// countingFailStore cannot write history and counts what was offered to it,
-// which is the only way to see a record that was never attempted.
-type countingFailStore struct {
-	session.Store
-	attempts int
-}
-
-func (s *countingFailStore) AppendToHistory(context.Context, string, session.HistoryRecord, session.HistoryTurn) (session.HistorySeq, error) {
-	s.attempts++
-	return session.NoHistorySeq, errors.New("history is not writable")
-}
-
-// A message whose own record could not be written is not in the transcript at
-// all, so there is nothing for a boundary to sit under: the read point is not
-// even attempted. Without this, a replayed conversation would break into a new
-// bubble at a message nobody can see.
-func TestClient_NoReadPointForAMessageThatWasNotRecorded(t *testing.T) {
-	base, err := session.NewFileStore(t.TempDir())
-	if err != nil {
-		t.Fatalf("NewFileStore: %v", err)
-	}
-	store := &countingFailStore{Store: base}
-	pm, _ := newTestManagerWithAgent(t, store)
-	t.Cleanup(pm.Shutdown)
-	if _, err := store.Create(context.Background(), "sess",
-		session.CreateSpec{AgentType: session.AgentTypeClaude, Mode: session.ModeDefault}); err != nil {
-		t.Fatalf("Create session: %v", err)
-	}
-
-	client := NewClient(store, projection.FromReader(store), pm)
-	for _, text := range []string{"first", "second"} {
-		if _, err := client.SendMessage(context.Background(), "sess", text, nil, ""); err != nil {
-			t.Fatalf("SendMessage(%q) = %v, want the prompt to go through anyway", text, err)
-		}
-	}
-
-	if store.attempts != 3 {
-		t.Errorf("history appends attempted = %d, want one per message, the first's turn_started and no read point", store.attempts)
-	}
-}
-
-// An agent that echoes messages back knows its own read point, and it is the
-// exact one. Pockode must not write an approximate one beside it: the two would
-// split the same message twice.
-func TestClient_ReadPointLeftToAnAgentThatReportsItsOwn(t *testing.T) {
-	f := newMidTurnFixture(t)
-	f.agent.reportsIngest = true
-	f.startTurn(t)
-
-	if _, err := f.client.SendMessage(context.Background(), "sess", "second", nil, ""); err != nil {
-		t.Fatalf("SendMessage: %v", err)
-	}
-
-	records := f.records(t)
-	if len(records) != 3 {
-		t.Fatalf("history = %+v, want the two messages, the first's turn_started and no read point of Pockode's", records)
 	}
 }
 
@@ -261,28 +153,5 @@ func TestClient_MessageThatOpensATurnCarriesTheTurnsOpeningMoment(t *testing.T) 
 	}
 	if started := recordAs[agent.TurnStartedRecord](t, records[1]); started.ObservedAt == nil || !started.ObservedAt.Equal(at) {
 		t.Errorf("turn_started observed at %v, message record says %v", started.ObservedAt, at)
-	}
-}
-
-// A read point the send path writes ends the reply above it and opens the one
-// below, so it carries the moment it was written.
-func TestClient_ReadPointCarriesItsMoment(t *testing.T) {
-	f := newMidTurnFixture(t)
-	f.startTurn(t)
-
-	before := time.Now()
-	if _, err := f.client.SendMessage(context.Background(), "sess", "second", nil, ""); err != nil {
-		t.Fatalf("SendMessage: %v", err)
-	}
-	after := time.Now()
-
-	records := f.records(t)
-	last := records[len(records)-1]
-	readPoint, ok := last.(agent.MessageIngestedRecord)
-	if !ok || readPoint.ObservedAt == nil {
-		t.Fatalf("last record = %q %+v, want a read point carrying observed_at", last.Type(), last)
-	}
-	if at := *readPoint.ObservedAt; at.Before(before) || at.After(after) {
-		t.Errorf("read point observed_at = %v, want between %v and %v", at, before, after)
 	}
 }

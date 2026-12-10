@@ -22,10 +22,6 @@ import (
 // It implements no agent.SessionForker, which is how an agent says its sessions
 // cannot be forked — the right default for the tests that are not about forking.
 type mockAgent struct {
-	// reportsIngest makes the sessions it starts claim they say for themselves
-	// when the agent has read a message, the way Codex's do
-	// (agent.MessageIngestReporter). Set before the first session is started.
-	reportsIngest bool
 	// receivesAttachments makes them agent.AttachmentReceivers, as both CLIs'
 	// sessions are. Set before the first session is started.
 	receivesAttachments bool
@@ -46,13 +42,6 @@ func (a *mockAgent) Start(_ context.Context, opts agent.StartOptions) (agent.Ses
 	a.mu.Unlock()
 	if a.receivesAttachments {
 		sess := &attachmentReceivingSession{mockSession{events: make(chan agent.AgentEvent)}}
-		a.mu.Lock()
-		a.sessions = append(a.sessions, &sess.mockSession)
-		a.mu.Unlock()
-		return sess, nil
-	}
-	if a.reportsIngest {
-		sess := &ingestReportingSession{mockSession{events: make(chan agent.AgentEvent)}}
 		a.mu.Lock()
 		a.sessions = append(a.sessions, &sess.mockSession)
 		a.mu.Unlock()
@@ -157,12 +146,6 @@ func (s *mockSession) DenyPermissionWithMessage(data agent.PermissionRequestData
 }
 func (s *mockSession) SendInterrupt() error { return nil }
 func (s *mockSession) Close()               { close(s.events) }
-
-// ingestReportingSession is a mockSession that also implements
-// agent.MessageIngestReporter.
-type ingestReportingSession struct{ mockSession }
-
-func (s *ingestReportingSession) ReportsMessageIngest() {}
 
 // attachmentReceivingSession is a mockSession that also implements
 // agent.AttachmentReceiver.

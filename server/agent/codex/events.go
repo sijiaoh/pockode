@@ -724,13 +724,15 @@ func (s *appSession) handleItemStarted(params json.RawMessage) {
 //
 // The echo is Codex's own account of the moment the message entered the
 // conversation, and it lands between two items rather than inside one, so the
-// boundary it marks is exact: everything after it answers this message. It is
-// the only signal of the kind either CLI offers (measured 2026-09-23 on
-// codex-cli 0.153.0 and claude-code 2.1.263).
+// boundary it marks is exact: everything after it answers this message.
+// Claude's counterpart is its replay of the message (claude.readPoint).
 //
 // The message that opened the turn is echoed the same way and is passed over:
 // nothing has been said in the turn yet, so a signal for it would mark a
-// boundary where the message record already is. See claimTurnOpener.
+// boundary where the message record already is. See claimTurnOpener. Passed
+// over here, by turn, rather than left to process.Process's drop by id: an
+// opener sent without an id is echoed without one, and only the turn says it
+// was the opener.
 //
 // Taken from item/started rather than item/completed, which carries the same
 // item milliseconds later: one of the two has to be ignored, and the earlier one

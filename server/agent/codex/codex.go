@@ -373,11 +373,6 @@ func (s *appSession) SendMessage(prompt agent.Prompt) error {
 // agent.AttachmentReceiver.
 func (s *appSession) ReceivesAttachments() {}
 
-// ReportsMessageIngest marks this session as one that says for itself when the
-// agent has read a message; see agent.MessageIngestReporter and
-// handleUserMessageItem.
-func (s *appSession) ReportsMessageIngest() {}
-
 // SendPermissionResponse answers the approval request the user just decided on.
 func (s *appSession) SendPermissionResponse(data agent.PermissionRequestData, choice agent.PermissionChoice) error {
 	var decision string

@@ -129,6 +129,69 @@ func TestLineScanner(t *testing.T) {
 	}
 }
 
+// The tail is what lets a frame that names itself after its payload — Claude's
+// echo of a user message, uuid after content — still be recognised once the
+// payload has pushed it past the ceiling.
+func TestLineScannerTail(t *testing.T) {
+	end := strings.Repeat("e", LineTailBytes)
+	tests := []struct {
+		name  string
+		input string
+		max   int
+		want  []string
+	}{
+		{
+			name:  "is empty for a line that fit",
+			input: "abcd\r\n",
+			max:   4,
+			want:  []string{""},
+		},
+		{
+			// The fields a caller looks for may start inside the head.
+			name:  "reaches back into the head when little spilled, terminator excluded",
+			input: "abcdefg\r\nh\n",
+			max:   4,
+			want:  []string{"abcdefg", ""},
+		},
+		{
+			name:  "is the last LineTailBytes of a line just over the ceiling",
+			input: "x" + end + "yy\n",
+			max:   LineTailBytes,
+			want:  []string{end[2:] + "yy"},
+		},
+		{
+			name:  "is the last LineTailBytes of a line far past the read buffer",
+			input: strings.Repeat("x", 4*lineReadBuffer) + end + "\n",
+			max:   lineReadBuffer,
+			want:  []string{end},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewLineScanner(strings.NewReader(tt.input), tt.max)
+			var got []string
+			for s.Scan() {
+				got = append(got, string(s.Tail()))
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %d lines, want %d", len(got), len(tt.want))
+			}
+			for i, w := range tt.want {
+				if got[i] != w {
+					t.Errorf("line %d: Tail() = %q (len %d), want %q (len %d)", i, abbrev(got[i]), len(got[i]), abbrev(w), len(w))
+				}
+			}
+		})
+	}
+}
+
+func abbrev(s string) string {
+	if len(s) > 16 {
+		return s[:8] + "…" + s[len(s)-8:]
+	}
+	return s
+}
+
 // failingReader hands out data once and then fails, which is how a broken pipe
 // reaches the scanner.
 type failingReader struct {

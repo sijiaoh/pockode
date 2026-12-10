@@ -514,6 +514,9 @@ func agentEventEqual(a, b agent.AgentEvent) bool {
 	case agent.MessageDiscardedEvent:
 		bv, ok := b.(agent.MessageDiscardedEvent)
 		return ok && av == bv
+	case agent.MessageIngestedEvent:
+		bv, ok := b.(agent.MessageIngestedEvent)
+		return ok && av == bv
 	case agent.ErrorEvent:
 		bv, ok := b.(agent.ErrorEvent)
 		return ok && av.Error == bv.Error

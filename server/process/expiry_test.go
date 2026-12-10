@@ -246,7 +246,7 @@ func TestExpiry_BelongsToNoTurnOnceItsTurnIsOver(t *testing.T) {
 	// Raised after the turn, expired by the prompt that opens the next.
 	sess.emit(t, agent.PermissionRequestEvent{RequestID: "after-turn", ToolName: "Bash"})
 	waitUntil(t, "the late prompt", func() bool { return proc.turnState().AwaitingAnswerTo("after-turn") })
-	if _, err := proc.SendMessage(agent.Prompt{Text: "next"}, time.Now()); err != nil {
+	if err := proc.SendMessage(agent.Prompt{Text: "next"}, time.Now()); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
 

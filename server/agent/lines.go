@@ -34,6 +34,14 @@ const MaxStderrLineBytes = 64 * 1024
 // assembled above it, so it bounds a single read, not a line.
 const lineReadBuffer = 64 * 1024
 
+// LineTailBytes is how much of a truncated line's end a LineScanner keeps.
+//
+// Where 4 KiB comes from: the frames that need their tail are ones whose
+// payload sits ahead of the fields that name them — Claude's echo of a user
+// message puts the message first and its uuid and flags after it — and those
+// trailing fields run to a few hundred bytes. The rest is room, not a measure.
+const LineTailBytes = 4 * 1024
+
 // LineScanner reads newline-delimited lines like bufio.Scanner, with one
 // difference that matters: a line too long to buffer does not end the scan.
 //
@@ -46,11 +54,14 @@ const lineReadBuffer = 64 * 1024
 // An oversized line is truncated rather than dropped: its first max bytes are
 // still returned by Bytes, with Truncated set and Len giving the size it
 // arrived at. The head of a CLI line is where the event type and the
-// tool_use_id sit, which is enough for a caller to say which call it lost.
+// tool_use_id sit, which is enough for a caller to say which call it lost. Its
+// last LineTailBytes are kept too (Tail), for a frame that names itself after
+// its payload rather than before it.
 type LineScanner struct {
 	r     *bufio.Reader
 	max   int
 	line  []byte
+	tail  []byte
 	full  int
 	trunc bool
 	err   error
@@ -71,6 +82,7 @@ func (s *LineScanner) Scan() bool {
 		return false
 	}
 	s.line = s.line[:0]
+	s.tail = s.tail[:0]
 	s.full = 0
 	s.trunc = false
 
@@ -94,12 +106,13 @@ func (s *LineScanner) Scan() bool {
 		if len(chunk) > 0 {
 			prev = chunk[len(chunk)-1]
 		}
+		rest := chunk
 		if room := s.max - len(s.line); room > 0 {
-			if len(chunk) > room {
-				chunk = chunk[:room]
-			}
-			s.line = append(s.line, chunk...)
+			take := min(len(chunk), room)
+			s.line = append(s.line, chunk[:take]...)
+			rest = chunk[take:]
 		}
+		s.keepTail(rest)
 		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
@@ -124,12 +137,52 @@ func (s *LineScanner) Scan() bool {
 	}
 
 	s.trunc = s.full > s.max
+	// What was kept past the ceiling ends with the whole terminator on a
+	// truncated line; on any other it holds at most part of one.
+	if s.trunc {
+		s.tail = s.tail[:len(s.tail)-terminator]
+		// A line only just over the ceiling spilled less than a tail's worth,
+		// and the fields a caller reads there may start inside the head.
+		if short := LineTailBytes - len(s.tail); short > 0 {
+			from := s.line[len(s.line)-min(short, len(s.line)):]
+			s.tail = append(append(make([]byte, 0, len(from)+len(s.tail)), from...), s.tail...)
+		}
+	} else {
+		s.tail = s.tail[:0]
+	}
 	return true
+}
+
+// keepTail adds bytes past the ceiling to the tail, holding on to the last
+// LineTailBytes of them plus room for a CRLF, which Scan takes off afterwards.
+// Compacted only once it has doubled, so a line arriving in many small reads is
+// not copied once per read.
+func (s *LineScanner) keepTail(b []byte) {
+	if len(b) == 0 {
+		return
+	}
+	const keep = LineTailBytes + 2
+	s.tail = append(s.tail, b...)
+	if len(s.tail) > 2*keep {
+		n := copy(s.tail, s.tail[len(s.tail)-keep:])
+		s.tail = s.tail[:n]
+	}
 }
 
 // Bytes is the line just read, at most max bytes of it. Only valid until the
 // next Scan.
 func (s *LineScanner) Bytes() []byte { return s.line }
+
+// Tail is the last LineTailBytes of a truncated line, terminator excluded —
+// overlapping the end of Bytes when the line spilled less than that past the
+// ceiling. Empty for a line that was not truncated. Only valid until the next
+// Scan.
+func (s *LineScanner) Tail() []byte {
+	if len(s.tail) > LineTailBytes {
+		return s.tail[len(s.tail)-LineTailBytes:]
+	}
+	return s.tail
+}
 
 // Truncated reports that the line was longer than max and Bytes holds its head
 // alone.

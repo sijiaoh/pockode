@@ -227,6 +227,9 @@ type Process struct {
 	// grace period after it is measurable. Guarded by mu; see Manager.requestStop.
 	leaseAskedFor time.Time
 	leaseAskedAt  time.Time
+	// opener is the id of the message that opened the turn now running, until
+	// the agent reports reading it; see dropsReadPoint. Guarded by mu.
+	opener string
 	// pageCalls stamps a page tool's result with the page it stored.
 	pageCalls pageCalls
 	// workCalls stamps a work tool's result with the work it acted on.
@@ -1419,14 +1422,13 @@ func (p *Process) noteAgent(note string) {
 // a timer armed before it existed. The work stays closed either way; what the
 // session's process is worth from then on is the ordinary idle lease's business.
 //
-// It reports whether the prompt opened a turn or joined one already running,
-// which is what decides whether the message has a read point
-// (agent.MessageIngestedEvent): one that opened its turn has nothing above it to
-// cut away. Answered by the reducer, which applies the prompt, rather than by
-// reading the turn state beforehand — two sends reaching one idle session would
-// both believe they started it, and the second message would lose its boundary.
-// False when the send failed, which is the safe way round: nothing was
-// delivered, so nothing may claim it was read.
+// Whether the prompt opened a turn or joined one already running decides
+// whether the message gets a read point (agent.MessageIngestedEvent): one that
+// opened its turn has nothing above it to cut away, so the agent's report of
+// reading it is dropped (dropsReadPoint). Answered by the reducer, which applies
+// the prompt, rather than by reading the turn state beforehand — two sends
+// reaching one idle session would both believe they started it, and the second
+// message would lose its boundary.
 //
 // at is when the message reached Pockode, which its record carries too
 // (agent.MessageEvent.ObservedAt): a turn this prompt opens is opened at that
@@ -1434,14 +1436,14 @@ func (p *Process) noteAgent(note string) {
 //
 // A process stopped since it was fetched refuses with ErrProcessReplaced or
 // ErrProcessClosed, before anything is recorded; see sendMu.
-func (p *Process) SendMessage(prompt agent.Prompt, at time.Time) (openedTurn bool, err error) {
+func (p *Process) SendMessage(prompt agent.Prompt, at time.Time) error {
 	p.sendMu.Lock()
 	if p.closed.Load() {
 		p.sendMu.Unlock()
 		if p.replaced.Load() {
-			return false, ErrProcessReplaced
+			return ErrProcessReplaced
 		}
-		return false, ErrProcessClosed
+		return ErrProcessClosed
 	}
 	// Before the turn opens: a retirement that sees the open turn while the
 	// flag is still up would end the turn this prompt is starting.
@@ -1450,22 +1452,46 @@ func (p *Process) SendMessage(prompt agent.Prompt, at time.Time) (openedTurn boo
 	// opening message (agent.TurnStartedRecord).
 	in := session.TurnInput{Signal: session.SignalPrompt, MessageID: prompt.ID, At: at}
 	transition := p.applyTurn(context.Background(), in)
+	// Before the agent has the message, so that its report of reading it
+	// cannot arrive first.
+	if transition.Started && prompt.ID != "" {
+		p.mu.Lock()
+		p.opener = prompt.ID
+		p.mu.Unlock()
+	}
 	p.sendMu.Unlock()
 	p.announceTurn(in, transition)
 
-	openedTurn = transition.Started
-	if err = p.agentSession.SendMessage(prompt); err != nil {
-		return false, err
-	}
-	return openedTurn, nil
+	return p.agentSession.SendMessage(prompt)
 }
 
-// ReportsMessageIngest reports whether this session's agent says for itself when
-// it has read a message, which is what decides whether the send path has to
-// write that signal for it. See agent.MessageIngestReporter.
-func (p *Process) ReportsMessageIngest() bool {
-	_, ok := p.agentSession.(agent.MessageIngestReporter)
-	return ok
+// dropsReadPoint reports whether a read point is the agent reading the message
+// that opened its turn, which is passed over: nothing has been said in the turn
+// yet, so it would mark a boundary where the message record already is.
+//
+// By message id, because the process is what knows which message opened a
+// turn (SendMessage), and position cannot say it: Claude may read a message
+// queued during one turn only at the start of the next, and that message
+// needs its read point. One slot is enough — an opener is read before
+// anything of its turn is said, and the next opener comes only after its turn
+// has ended. A Codex session's adapter already passes its opener over by the
+// turn the echo is stamped with, which also covers an opener sent without an id
+// (codex.appSession.claimTurnOpener). When one does reach here anyway — a
+// message that opened a turn here but that Codex steered into a turn of its
+// own still winding down — dropping it is right for the same reason: the turn
+// it opened has nothing above it.
+func (p *Process) dropsReadPoint(event agent.AgentEvent) bool {
+	ingested, ok := event.(agent.MessageIngestedEvent)
+	if !ok || ingested.MessageID == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if ingested.MessageID != p.opener {
+		return false
+	}
+	p.opener = ""
+	return true
 }
 
 // HTMLFirst is the guidance this process was started with.
@@ -1934,6 +1960,9 @@ func (p *Process) inject(events ...agent.AgentEvent) {
 // handleEvent is what one event does to a session: it may start the session, it
 // may move the turn, it is usually recorded, and it is always broadcast.
 func (p *Process) handleEvent(ctx context.Context, log *slog.Logger, event agent.AgentEvent) {
+	if p.dropsReadPoint(event) {
+		return
+	}
 	event = agent.ObserveAt(event, time.Now())
 	event = p.pageCalls.stamp(event)
 	event = p.workCalls.stamp(event, p.manager.workLookup)

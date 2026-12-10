@@ -1008,8 +1008,7 @@ func UserResolver() QuestionResolver { return QuestionResolver{Kind: ResolverUse
 // ObserveAt stamps the events whose records carry `observed_at` with the moment
 // Pockode saw them, and returns every other event unchanged. It is called once
 // per event, where it enters a session — process.Process for everything an
-// agent sends, chat.Client for a permission answer and the read point it writes
-// for an agent that reports none — so the record that is
+// agent sends, chat.Client for a permission answer — so the record that is
 // stored and the one that is broadcast carry the same moment, and no adapter
 // has to remember to do it.
 //
@@ -1031,7 +1030,7 @@ func UserResolver() QuestionResolver { return QuestionResolver{Kind: ResolverUse
 //
 // On message it is when the message reached Pockode, the instant a turn it
 // opened began (stamped by chat.Client.sendEvent, not here); on
-// message_ingested, when the read point was written; on error, when the turn
+// message_ingested, when the agent reported reading the message; on error, when the turn
 // failed. Those three, with done, interrupted and process_ended, are what a
 // client measures a reply's span between.
 //
@@ -1328,21 +1327,24 @@ func (e MessageEvent) Encode() Wire { return e.ToRecord() }
 // nothing about which message the output belongs to (agent.Session.SendMessage).
 // One turn has one ending; it can have any number of these.
 //
-// The agents differ in what they can report and the difference stops here.
-// Codex echoes a message back when it reads it, so this is written from that
-// echo and is exact. Claude reports nothing of the kind, so Pockode writes it
-// the moment the message is handed over, which cuts slightly early — a little of
-// what was already being written lands under the new message. That is the
-// conservative direction: the alternative shows the whole answer to a question
-// above the question. Which agent did which is deliberately not on the record.
+// Both agents report it themselves, from the CLI echoing the message back at
+// the moment it folds it into the conversation: Codex's userMessage item,
+// Claude's replay under --replay-user-messages. Either lands between what
+// answers the message before and what answers this one, so the boundary is
+// exact — a message steered in while a long foreground tool runs is read only
+// once that tool is done, and everything up to then still answers the message
+// before it.
 //
-// It is only written for a message that arrived mid-turn. One that started its
-// turn has nothing above it to cut away, so a signal for it would only add a
-// boundary where the message record already is.
+// It is only recorded for a message that did not open its turn. One that
+// started its turn has nothing above it to cut away, so a signal for it would
+// only add a boundary where the message record already is; which message that
+// was is process.Process's to know, and it drops the read point by id (Codex's
+// adapter passes it over before that, by the turn its echo is stamped with).
 type MessageIngestedEvent struct {
 	// MessageID names the message record the agent took in. Empty when the id
-	// could not be established — an agent whose echo carries none, or a message
-	// whose own record failed to be written.
+	// could not be established — an echo that carries none (Codex, for a
+	// message sent without one). Claude reports nothing for such a message: its
+	// echo would name an id the CLI minted, which no record carries.
 	//
 	// It is what says *which* of several messages queued into one turn a read
 	// point belongs to, which position cannot: a client draws the reply after
@@ -1351,8 +1353,8 @@ type MessageIngestedEvent struct {
 	// so every tab, and a reload, lays the turn out alike. A read point without
 	// one is applied where it sits.
 	MessageID string
-	// ObservedAt is when Pockode wrote the read point — the moment the reply
-	// before it ended and the one answering this message began; see
+	// ObservedAt is when the agent's report reached Pockode — the moment the
+	// reply before it ended and the one answering this message began; see
 	// ObserveAt.
 	ObservedAt time.Time
 }
@@ -1372,11 +1374,12 @@ func (e MessageIngestedEvent) Encode() Wire { return e.ToRecord() }
 // turn (see claude.unreadMessages).
 //
 // It is the message's ending, recorded as what it is: something that happened
-// to the message after it was sent. The message record and its read point stay
-// as they were written — a read point may well stand above this, because for
-// Claude Pockode writes that the moment the message is handed over — and a
-// client derives what to show from the two together. It lands inside the turn
-// the Stop ended, ahead of that turn's interrupted record.
+// to the message after it was sent. The message record stays as it was
+// written. A message discarded now has no read point — the CLI never echoes one
+// it cancelled — but older history can hold both, from when Pockode wrote
+// Claude's read point the moment a message was handed over, so a client derives
+// what to show from the two together. It lands inside the turn the Stop ended,
+// ahead of that turn's interrupted record.
 type MessageDiscardedEvent struct {
 	// MessageID names the message record that was discarded. Unlike a read
 	// point's, it is what a client has to go by: the position of this record
