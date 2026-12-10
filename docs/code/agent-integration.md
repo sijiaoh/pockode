@@ -2153,10 +2153,19 @@ user-scope MCP servers, which that profile's CLI would otherwise not see
 Pockode's own server wins a clash of names. A session whose servers could not
 be read still starts, with a warning in the chat.
 
-It is still written atomically, for the reason every state file here is
-([server/AGENTS.md](../../server/AGENTS.md)): a truncated config is a config
-that loses the agent its tools. A hard crash leaves the file behind; it goes
-with the session's directory when the session is deleted.
+It is written plainly — `os.CreateTemp`, which is also what makes the name
+unique — not through `filestore.WriteFileAtomic`. Nothing here is what the
+atomic write guards against: the file has one writer, is never rewritten, and
+the CLI reads it only after it is complete and closed; a write that fails is
+removed and fails the launch. What the atomic write would add is its sidecar
+`<path>.lock`, which outlives the file it locks — and since every run's name is
+new, that was one more leftover in the session's directory per launch. Starting
+a run therefore also removes any `mcp-config-*.json.lock` (and an interrupted
+`.json.tmp`) that older versions left there; it never touches another run's
+`.json`, which a predecessor's CLI may still be reading, nor the locks of the
+session's durable files such as `claude_resume.json.lock`. The file is `0600`,
+since it may carry the user's MCP servers' secrets. A hard crash leaves the file
+behind; it goes with the session's directory when the session is deleted.
 
 `StartOptions` carries two directories because they answer different questions.
 `DataDir` is the session's own data dir (`claude_resume.json`, history) — for a
@@ -2263,7 +2272,7 @@ The `fresh` warning is emitted from the streaming goroutine rather than from
 exists would deadlock; it also has to come after `ReadStderr` starts draining, or
 a CLI that fills the stderr pipe wedges while the warning waits.
 
-Like the MCP config, `claude_resume.json` is written with
+`claude_resume.json` is written with
 `filestore.WriteFileAtomic` — a half-written one would silently cost the user the
 ability to resume that session. It is not on a hot path — it changes when the
 provider ID changes or the ladder moves — so the fsync costs nothing measurable.

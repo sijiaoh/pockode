@@ -349,7 +349,7 @@ a slow disk: ~150ms → ~220ms).
 The same primitive (`filestore.WriteFileAtomic`) backs every file the server
 rewrites whole: the stores built on `filestore.File` (work, agent-role,
 settings, the cluster node registry), the session and command indexes, plus
-`server.json`, `relay.json`, `sessions.json`, `mcp-config.json`, the data
+`server.json`, `relay.json`, `sessions.json`, the data
 directory's `.gitignore`, the per-session Claude resume file and the server's
 choice of AI CLI profiles `current-cli-profiles.json` — and, outside
 the data directory, the machine credential `cloud.json` and the AI CLI
@@ -370,7 +370,7 @@ record at a time through `filestore.AppendJSONL`, which gives up the whole-file
 guarantee for a per-record one. See
 [agent-integration.md](../code/agent-integration.md) for that trade-off.
 
-Four writes are deliberately left non-atomic. The reasons are unobvious enough
+Five writes are deliberately left non-atomic. The reasons are unobvious enough
 that each is also recorded at its call site, because "fixing" one of these to
 use `WriteFileAtomic` would make things worse, not better:
 
@@ -380,6 +380,7 @@ use `WriteFileAtomic` would make things worse, not better:
 | `.git-credentials` | git's own `credential-store` helper locks that path with the same `<file>.lock` name `WriteFileAtomic` uses; a leftover lock file makes git fail with `unable to get credential storage lock` |
 | The worktree setup hook template | Everything after `set -eu` is comments, so any prefix a crash could leave is still a valid no-op script |
 | `server.log` | Append-only and tolerant of a truncated last line, and too hot a path to fsync |
+| A Claude session's per-run `mcp-config-*.json` | Written once under a fresh name, never rewritten, and read only once it is closed, so there is nothing to protect — and the sidecar `.lock` would outlive the file, one leftover per launch ([agent-integration.md](../code/agent-integration.md#stream-json-protocol)) |
 
 When a JSON state file fails to parse, `filestore.ReadJSONOrQuarantine` moves it
 to `<path>.corrupt` and the store starts from empty instead of failing — damaged
