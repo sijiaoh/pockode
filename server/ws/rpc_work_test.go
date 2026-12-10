@@ -909,3 +909,28 @@ func TestHandler_WorkStart_RefusesAJobWhileAnotherRunIsActive(t *testing.T) {
 		t.Errorf("last_run_work_id = %q, want the restarted run %q", got.LastRunWorkID, older.ID)
 	}
 }
+
+// A person's edit from the web is always meant for the agent.
+func TestHandler_WorkUpdate_Notifies(t *testing.T) {
+	env := newTestEnv(t, &mockAgent{})
+
+	createResp := env.call("work.create", rpc.WorkCreateParams{
+		AgentRoleID: env.testRoleID,
+		Title:       "Original title",
+	})
+	var created work.Work
+	json.Unmarshal(createResp.Result, &created)
+
+	body := "Changed requirement"
+	if resp := env.call("work.update", rpc.WorkUpdateParams{ID: created.ID, Body: &body}); resp.Error != nil {
+		t.Fatalf("unexpected error: %s", resp.Error.Message)
+	}
+
+	u, ok, err := env.workStore.ClaimPendingUpdates(context.Background(), created.ID)
+	if err != nil || !ok {
+		t.Fatalf("claim = %v, %v; want the edit pending", ok, err)
+	}
+	if u.Body == nil || *u.Body != body {
+		t.Errorf("Body = %v, want %q", u.Body, body)
+	}
+}

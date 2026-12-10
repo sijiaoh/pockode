@@ -73,7 +73,9 @@ func (h *rpcMethodHandler) handleWorkUpdate(ctx context.Context, conn *jsonrpc2.
 		Body:        params.Body,
 		AgentRoleID: params.AgentRoleID,
 	}
-	if err := h.workStore.Update(ctx, params.ID, fields); err != nil {
+	// A person editing a work from the web always means it for the agent:
+	// only an agent writes records it would not want delivered.
+	if err := h.workStore.Update(ctx, params.ID, fields, true); err != nil {
 		h.replyWorkError(ctx, conn, req.ID, err, "failed to update work")
 		return
 	}

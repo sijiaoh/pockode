@@ -33,7 +33,11 @@ type Store interface {
 	// from RPC or MCP: runs are made by their schedule, never by hand. A job has
 	// no story, so a StoryID is refused.
 	CreateJob(ctx context.Context, w Work) (Work, error)
-	Update(ctx context.Context, id string, fields UpdateFields) error
+	// Update changes a work's fields. notify says the change is meant for the
+	// agent running the work: whatever it actually changed is recorded as
+	// undelivered (see ClaimPendingUpdates). The same holds for notify on
+	// AddComment and UpdateComment.
+	Update(ctx context.Context, id string, fields UpdateFields, notify bool) error
 	Delete(ctx context.Context, id string) error
 
 	// --- Intent-based transition methods ---
@@ -152,9 +156,22 @@ type Store interface {
 	// to those.
 	SetWorktree(ctx context.Context, id string, worktree string) error
 
-	AddComment(ctx context.Context, workID, body string) (Comment, error)
-	UpdateComment(ctx context.Context, commentID, body string) (Comment, error)
+	AddComment(ctx context.Context, workID, body string, notify bool) (Comment, error)
+	UpdateComment(ctx context.Context, commentID, body string, notify bool) (Comment, error)
+	GetComment(commentID string) (Comment, bool, error)
 	ListComments(workID string) ([]Comment, error)
+
+	// HasPendingUpdates reports whether a work has notified changes that no
+	// delivery has told its agent of yet.
+	HasPendingUpdates(id string) (bool, error)
+	// ClaimPendingUpdates takes a work's undelivered changes for one delivery
+	// to its agent, and SettlePendingUpdates ends that claim once the send has
+	// succeeded or failed. Claim and settle are each taken under the store lock
+	// and a work has at most one claim out (ErrUpdatesInFlight), so two
+	// deliveries cannot carry the same change; only a delivered claim is
+	// forgotten.
+	ClaimPendingUpdates(ctx context.Context, id string) (PendingUpdates, bool, error)
+	SettlePendingUpdates(ctx context.Context, claim PendingUpdates, delivered bool) (more bool, err error)
 
 	AddOnChangeListener(listener OnChangeListener)
 	AddOnCommentChangeListener(listener OnCommentChangeListener)
@@ -172,14 +189,26 @@ type UpdateFields struct {
 type indexData struct {
 	Works    []Work    `json:"works"`
 	Comments []Comment `json:"comments,omitempty"`
+	// Revision counts notified changes across the whole store. It only ever
+	// grows, so a change's revision orders it against a delivery's claim.
+	Revision int64 `json:"revision,omitempty"`
+	// Pending is each work's undelivered state, by work id (pendingState).
+	Pending map[string]*pendingState `json:"pending,omitempty"`
 }
 
 // FileStore persists Work items to a JSON file with file-lock-based inter-process safety.
 type FileStore struct {
-	file             *filestore.File
-	worksMu          sync.RWMutex
-	works            []Work
-	comments         []Comment
+	file     *filestore.File
+	worksMu  sync.RWMutex
+	works    []Work
+	comments []Comment
+	revision int64
+	pending  map[string]*pendingState
+	// inflight holds each outstanding delivery claim, by work id. Memory
+	// only, deliberately: a claim that a restart cuts short was never settled,
+	// so its changes are simply delivered again.
+	inflight         map[string]inflightClaim
+	claimSeq         uint64
 	listeners        []OnChangeListener
 	commentListeners []OnCommentChangeListener
 }
@@ -209,6 +238,12 @@ func NewFileStore(dataDir string) (*FileStore, error) {
 		store.works[i] = w.Normalize()
 	}
 	store.comments = idx.Comments
+	store.revision = idx.Revision
+	store.pending = idx.Pending
+	if store.pending == nil {
+		store.pending = map[string]*pendingState{}
+	}
+	store.inflight = map[string]inflightClaim{}
 
 	return store, nil
 }
@@ -376,7 +411,7 @@ func (s *FileStore) insertLocked(w Work) (Work, error) {
 	return work, nil
 }
 
-func (s *FileStore) Update(_ context.Context, id string, fields UpdateFields) error {
+func (s *FileStore) Update(_ context.Context, id string, fields UpdateFields, notify bool) error {
 	s.worksMu.Lock()
 
 	idx := s.findIndex(id)
@@ -390,6 +425,12 @@ func (s *FileStore) Update(_ context.Context, id string, fields UpdateFields) er
 	// Snapshot before mutations so we can roll back on persist failure
 	prev := s.snapshotWorks()
 
+	// Only what the change actually altered is the agent's news: a body saved
+	// unchanged beside a new title must not resend the body. The role is not
+	// news at all — it is who runs the work, not what the work asks.
+	titleChanged := fields.Title != nil && *fields.Title != w.Title
+	bodyChanged := fields.Body != nil && *fields.Body != w.Body
+
 	now := time.Now()
 	if fields.Title != nil {
 		w.Title = *fields.Title
@@ -402,8 +443,20 @@ func (s *FileStore) Update(_ context.Context, id string, fields UpdateFields) er
 	}
 	w.UpdatedAt = now
 
+	undo := func() {}
+	if notify && (titleChanged || bodyChanged) {
+		undo = s.markLocked(id, func(p *pendingState, rev int64) {
+			if titleChanged {
+				p.Title = rev
+			}
+			if bodyChanged {
+				p.Body = rev
+			}
+		})
+	}
+
 	modified := map[string]bool{id: true}
-	return s.persistAndNotifyUpdates(prev, modified)
+	return s.persistAndNotifyUpdates(prev, modified, undo)
 }
 
 func (s *FileStore) Delete(_ context.Context, id string) error {
@@ -430,9 +483,20 @@ func (s *FileStore) Delete(_ context.Context, id string) error {
 
 	prev := s.works
 	s.works = newWorks
+	// What a deleted work's agent was never told has nobody left to tell.
+	forgotten := map[string]*pendingState{}
+	for id := range deleteIDs {
+		if p, ok := s.pending[id]; ok {
+			forgotten[id] = p
+			delete(s.pending, id)
+		}
+	}
 
 	if err := s.persistIndex(); err != nil {
 		s.works = prev
+		for id, p := range forgotten {
+			s.pending[id] = p
+		}
 		s.worksMu.Unlock()
 		return err
 	}
@@ -924,9 +988,15 @@ func (s *FileStore) SetWorktree(_ context.Context, id string, worktree string) e
 // persistAndNotifyUpdates persists and fires update events for all modified
 // work IDs. prev is the pre-mutation snapshot used for rollback on persist
 // failure. Caller must hold s.worksMu write lock; it is released here.
-func (s *FileStore) persistAndNotifyUpdates(prev []Work, modified map[string]bool) error {
+//
+// undo, when given, reverts whatever else the caller changed beside the works
+// — the pending state — on that same failure.
+func (s *FileStore) persistAndNotifyUpdates(prev []Work, modified map[string]bool, undo ...func()) error {
 	if err := s.persistIndex(); err != nil {
 		s.works = prev
+		for _, u := range undo {
+			u()
+		}
 		s.worksMu.Unlock()
 		return err
 	}
@@ -965,7 +1035,7 @@ func (s *FileStore) snapshotWorks() []Work {
 
 // --- Comments ---
 
-func (s *FileStore) AddComment(_ context.Context, workID, body string) (Comment, error) {
+func (s *FileStore) AddComment(_ context.Context, workID, body string, notify bool) (Comment, error) {
 	s.worksMu.Lock()
 
 	if s.findIndex(workID) < 0 {
@@ -981,9 +1051,19 @@ func (s *FileStore) AddComment(_ context.Context, workID, body string) (Comment,
 	}
 
 	s.comments = append(s.comments, comment)
+	undo := func() {}
+	if notify {
+		undo = s.markLocked(workID, func(p *pendingState, rev int64) {
+			if p.Comments == nil {
+				p.Comments = map[string]pendingRevs{}
+			}
+			p.Comments[comment.ID] = pendingRevs{Changed: rev, Added: rev}
+		})
+	}
 
 	if err := s.persistIndex(); err != nil {
 		s.comments = s.comments[:len(s.comments)-1]
+		undo()
 		s.worksMu.Unlock()
 		return Comment{}, err
 	}
@@ -1011,7 +1091,19 @@ func (s *FileStore) ListComments(workID string) ([]Comment, error) {
 	return result, nil
 }
 
-func (s *FileStore) UpdateComment(_ context.Context, commentID, body string) (Comment, error) {
+func (s *FileStore) GetComment(commentID string) (Comment, bool, error) {
+	s.worksMu.RLock()
+	defer s.worksMu.RUnlock()
+
+	for _, c := range s.comments {
+		if c.ID == commentID {
+			return c, true, nil
+		}
+	}
+	return Comment{}, false, nil
+}
+
+func (s *FileStore) UpdateComment(_ context.Context, commentID, body string, notify bool) (Comment, error) {
 	s.worksMu.Lock()
 
 	idx := -1
@@ -1029,11 +1121,26 @@ func (s *FileStore) UpdateComment(_ context.Context, commentID, body string) (Co
 	prev := make([]Comment, len(s.comments))
 	copy(prev, s.comments)
 
+	changed := s.comments[idx].Body != body
 	s.comments[idx].Body = body
 	updated := s.comments[idx]
+	undo := func() {}
+	if notify && changed {
+		undo = s.markLocked(updated.WorkID, func(p *pendingState, rev int64) {
+			if p.Comments == nil {
+				p.Comments = map[string]pendingRevs{}
+			}
+			// An edit before the creation was delivered is still news of a
+			// comment the agent has not met: Added is kept.
+			revs := p.Comments[commentID]
+			revs.Changed = rev
+			p.Comments[commentID] = revs
+		})
+	}
 
 	if err := s.persistIndex(); err != nil {
 		s.comments = prev
+		undo()
 		s.worksMu.Unlock()
 		return Comment{}, err
 	}
@@ -1112,7 +1219,7 @@ func (s *FileStore) readIndexFromDisk() (indexData, error) {
 }
 
 func (s *FileStore) persistIndex() error {
-	data, err := filestore.MarshalIndex(indexData{Works: s.works, Comments: s.comments})
+	data, err := filestore.MarshalIndex(indexData{Works: s.works, Comments: s.comments, Revision: s.revision, Pending: s.pending})
 	if err != nil {
 		return err
 	}

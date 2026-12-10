@@ -192,7 +192,7 @@ func TestWorkStarter_SessionEngineComesFromRole(t *testing.T) {
 			role := newRole(t, env.roles, tt.role)
 
 			w := work.Work{ID: "w1", Title: "do a thing", SessionID: "sess-1", AgentRoleID: role.ID}
-			if err := env.starter.HandleWorkStart(context.Background(), w); err != nil {
+			if err := env.starter.HandleWorkStart(context.Background(), w, nil); err != nil {
 				t.Fatalf("HandleWorkStart: %v", err)
 			}
 
@@ -223,7 +223,7 @@ func TestWorkStarter_RejectsStaleGlobalEngine(t *testing.T) {
 	env := newStarterEnv(t, defaults, role)
 
 	w := work.Work{ID: "w1", Title: "do a thing", SessionID: "sess-1", AgentRoleID: role.ID}
-	err := env.starter.HandleWorkStart(context.Background(), w)
+	err := env.starter.HandleWorkStart(context.Background(), w, nil)
 	if err == nil {
 		t.Fatal("expected an error for a global model the agent cannot run")
 	}
@@ -244,7 +244,7 @@ func TestWorkStarter_RestartKeepsSessionEngine(t *testing.T) {
 	role := newRole(t, env.roles, agentrole.AgentRole{Name: "engineer", AgentType: session.AgentTypeClaude, Model: "opus", Effort: "high"})
 
 	w := work.Work{ID: "w1", Title: "do a thing", SessionID: "sess-1", AgentRoleID: role.ID}
-	if err := env.starter.HandleWorkStart(context.Background(), w); err != nil {
+	if err := env.starter.HandleWorkStart(context.Background(), w, nil); err != nil {
 		t.Fatalf("first start: %v", err)
 	}
 
@@ -253,7 +253,7 @@ func TestWorkStarter_RestartKeepsSessionEngine(t *testing.T) {
 		t.Fatalf("switch role agent: %v", err)
 	}
 
-	if err := env.starter.HandleWorkStart(context.Background(), w); err != nil {
+	if err := env.starter.HandleWorkStart(context.Background(), w, nil); err != nil {
 		t.Fatalf("restart: %v", err)
 	}
 
@@ -280,7 +280,7 @@ func TestWorkStarter_RejectsEngineTheAgentCannotRun(t *testing.T) {
 	env := newStarterEnv(t, defaults, stale)
 
 	w := work.Work{ID: "w1", Title: "do a thing", SessionID: "sess-1", AgentRoleID: stale.ID}
-	err := env.starter.HandleWorkStart(context.Background(), w)
+	err := env.starter.HandleWorkStart(context.Background(), w, nil)
 	if err == nil {
 		t.Fatal("expected an error for a model the agent cannot run")
 	}

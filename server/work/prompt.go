@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"text/template"
+	"time"
 
 	"github.com/pockode/server/agent"
 	"github.com/pockode/server/session"
@@ -48,6 +49,11 @@ const (
 	// child_question_settled: a question watched_story_question told it about
 	// stopped waiting, so a copy it forwarded can be withdrawn.
 	MessageSubtypeWatchedStoryQuestionSettled agent.MessageSubtype = "watched_story_question_settled"
+	// MessageSubtypeWorkUpdated tells a work's agent what changed in its work —
+	// title, description, comments — since it was last told, by someone who
+	// asked for it to be told. Sent at a turn boundary; changes waiting when the
+	// work is started, restarted or reopened ride on that message instead.
+	MessageSubtypeWorkUpdated agent.MessageSubtype = "work_updated"
 )
 
 // NewMessageMeta builds the summary metadata for a system message.
@@ -98,6 +104,7 @@ type promptTemplates struct {
 	WatchedStoryEnded           string `yaml:"watched_story_ended"`
 	WatchedStoryQuestion        string `yaml:"watched_story_question"`
 	WatchedStoryQuestionSettled string `yaml:"watched_story_question_settled"`
+	WorkUpdatesSection          string `yaml:"work_updates_section"`
 	StepAdvanceSection          string `yaml:"step_advance_section"`
 	CurrentStepSection          string `yaml:"current_step_section"`
 	PockodeLeadSkill            string `yaml:"pockode_lead_skill"`
@@ -223,6 +230,99 @@ func BuildKickoffMessage(w Work) string {
 	return buildBase(w)
 }
 
+// updateTextLimit is how many characters of one changed thing — the
+// description, one comment — a notice quotes before cutting it short, and
+// updateCommentLimit how many comments it quotes at most. A notice lands in
+// the agent's context whole, and a pasted log or a burst of edits would
+// otherwise crowd out the work it is about; everything cut is one tool call
+// away, and the notice says which.
+const (
+	updateTextLimit    = 4000
+	updateCommentLimit = 10
+)
+
+// truncationMark ends a text cut short. The notice quotes it to say which
+// texts were cut, which is why it is passed to the template rather than
+// written there again.
+const truncationMark = "[…cut short]"
+
+type quotedUpdateComment struct {
+	ID        string
+	CreatedAt string
+	Body      string
+	Edited    bool
+}
+
+// clip cuts s to updateTextLimit characters, reporting whether it did.
+func clip(s string) (string, bool) {
+	runes := []rune(s)
+	if len(runes) <= updateTextLimit {
+		return s, false
+	}
+	return string(runes[:updateTextLimit]) + " " + truncationMark, true
+}
+
+// buildUpdatesSection renders the changes u carries, or "" when u carries
+// none. Only the newest comments are quoted when there are too many: the
+// latest word on a work is the one most likely to change what its agent does.
+func buildUpdatesSection(w Work, u *PendingUpdates) string {
+	if u == nil || (u.Title == nil && u.Body == nil && len(u.Comments) == 0) {
+		return ""
+	}
+	data := map[string]any{
+		"ID":      w.ID,
+		"IsStory": w.Type() == WorkTypeStory,
+	}
+	truncated := false
+	if u.Title != nil {
+		title, cut := clip(*u.Title)
+		truncated = truncated || cut
+		data["HasTitle"], data["Title"] = true, title
+	}
+	if u.Body != nil {
+		body, cut := clip(*u.Body)
+		truncated = truncated || cut
+		data["HasBody"], data["Body"] = true, body
+	}
+	comments := u.Comments
+	omitted := 0
+	if len(comments) > updateCommentLimit {
+		omitted = len(comments) - updateCommentLimit
+		comments = comments[omitted:]
+	}
+	quoted := make([]quotedUpdateComment, len(comments))
+	for i, c := range comments {
+		body, cut := clip(c.Body)
+		truncated = truncated || cut
+		quoted[i] = quotedUpdateComment{
+			ID:        c.ID,
+			CreatedAt: c.CreatedAt.Format(time.RFC3339),
+			Body:      body,
+			Edited:    c.Edited,
+		}
+	}
+	data["Comments"] = quoted
+	data["Omitted"] = omitted
+	data["Truncated"] = truncated
+	data["Mark"] = truncationMark
+	return render(prompts.WorkUpdatesSection, data)
+}
+
+// withUpdates appends the changes u carries to a message, if it carries any.
+func withUpdates(msg string, w Work, u *PendingUpdates) string {
+	if section := buildUpdatesSection(w, u); section != "" {
+		return msg + "\n\n" + section
+	}
+	return msg
+}
+
+// BuildWorkUpdatedMessage tells a work's agent what changed in its work since
+// it was last told. u must carry something: the engine only sends one for a
+// claim that has changes in it.
+func BuildWorkUpdatedMessage(w Work, u PendingUpdates) string {
+	return withUpdates(buildBase(w), w, &u)
+}
+
 // formatStepSection creates the step instruction section.
 // Format: "## Current Step\nStep N of M\n\n<step content>"
 func formatStepSection(workID string, steps []string, stepIndex int) string {
@@ -239,25 +339,27 @@ func formatStepSection(workID string, steps []string, stepIndex int) string {
 
 // BuildKickoffMessageWithSteps creates the kickoff message with step instructions.
 // If steps is non-empty and currentStep (0-indexed) is valid, the step section is appended.
-func BuildKickoffMessageWithSteps(w Work, steps []string, currentStep int) string {
-	base := buildBase(w)
+// updates, when non-nil, are the work's undelivered changes, which this
+// message delivers.
+func BuildKickoffMessageWithSteps(w Work, steps []string, currentStep int, updates *PendingUpdates) string {
+	msg := buildBase(w)
 
-	stepSection := formatStepSection(w.ID, steps, currentStep)
-	if stepSection == "" {
-		return base
+	if stepSection := formatStepSection(w.ID, steps, currentStep); stepSection != "" {
+		msg += "\n\n" + stepSection
 	}
 
-	return base + "\n\n" + stepSection
+	return withUpdates(msg, w, updates)
 }
 
 // BuildRestartMessage appends a restart nudge to the base message
-// when a stopped work item is restarted by the user.
-func BuildRestartMessage(w Work) string {
+// when a stopped work item is restarted by the user. updates, when non-nil,
+// are the work's undelivered changes, which this message delivers.
+func BuildRestartMessage(w Work, updates *PendingUpdates) string {
 	base := buildBase(w)
 
 	nudge := render(byType(w, prompts.StoryRestartNudge, prompts.TaskRestartNudge, prompts.JobRestartNudge), nil)
 
-	return base + "\n\n" + nudge
+	return withUpdates(base+"\n\n"+nudge, w, updates)
 }
 
 // BuildAutoContinuationMessage appends a nudge to the base message when a turn
@@ -566,13 +668,14 @@ func BuildStepAdvanceMessage(w Work, stepPrompt string, stepNum, totalSteps int)
 }
 
 // BuildReopenMessage appends a reopen nudge to the base message
-// when a closed work item is reopened by the user.
-func BuildReopenMessage(w Work) string {
+// when a closed work item is reopened by the user. updates, when non-nil, are
+// the work's undelivered changes, which this message delivers.
+func BuildReopenMessage(w Work, updates *PendingUpdates) string {
 	base := buildBase(w)
 
 	nudge := render(byType(w, prompts.StoryReopenNudge, prompts.TaskReopenNudge, prompts.JobReopenNudge), nil)
 
-	return base + "\n\n" + nudge
+	return withUpdates(base+"\n\n"+nudge, w, updates)
 }
 
 // BuildPockodeLeadSkill is the body of the built-in pockode-lead skill; why it

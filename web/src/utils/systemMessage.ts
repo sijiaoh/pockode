@@ -21,6 +21,7 @@ const SYSTEM_MESSAGE_LABELS: Readonly<Record<string, string | undefined>> = {
 	watched_story_stopped: "Story stopped",
 	watched_story_question: "Story asked",
 	watched_story_question_settled: "Question settled",
+	work_updated: "Updated",
 } satisfies Partial<Record<Wire.MessageSubtype, string>>;
 
 /** How one work event reads in the stream. */

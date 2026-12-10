@@ -951,7 +951,8 @@ export type MessageSubtype =
 	| "watched_story_closed"
 	| "watched_story_stopped"
 	| "watched_story_question"
-	| "watched_story_question_settled";
+	| "watched_story_question_settled"
+	| "work_updated";
 
 /**
  * MessageMeta carries summary data for a system-origin message so the frontend

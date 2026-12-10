@@ -148,7 +148,7 @@ func (e *Executor) Execute(ctx context.Context, caller Caller, name string, args
 	case "task_create":
 		return e.taskCreate(ctx, args)
 	case "work_update":
-		return e.workUpdate(ctx, args)
+		return e.workUpdate(ctx, caller, args)
 	case "work_get":
 		return e.workGet(args)
 	case "work_delete":
@@ -166,11 +166,11 @@ func (e *Executor) Execute(ctx context.Context, caller Caller, name string, args
 	case "step_done":
 		return e.stepDone(ctx, args)
 	case "work_comment_add":
-		return e.workCommentAdd(ctx, args)
+		return e.workCommentAdd(ctx, caller, args)
 	case "work_comment_list":
 		return e.workCommentList(args)
 	case "work_comment_update":
-		return e.workCommentUpdate(ctx, args)
+		return e.workCommentUpdate(ctx, caller, args)
 	case "agent_role_list":
 		return e.agentRoleList(args)
 	case "agent_role_get":
@@ -388,15 +388,20 @@ func (e *Executor) createWork(ctx context.Context, args json.RawMessage, storyID
 	return work.CreateResult(created), nil
 }
 
-func (e *Executor) workUpdate(ctx context.Context, args json.RawMessage) (string, error) {
+func (e *Executor) workUpdate(ctx context.Context, caller Caller, args json.RawMessage) (string, error) {
 	var params struct {
 		ID          string  `json:"id"`
 		Title       *string `json:"title"`
 		Body        *string `json:"body"`
 		AgentRoleID *string `json:"agent_role_id"`
+		Notify      *bool   `json:"notify"`
 	}
 	if err := json.Unmarshal(args, &params); err != nil {
 		return "", userErrorf("invalid arguments: %w", err)
+	}
+	notify, err := e.checkNotify(caller, params.ID, params.Notify)
+	if err != nil {
+		return "", err
 	}
 
 	if err := agentrole.CheckReassignment(e.agentRoleStore, e.workStore, params.ID, params.AgentRoleID); err != nil {
@@ -408,7 +413,7 @@ func (e *Executor) workUpdate(ctx context.Context, args json.RawMessage) (string
 		Body:        params.Body,
 		AgentRoleID: params.AgentRoleID,
 	}
-	if err := e.workStore.Update(ctx, params.ID, fields); err != nil {
+	if err := e.workStore.Update(ctx, params.ID, fields, notify); err != nil {
 		return "", err
 	}
 
@@ -426,6 +431,31 @@ func (e *Executor) workUpdate(ctx context.Context, args json.RawMessage) (string
 		return fmt.Sprintf("Updated work %s (no fields changed)", params.ID), nil
 	}
 	return fmt.Sprintf("Updated work %s %s", params.ID, strings.Join(parts, " and ")), nil
+}
+
+// checkNotify reads the notify argument the three editing tools require. It
+// is required rather than defaulted because either default would be wrong
+// for half the calls: the caller is the only one who knows whether the change
+// is an instruction or a record.
+//
+// Notifying the work the caller runs itself is refused: its own agent made the
+// change, so there is nobody to tell, and the notice would only start a turn
+// telling it what it just did.
+func (e *Executor) checkNotify(caller Caller, workID string, notify *bool) (bool, error) {
+	if notify == nil {
+		return false, userErrorf("notify is required: true if the change should reach the agent running this work, false if it is only a record")
+	}
+	if !*notify || caller.SessionID == "" {
+		return *notify, nil
+	}
+	w, found, err := e.workStore.Get(workID)
+	if err != nil {
+		return false, err
+	}
+	if found && w.SessionID == caller.SessionID {
+		return false, userErrorf("work %s is the one you are running: you cannot notify yourself; set notify to false", workID)
+	}
+	return true, nil
 }
 
 func (e *Executor) workGet(args json.RawMessage) (string, error) {
@@ -723,16 +753,21 @@ func (e *Executor) stepDone(ctx context.Context, args json.RawMessage) (string, 
 		w.CurrentStep+1, params.ID), nil
 }
 
-func (e *Executor) workCommentAdd(ctx context.Context, args json.RawMessage) (string, error) {
+func (e *Executor) workCommentAdd(ctx context.Context, caller Caller, args json.RawMessage) (string, error) {
 	var params struct {
 		WorkID string `json:"work_id"`
 		Body   string `json:"body"`
+		Notify *bool  `json:"notify"`
 	}
 	if err := json.Unmarshal(args, &params); err != nil {
 		return "", userErrorf("invalid arguments: %w", err)
 	}
+	notify, err := e.checkNotify(caller, params.WorkID, params.Notify)
+	if err != nil {
+		return "", err
+	}
 
-	comment, err := e.workStore.AddComment(ctx, params.WorkID, params.Body)
+	comment, err := e.workStore.AddComment(ctx, params.WorkID, params.Body, notify)
 	if err != nil {
 		return "", err
 	}
@@ -775,16 +810,28 @@ func (e *Executor) workCommentList(args json.RawMessage) (string, error) {
 	return string(b), nil
 }
 
-func (e *Executor) workCommentUpdate(ctx context.Context, args json.RawMessage) (string, error) {
+func (e *Executor) workCommentUpdate(ctx context.Context, caller Caller, args json.RawMessage) (string, error) {
 	var params struct {
-		ID   string `json:"id"`
-		Body string `json:"body"`
+		ID     string `json:"id"`
+		Body   string `json:"body"`
+		Notify *bool  `json:"notify"`
 	}
 	if err := json.Unmarshal(args, &params); err != nil {
 		return "", userErrorf("invalid arguments: %w", err)
 	}
+	existing, found, err := e.workStore.GetComment(params.ID)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", work.ErrCommentNotFound
+	}
+	notify, err := e.checkNotify(caller, existing.WorkID, params.Notify)
+	if err != nil {
+		return "", err
+	}
 
-	comment, err := e.workStore.UpdateComment(ctx, params.ID, params.Body)
+	comment, err := e.workStore.UpdateComment(ctx, params.ID, params.Body, notify)
 	if err != nil {
 		return "", err
 	}

@@ -13,7 +13,11 @@ import (
 // Notifier delivers the agent-facing follow-up messages that accompany a work
 // transition. Satisfied by the Engine.
 type Notifier interface {
-	NotifyReopen(w Work)
+	// NotifyReopen sends the reopen message. updates, when non-nil, is a claim
+	// on the work's undelivered changes for that message to carry, and the
+	// notifier settles it (Store.SettlePendingUpdates) whether or not the
+	// message goes.
+	NotifyReopen(w Work, updates *PendingUpdates)
 	NotifyStepDone(w Work)
 }
 
@@ -186,11 +190,24 @@ func (o *Operations) start(ctx context.Context, id string, watcher *Watcher) (Wo
 	// client/AI CLI must not cancel session creation midway, which would orphan a
 	// half-created session. The claim and kickoff run to completion regardless.
 	startCtx := context.WithoutCancel(ctx)
+	// The changes are claimed before the work turns active, so that a change
+	// landing while the kickoff is on its way finds them taken (input 9 of the
+	// Engine) and waits for the turn the kickoff starts, rather than racing
+	// ahead of it as a notice of its own. Not for a work already active, which
+	// Claim refuses: a claim out on it would read to its turn's end as a notice
+	// on its way, and that end would send neither the notice nor a nudge.
+	var updates *PendingUpdates
+	if current, found, err := o.store.Get(id); err == nil && found && current.Status != StatusActive {
+		updates = claimForMessage(startCtx, o.store, id)
+	}
 	w, restart, err := o.store.Claim(startCtx, id, watcher)
 	if err != nil {
+		settleForMessage(startCtx, o.store, updates, false)
 		return Work{}, err
 	}
-	if err := o.starter.HandleWorkStart(startCtx, w); err != nil {
+	err = o.starter.HandleWorkStart(startCtx, w, updates)
+	settleForMessage(startCtx, o.store, updates, err == nil)
+	if err != nil {
 		if rbErr := o.store.RollbackStart(startCtx, id, w.SessionID, restart); rbErr != nil {
 			slog.Error("failed to rollback work start", "workId", id, "restart", restart, "error", rbErr)
 		}
@@ -236,14 +253,23 @@ func (o *Operations) ReopenWork(ctx context.Context, id string) error {
 }
 
 func (o *Operations) reopen(ctx context.Context, id string) error {
+	// Claimed before the reopen, and only for a closed work, for the reasons
+	// start gives.
+	var updates *PendingUpdates
+	if current, found, err := o.store.Get(id); err == nil && found && current.Status == StatusClosed {
+		updates = claimForMessage(ctx, o.store, id)
+	}
 	if err := o.store.Reopen(ctx, id); err != nil {
+		settleForMessage(ctx, o.store, updates, false)
 		return err
 	}
 	if o.notifier != nil {
 		if w, found, err := o.store.Get(id); err == nil && found {
-			o.notifier.NotifyReopen(w)
+			o.notifier.NotifyReopen(w, updates)
+			return nil
 		}
 	}
+	settleForMessage(ctx, o.store, updates, false)
 	return nil
 }
 

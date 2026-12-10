@@ -24,14 +24,18 @@ import (
 // kickoff side effects belong to integration tests in the worktree package.
 type stubWorkStarter struct{}
 
-func (stubWorkStarter) HandleWorkStart(context.Context, work.Work) error { return nil }
+func (stubWorkStarter) HandleWorkStart(context.Context, work.Work, *work.PendingUpdates) error {
+	return nil
+}
 
 var errStartFailed = errors.New("start handler failed")
 
 // failingWorkStarter always fails, to exercise the rollback path in a start.
 type failingWorkStarter struct{ err error }
 
-func (f failingWorkStarter) HandleWorkStart(context.Context, work.Work) error { return f.err }
+func (f failingWorkStarter) HandleWorkStart(context.Context, work.Work, *work.PendingUpdates) error {
+	return f.err
+}
 
 // stubWorktrees stands in for the worktree registry: it records the names
 // a start asked to prepare, and reports each one as newly created unless a
@@ -152,8 +156,8 @@ func (q *stubQuestions) CancelQuestion(_ context.Context, sessionID, requestID s
 // stubNotifier satisfies work.Notifier as a no-op.
 type stubNotifier struct{}
 
-func (stubNotifier) NotifyStepDone(work.Work) {}
-func (stubNotifier) NotifyReopen(work.Work)   {}
+func (stubNotifier) NotifyStepDone(work.Work)                     {}
+func (stubNotifier) NotifyReopen(work.Work, *work.PendingUpdates) {}
 
 // spyNotifier records the works passed to each notification so tests can assert
 // the in-process MCP path requests the follow-up messages.
@@ -163,7 +167,9 @@ type spyNotifier struct {
 }
 
 func (s *spyNotifier) NotifyStepDone(w work.Work) { s.stepDone = append(s.stepDone, w) }
-func (s *spyNotifier) NotifyReopen(w work.Work)   { s.reopen = append(s.reopen, w) }
+func (s *spyNotifier) NotifyReopen(w work.Work, _ *work.PendingUpdates) {
+	s.reopen = append(s.reopen, w)
+}
 
 type testExec struct {
 	exec   *Executor
@@ -332,7 +338,7 @@ func TestRoleAssignment_RefusesARoleOfTheWrongWorkType(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Steps{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
-	call := func(name string, args map[string]string) error {
+	call := func(name string, args map[string]any) error {
 		raw, err := json.Marshal(args)
 		if err != nil {
 			t.Fatal(err)
@@ -345,11 +351,11 @@ func TestRoleAssignment_RefusesARoleOfTheWrongWorkType(t *testing.T) {
 
 	for _, tc := range []struct {
 		tool string
-		args map[string]string
+		args map[string]any
 	}{
-		{"story_create", map[string]string{"title": "S2", "agent_role_id": engineer.ID}},
-		{"task_create", map[string]string{"story_id": storyID, "title": "T", "agent_role_id": plannerID}},
-		{"work_update", map[string]string{"id": storyID, "agent_role_id": engineer.ID}},
+		{"story_create", map[string]any{"title": "S2", "agent_role_id": engineer.ID}},
+		{"task_create", map[string]any{"story_id": storyID, "title": "T", "agent_role_id": plannerID}},
+		{"work_update", map[string]any{"id": storyID, "agent_role_id": engineer.ID, "notify": false}},
 	} {
 		err := call(tc.tool, tc.args)
 		if err == nil || !isUserError(err) {
@@ -657,8 +663,8 @@ func TestWorkUpdate(t *testing.T) {
 	})
 	id := extractID(t, toolText(createResult))
 
-	result := callTool(t, ts.exec, "work_update", map[string]string{
-		"id": id, "title": "New Title",
+	result := callTool(t, ts.exec, "work_update", map[string]any{
+		"id": id, "title": "New Title", "notify": false,
 	})
 
 	if result.IsError {
@@ -671,8 +677,8 @@ func TestWorkUpdate(t *testing.T) {
 
 func TestWorkUpdate_NotFound(t *testing.T) {
 	ts := newTestExec(t)
-	result := callTool(t, ts.exec, "work_update", map[string]string{
-		"id": "nonexistent", "title": "X",
+	result := callTool(t, ts.exec, "work_update", map[string]any{
+		"id": "nonexistent", "title": "X", "notify": false,
 	})
 
 	if !result.IsError {
@@ -793,7 +799,7 @@ func TestStoryStart_NoAgentRole(t *testing.T) {
 	})
 	id := extractID(t, toolText(createResult))
 	empty := ""
-	ts.store.Update(context.Background(), id, work.UpdateFields{AgentRoleID: &empty})
+	ts.store.Update(context.Background(), id, work.UpdateFields{AgentRoleID: &empty}, false)
 
 	result := callTool(t, ts.exec, "story_start", map[string]string{"id": id})
 	if !result.IsError {
@@ -1087,8 +1093,8 @@ func TestWorkCommentAdd(t *testing.T) {
 	})
 	id := extractID(t, toolText(createResult))
 
-	result := callTool(t, ts.exec, "work_comment_add", map[string]string{
-		"work_id": id, "body": "my comment",
+	result := callTool(t, ts.exec, "work_comment_add", map[string]any{
+		"work_id": id, "body": "my comment", "notify": false,
 	})
 
 	if result.IsError {
@@ -1102,8 +1108,8 @@ func TestWorkCommentAdd(t *testing.T) {
 func TestWorkCommentAdd_WorkNotFound(t *testing.T) {
 	ts := newTestExec(t)
 
-	result := callTool(t, ts.exec, "work_comment_add", map[string]string{
-		"work_id": "nonexistent", "body": "hello",
+	result := callTool(t, ts.exec, "work_comment_add", map[string]any{
+		"work_id": "nonexistent", "body": "hello", "notify": false,
 	})
 
 	if !result.IsError {
@@ -1139,11 +1145,11 @@ func TestWorkCommentList_WithComments(t *testing.T) {
 	})
 	id := extractID(t, toolText(createResult))
 
-	callTool(t, ts.exec, "work_comment_add", map[string]string{
-		"work_id": id, "body": "first comment",
+	callTool(t, ts.exec, "work_comment_add", map[string]any{
+		"work_id": id, "body": "first comment", "notify": false,
 	})
-	callTool(t, ts.exec, "work_comment_add", map[string]string{
-		"work_id": id, "body": "second comment",
+	callTool(t, ts.exec, "work_comment_add", map[string]any{
+		"work_id": id, "body": "second comment", "notify": false,
 	})
 
 	result := callTool(t, ts.exec, "work_comment_list", map[string]string{"work_id": id})
@@ -1164,13 +1170,13 @@ func TestWorkCommentUpdate(t *testing.T) {
 	})
 	workID := extractID(t, toolText(createResult))
 
-	addResult := callTool(t, ts.exec, "work_comment_add", map[string]string{
-		"work_id": workID, "body": "original",
+	addResult := callTool(t, ts.exec, "work_comment_add", map[string]any{
+		"work_id": workID, "body": "original", "notify": false,
 	})
 	commentID := extractCommentID(t, toolText(addResult))
 
-	result := callTool(t, ts.exec, "work_comment_update", map[string]string{
-		"id": commentID, "body": "edited",
+	result := callTool(t, ts.exec, "work_comment_update", map[string]any{
+		"id": commentID, "body": "edited", "notify": false,
 	})
 
 	if result.IsError {
@@ -1189,8 +1195,8 @@ func TestWorkCommentUpdate(t *testing.T) {
 func TestWorkCommentUpdate_NotFound(t *testing.T) {
 	ts := newTestExec(t)
 
-	result := callTool(t, ts.exec, "work_comment_update", map[string]string{
-		"id": "nonexistent", "body": "text",
+	result := callTool(t, ts.exec, "work_comment_update", map[string]any{
+		"id": "nonexistent", "body": "text", "notify": false,
 	})
 
 	if !result.IsError {
@@ -1938,7 +1944,107 @@ func TestStoryAndTaskTools_RefuseAJob(t *testing.T) {
 	if detail := decodeObject(t, toolText(callTool(t, exec, "work_get", map[string]string{"id": job.ID}))); stringField(t, detail, "type") != "job" {
 		t.Errorf("work_get type = %v, want job", detail["type"])
 	}
-	if res := callTool(t, exec, "work_comment_add", map[string]string{"work_id": job.ID, "body": "Report"}); res.IsError {
+	if res := callTool(t, exec, "work_comment_add", map[string]any{"work_id": job.ID, "body": "Report", "notify": false}); res.IsError {
 		t.Errorf("work_comment_add on a job: %s", toolText(res))
+	}
+}
+
+// --- notify on work_update / work_comment_add / work_comment_update ---
+
+func TestNotify_IsRequired(t *testing.T) {
+	ts := newTestExec(t)
+	id := extractID(t, toolText(callTool(t, ts.exec, "story_create", map[string]string{"title": "S", "agent_role_id": ts.roleID})))
+	commentID := extractCommentID(t, toolText(callTool(t, ts.exec, "work_comment_add", map[string]any{"work_id": id, "body": "c", "notify": false})))
+
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"work_update", map[string]any{"id": id, "title": "T"}},
+		{"work_comment_add", map[string]any{"work_id": id, "body": "c"}},
+		{"work_comment_update", map[string]any{"id": commentID, "body": "e"}},
+	} {
+		_, err := callAs(t, ts.exec, Caller{}, tc.tool, tc.args)
+		if err == nil || !isUserError(err) || !strings.Contains(err.Error(), "notify is required") {
+			t.Errorf("%s without notify: err = %v, want a user error naming notify", tc.tool, err)
+		}
+	}
+	if w, _, _ := ts.store.Get(id); w.Title != "S" {
+		t.Errorf("title = %q, want the refused update not applied", w.Title)
+	}
+}
+
+func TestNotify_MarksTheWorkPending(t *testing.T) {
+	for _, notify := range []bool{true, false} {
+		t.Run(fmt.Sprintf("notify %v", notify), func(t *testing.T) {
+			ts := newTestExec(t)
+			ctx := context.Background()
+			// Pending is read and then delivered, so each call is judged on
+			// its own change.
+			call := func(tool, workID string, args map[string]any) string {
+				t.Helper()
+				args["notify"] = notify
+				out, err := callAs(t, ts.exec, Caller{SessionID: "sess-lead"}, tool, args)
+				if err != nil {
+					t.Fatalf("%s: %v", tool, err)
+				}
+				u, claimed, err := ts.store.ClaimPendingUpdates(ctx, workID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if claimed != notify {
+					t.Errorf("%s: pending = %v, want %v", tool, claimed, notify)
+				}
+				if claimed {
+					ts.store.SettlePendingUpdates(ctx, u, true)
+				}
+				return out
+			}
+
+			id := extractID(t, toolText(callTool(t, ts.exec, "story_create", map[string]string{"title": "S", "agent_role_id": ts.roleID})))
+			call("work_update", id, map[string]any{"id": id, "body": "new"})
+			out := call("work_comment_add", id, map[string]any{"work_id": id, "body": "c"})
+			call("work_comment_update", id, map[string]any{"id": extractCommentID(t, out), "body": "edited"})
+		})
+	}
+}
+
+// An agent cannot notify the work it is running itself, but it may still
+// record on it, and notify any other work.
+func TestNotify_RefusesTheCallersOwnWork(t *testing.T) {
+	ts := newTestExec(t)
+	ctx := context.Background()
+	own := extractID(t, toolText(callTool(t, ts.exec, "story_create", map[string]string{"title": "Own", "agent_role_id": ts.roleID})))
+	if _, err := ts.store.Start(ctx, own, "sess-self"); err != nil {
+		t.Fatal(err)
+	}
+	self := Caller{SessionID: "sess-self"}
+	commentID := extractCommentID(t, toolText(callTool(t, ts.exec, "work_comment_add", map[string]any{"work_id": own, "body": "c", "notify": false})))
+
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"work_update", map[string]any{"id": own, "title": "T"}},
+		{"work_comment_add", map[string]any{"work_id": own, "body": "c"}},
+		{"work_comment_update", map[string]any{"id": commentID, "body": "e"}},
+	} {
+		tc.args["notify"] = true
+		_, err := callAs(t, ts.exec, self, tc.tool, tc.args)
+		if err == nil || !isUserError(err) || !strings.Contains(err.Error(), "notify") {
+			t.Errorf("%s notifying the caller's own work: err = %v, want a user error", tc.tool, err)
+		}
+		tc.args["notify"] = false
+		if _, err := callAs(t, ts.exec, self, tc.tool, tc.args); err != nil {
+			t.Errorf("%s recording on the caller's own work: %v", tc.tool, err)
+		}
+	}
+	if pending, _ := ts.store.HasPendingUpdates(own); pending {
+		t.Error("the caller's own work has pending updates")
+	}
+
+	// Some other chat notifying the same work is fine.
+	if _, err := callAs(t, ts.exec, Caller{SessionID: "sess-lead"}, "work_comment_add", map[string]any{"work_id": own, "body": "do X", "notify": true}); err != nil {
+		t.Errorf("notify from another session: %v", err)
 	}
 }

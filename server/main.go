@@ -503,6 +503,9 @@ Flags:
 	// other order would drop every change that arrived in between, and a dropped
 	// change is a wait nothing comes back to.
 	workStore.AddOnChangeListener(workEngine)
+	// A comment added or edited with notify is news for the agent running its
+	// work, as an edit of the work itself is.
+	workStore.AddOnCommentChangeListener(workEngine)
 	workStarter := worktree.NewWorkStarter(worktreeManager, agentRoleStore, settingsStore)
 	// Single implementation of every work command, shared by the WebSocket
 	// handler (user actions) and the MCP Executor (AI actions).

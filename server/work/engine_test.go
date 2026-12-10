@@ -179,6 +179,7 @@ func newEngineFixture(t *testing.T) *engineFixture {
 
 	f := newRecoveryFixture(t)
 	f.store.AddOnChangeListener(f.engine)
+	f.store.AddOnCommentChangeListener(f.engine)
 	return f
 }
 
@@ -1716,7 +1717,7 @@ func TestEngine_AWatchedStoryClosingWakesItsWatcherOnce(t *testing.T) {
 	}
 	waitFor(t, func() bool { return len(f.sender.sentTo("sess-watcher")) > 0 })
 	title := "Renamed after closing"
-	if err := f.store.Update(context.Background(), story.ID, UpdateFields{Title: &title}); err != nil {
+	if err := f.store.Update(context.Background(), story.ID, UpdateFields{Title: &title}, false); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	f.engine.Stop()
