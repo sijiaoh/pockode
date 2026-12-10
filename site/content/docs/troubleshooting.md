@@ -8,7 +8,7 @@ weight: 70
 pockode -password YOUR_PASSWORD -log-level debug
 ```
 
-The log is in `.pockode/server.log` in your project. Start with `-log-level debug` for more detail.
+The log is in `.pockode/server.log` in your project; past 10 MB it moves to a `server-<time>.log` beside it, and the five newest of those are kept. Start with `-log-level debug` for more detail.
 
 ## `a password is required`
 

@@ -24,11 +24,17 @@ type Config struct {
 // In production (DevMode=false), logs are written to dataDir/server.log.
 // In development (DevMode=true), logs are written to stdout.
 // Config.LogFile overrides the default file path.
-func Init(cfg Config) {
+//
+// It returns the log file, which only appends until StartRotating is called
+// on it — nil when logging to stdout. Init runs before the data-directory lock
+// is taken, so that a server refused the lock can still say why in the same
+// file; only the holder may rotate it.
+func Init(cfg Config) *File {
 	level := parseLevel(cfg.LogLevel)
 	opts := &slog.HandlerOptions{Level: level}
 
 	var w io.Writer = os.Stdout
+	var file *File
 
 	logFile := cfg.LogFile
 	if logFile == "" && !cfg.DevMode && cfg.DataDir != "" {
@@ -39,11 +45,11 @@ func Init(cfg Config) {
 		if err := os.MkdirAll(filepath.Dir(logFile), 0755); err != nil {
 			slog.Error("failed to create log directory, using stdout only", "file", logFile, "error", err)
 		} else {
-			f, err := os.OpenFile(logFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+			f, err := openFile(logFile)
 			if err != nil {
 				slog.Error("failed to open log file, using stdout only", "file", logFile, "error", err)
 			} else {
-				w = f
+				w, file = f, f
 			}
 		}
 	}
@@ -55,7 +61,12 @@ func Init(cfg Config) {
 		handler = slog.NewTextHandler(w, opts)
 	}
 
-	slog.SetDefault(slog.New(handler))
+	log := slog.New(handler)
+	if file != nil {
+		file.report = reportThrough(log)
+	}
+	slog.SetDefault(log)
+	return file
 }
 
 func parseLevel(s string) slog.Level {

@@ -70,7 +70,7 @@ internal/cmd/marketingbanner/  # 打印启动横幅供营销视频截取（不�
 internal/cmd/thirdpartynotices/  # 打印服务器二进制的第三方许可声明：按 `go list -deps` 得出的实际链接模块 + Go 标准库 + 手工条目（`manual.go`，fzf 移植）；许可证无法识别时非零退出（不是服务器的一部分，licensecheck 不进二进制；来龙去脉与报错处理见 scripts/README.md「Third-party notices」）
 internal/lanaddr/       # 其他设备能连到本机的地址（只给 IPv4，排除容器/VM 桥与 link-local，按 lan → tailscale → vpn 排序）与每进程一个、5 秒轮询的 Monitor；经 `lan_addresses.*` 推给前端（见 docs/code/websocket-rpc.md#lan-addresses）
 localapi/               # 本机代码凭 server.json token 调用的路由（`/api/pockode-local/*`：集群取一次性 app 登录 ticket）+ 与 MCP API 共用的 token 校验
-logger/                 # 结构化日志 (slog)
+logger/                 # 结构化日志 (slog)；server.log 的轮转（持数据目录锁的进程才轮转）
 mcp/                    # MCP：stdio 代理客户端 + 服务端 Executor/APIHandler
 middleware/             # 密码 / session token 认证中间件
 password/               # 服务器密码的来源（--password / POCKODE_PASSWORD + 弃用别名）与比较（各认证入口共用）；经环境变量把密码交给另一个 pockode 进程（WithEnv：集群启动的节点、重启后的自己；ClearFlags 清空重放命令行里的密码参数）
@@ -212,6 +212,7 @@ if err := json.Unmarshal(data, &parsed); err != nil {
 
 - 使用 `log/slog`，传递 `*slog.Logger`（通过 `slog.With()` 预设 trace ID）
 - 不记录 prompt 内容（隐私）
+- `server.log` 超过 10MB 轮转为 `server-<UTC 时间戳>.log`，最多留 5 个；只有持数据目录锁的进程轮转，`logger.Init` 在拿锁之前、`StartRotating` 在拿锁之后（设计见 [docs/code/logging.md](../docs/code/logging.md)）
 
 **Trace ID**: `requestId`(HTTP) → `connId`(WS) → `sessionId`(会话)
 
@@ -234,7 +235,7 @@ if err := json.Unmarshal(data, &parsed); err != nil {
 | `--cloud-url` | | `https://cloud.pockode.com` | 云服务器 URL |
 | `--log-level` | | `info` | 日志级别：`debug`/`info`/`warn`/`error` |
 | `--log-format` | | `text` | 日志格式：`text`/`json` |
-| `--log-file` | | `dataDir/server.log`(生产) | 日志文件路径（开发模式默认输出到 stdout） |
+| `--log-file` | | `dataDir/server.log`(生产) | 日志文件路径（开发模式默认输出到 stdout）；轮转出的旧日志在同目录 |
 | `--git` | | `false` | 启用 git 集成 |
 | `--git-repo-url` | git时 | — | 仓库 URL |
 | `--git-repo-token` | git时 | — | PAT |
