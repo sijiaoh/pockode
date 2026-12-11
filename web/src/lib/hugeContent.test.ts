@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { FullScreenContent } from "./fullScreen";
-import { hugeOpenLabel, isHuge, sliceContent } from "./hugeContent";
+import {
+	hugeOpenLabel,
+	isHuge,
+	sliceContent,
+	sliceOutputEnds,
+} from "./hugeContent";
 import { proposedChange } from "./proposedChange";
 
 const lines = (n: number, prefix = "line") =>
@@ -172,6 +177,18 @@ describe("huge content's edges", () => {
 		}
 	});
 
+	it("leaves out an escape sequence a long line's head is cut inside", () => {
+		// 16,000 characters are kept: these cut 1–4 characters into `ESC[31m`.
+		for (let x = 15_996; x < 16_000; x++) {
+			const slice = sliceContent(
+				{ kind: "output", text: `${"x".repeat(x)}\x1b[31mred` },
+				"start",
+			);
+			if (slice.kind !== "output") throw new Error("kind");
+			expect(slice.text).toBe("x".repeat(x));
+		}
+	});
+
 	it("does not count the newline output ends with as a row", () => {
 		expect(isHuge({ kind: "output", text: `${lines(105)}\n` }, phone)).toBe(
 			false,
@@ -199,6 +216,30 @@ describe("huge content's edges", () => {
 		const cut = sliceContent({ kind: "markdown", markdown: fence }, "start");
 		if (cut.kind !== "markdown") throw new Error("kind");
 		expect(cut.markdown.endsWith("\n```")).toBe(true);
+	});
+});
+
+describe("sliceOutputEnds", () => {
+	const numbered = (n: number, width: number) =>
+		Array.from({ length: n }, (_, i) => `${i + 1}`.padEnd(width, "."));
+
+	it("starts the tail at the line after a head the character cap cut short", () => {
+		// The head's 16,000 characters end inside line 16.
+		const text = numbered(30, 1000).join("\n");
+		const { head, tail } = sliceOutputEnds(text);
+		expect(head.split("\n").at(-1)?.startsWith("16.")).toBe(true);
+		expect(tail.split("\n")[0]).toBe(numbered(30, 1000)[16]);
+		expect(tail.endsWith(numbered(30, 1000)[29])).toBe(true);
+	});
+
+	it("leaves the tail empty when the head holds every line", () => {
+		for (const n of [20, 39, 40]) {
+			const text = `${numbered(n, 100).join("\n")}\n\n`;
+			expect(sliceOutputEnds(text)).toEqual({
+				head: numbered(n, 100).join("\n"),
+				tail: "",
+			});
+		}
 	});
 });
 

@@ -372,7 +372,9 @@ whole to a screen reader.
 
 Three rows, the page's whole height: the header, **the history** (the one
 vertical scroller — its own, as the chat's transcript is, not a `PageBody`: it
-opens at the end rather than where the reader last was), and **the input area** pinned at the bottom (the
+opens on the newest command — its end, or its top when it is taller than the
+view ([Scrolling and following](#scrolling-and-following)) — rather than where
+the reader last was), and **the input area** pinned at the bottom (the
 controls row while a command runs, then the box). The history is
 `max-w-4xl mx-auto` on wide screens, as the chat's transcript is; the output
 itself does not care about the measure, because it is fixed-width lines that
@@ -567,19 +569,54 @@ The history's blocks use the transcript's clamps
 - **The newest finished block and the running block are drawn whole** — the
   newest is what the user ran the command to read — **up to huge**
   (`HUGE_SCREENS`, [tool-call-ui.md](tool-call-ui.md#huge-content)), past which
-  the history draws its tail and the viewer draws it whole.
+  the history draws **its head and its tail** and the viewer draws it whole
+  (below).
 - **Every older block is clamped at the main budget, read from its end**: it
   fades at the top, with `Show N earlier lines` between the meta line and the
   output, since the end of a command's output is how it ended. Opened, it stays
   open while it is on screen.
+
+**A block drawn whole that is huge** draws, in place of the transcript's one
+slice ([tool-call-ui.md](tool-call-ui.md#huge-content)), three rows:
+
+```
+│ $ npm run dev                         ⋯ │
+│ web · running 12m 3s                    │
+│  VITE v8.0.0  ready in 412 ms           │  ← head: the first 40 lines
+│  ➜  Local:   http://localhost:5173/     │
+│ …                                       │
+│      ⤢ Open full output · 12,408 lines  │  ← centred
+│ 10:41:07 [vite] hmr update /src/App.tsx │  ← tail: the last 40, live
+│ …                                       │
+```
+
+- **The head**: the first lines, at most 40 lines and 16,000 characters
+  (`sliceOutputEnds`, `lib/hugeContent.ts`, over `sliceText`'s start and end).
+- **A centred row** holding the clamp's own *⤢ Open full output · N lines*
+  button (`HugeOpenButton`), N counted as any huge block's.
+- **The tail**: the last lines, under the same limits, starting no earlier than
+  the line after the head, so no line is drawn twice — with 80 lines or fewer
+  it is simply the rest. While the command runs it is the live end, recomputed
+  on each flush, its lines keyed by line number so the moving cut redraws only
+  what is new ([Colour](#colour)). A failure's last five red lines are in it.
+
+Read from the top ([Scrolling and following](#scrolling-and-following)), the
+reader gets the start — a dev server's URL, `git log`'s newest commits;
+following, they get the live end. A head alone would leave nothing to follow
+on a running dev server, and a tail alone would put `git log`'s oldest commits
+at the top. The DOM stays bounded either way, and it is the shape the server
+keeps a long output in ([shell.md](shell.md#caps)). The viewer opens such a block at
+its start; an older block, read from its end, opens at its end
+([tool-call-ui.md](tool-call-ui.md#per-kind-of-content)).
 
 What a clamp or *Open full output* counts is what the viewer opens: the kept
 lines, with the line that says how many were not kept among them — a build
 that printed 60,000 lines and kept the head and the tail says the lines it
 kept, and the marker says the rest.
 
-A block that is cut, or huge, offers **⤢ Full screen** in its clamp's row, as a
-`HeaderlessMainBlock` does: the full-screen viewer, a `Sheet` in its
+A block that is cut offers **⤢ Full screen** in its clamp's row, as a
+`HeaderlessMainBlock` does, and a huge one its *Open full output* in its place:
+the full-screen viewer, a `Sheet` in its
 `fullScreen` form, with its title `Shell · npm test` ([A Shell's name](#a-shells-name)), the command as its
 subject, wrap / copy / find, and the output drawn by `VirtualLines` and colour
 parsed by `parseOutput` ([tool-call-ui.md](tool-call-ui.md#full-screen)). The
@@ -673,24 +710,85 @@ both:
 ### Scrolling and following
 
 The history follows the transcript's rules
-([agent-chat.md](agent-chat.md#where-the-view-sits)):
+([agent-chat.md](agent-chat.md#where-the-view-sits)), with one of its own:
+**long output is read from its top.**
 
-- It **opens at the end**.
-- **While the reader is at the end, it follows**: new output, a finished block,
-  a new command keep the end in view.
-- **Scrolling up stops following**, and nothing new moves the reader. A
-  `ScrollToBottomButton` appears at the bottom right of the history, with its
-  unseen dot while something arrived below.
-- **Submitting a command, or input to one, scrolls to the end** and resumes
-  following — the press says where the user is looking.
+- **While the reader follows, the view follows the end — but never past the
+  top of the current row.** The *current row* is the running block's, or with
+  nothing running the last record's (a finished block, a divider, a start that
+  failed); a queued block never is. Once what is below that row's top no
+  longer fits in the history, following stops there: the row's top edge, its
+  hairline, sits at the view's top, `$ npm run dev` just under it, and the
+  view is anchored on it as if the reader had scrolled there. Output keeps
+  arriving below, and once the end is more than 50px below the view the
+  button and its dot say so, as they do in the chat.
+- **Fits** is measured against the history's own height, so the soft keyboard
+  opening or the input box growing can be what makes the current row overflow;
+  the view then stops at its top. On a phone that is the visible difference
+  from a terminal, and it is by design: the keyboard is up because the user is
+  about to type, and the press that sends what they type follows again (below).
+  Put away without sending, the keyboard gives the height back: the view is at
+  the end again with the row's top in view, where the stop would never have
+  stopped it, so following resumes rather than being lost with nothing on
+  screen to say so.
+- **No jump.** The view moves down with the end until it reaches the row's top,
+  then stays. A tall row that appears in one commit — `git log` finishing inside
+  one 100 ms flush — is placed at its top in that same commit, before paint,
+  and the frame painted before it was above that row, so nothing on screen
+  goes back up.
+- **A short history is not pushed up.** Rows sit on the bottom of the track as
+  in the chat; no spacer lifts a short command to the top, which would push the
+  last few commands off the screen after every `pwd`. The row's top is the
+  furthest the view goes, not where it has to be.
+- **Scrolling up stops following**, and nothing new moves the reader. The
+  chat's `ScrollToBottomButton` appears, centred at the bottom of the history,
+  with its unseen dot while something arrived below.
+- **Going to the end yourself goes past the stop.** The button, or scrolling
+  down to the end, on a row whose top the end already puts above the view,
+  *releases* that row: the view follows its end from then on, as in the chat.
+  Only a different current row — the next command — is stopped at again. While
+  the row still fits, nothing is released, and the stop still catches it if it
+  overflows later. A tap on the history (to put the keyboard away) is not a
+  scroll and changes nothing.
+- **Submitting a command, or input to one, follows again** by the same rule —
+  the press says where the user is looking — so a row the end has already gone
+  past is released and its end shown, and the new command's row is read from
+  its top once it overflows.
 - **A page of older records** goes in front without moving what the reader is
   looking at.
 
+| Event | Where the view goes |
+|---|---|
+| Opening the page, or coming back to it (it remounts) | The current row's top if what is below it is taller than the view, else the end |
+| A snapshot replacing a paged history | As on opening |
+| A new current row while following: your submit, *Run again*, another device's command, the queue moving on, a fast command arriving only as its record, Clear history | Follows; stops at the row's top once it overflows |
+| The button, or scrolling to the end, past a row taller than the view | Follows that row's end; the next row is read from its top again |
+| The same while the row still fits | Follows, and stops at the row's top if it overflows later |
+| A record replacing its running block | Nothing changes: it is the same row element, so the stop, its release and an anchor carry over |
+| The reader anchored elsewhere | Nothing moves; a new block brings the dot |
+| Ctrl-C, Ctrl-D, Kill, older pages landing | The press or the page moves nothing itself; what it brings is followed as above |
+
+**The button says when output is arriving.** While the running block's output
+has changed within the last 2 s (`ARRIVING_MS`, one timer restarted on each
+flush), the button's arrow is `text-th-accent` and, under `motion-safe:`,
+nudges down 2px on a 1.2 s ease-in-out loop (`animate-arriving-nudge` in
+`index.css`); under reduced motion it is accent and still. Only output that
+actually arrived counts — never merely running, by the
+[spinner rule](lifecycle-ui.md#15-the-spinner-rule) — so a silent dev server
+does not animate, and neither does the output a snapshot or the opening brings.
+It ends in the commit the block ends in. The dot keeps its own meaning,
+something arrived since the reader left, so both can show. Its name is in
+[Accessibility](#accessibility).
+
 `ShellHistory` reuses the transcript's own `useTranscriptScroll`, track and
-reserve as `MessageList` lays them out: the end it watches is the newest
-record, the running block, its output and the queue, and a snapshot that
-replaces a paged history is the one change that takes the reader to the end.
-The input area's submit calls the history's `scrollToEnd`.
+reserve as `MessageList` lays them out, and hands it the current row as
+`stopAt` (how the hook stops and releases is in
+[agent-chat.md](agent-chat.md#where-the-view-sits)). The end it watches is the
+newest record, the running block, its output and the queue; a snapshot that
+replaces a paged history is the one change that returns the reader to
+following, which clears a release. The input area's submit, and its input to
+a running command, call the history's `scrollToEnd`, which is the button's
+`scrollToBottom`.
 
 ## The input area
 
@@ -788,7 +886,8 @@ server has to:
 - **Empty or only spaces** does nothing; ➤ is disabled (command mode only —
   see [Modes](#modes)).
 
-On submit the history scrolls to the end and ➤ shows a spinner in place of its
+On submit the history follows again
+([Scrolling and following](#scrolling-and-following)) and ➤ shows a spinner in place of its
 icon until `shell.run` replies; meanwhile, in command mode, Enter and ➤ send
 nothing and `Run again` is withheld. The command stays in the box as it was,
 still editable, and the reply takes it out — unless the user has changed it
@@ -820,8 +919,8 @@ empty in input and masked mode.
 `shell.input` sends the text and the server adds the `\r`
 ([shell.md](shell.md#input-while-a-command-runs)); the box is emptied as it
 is sent, and nothing puts the text back — not a failure either. The history
-scrolls to the end, as it does for a command: the press says where the user is
-looking. Each send is one line to the program, so a `y` to a `[y/N]` prompt is
+follows again, as it does for a command
+([Scrolling and following](#scrolling-and-following)). Each send is one line to the program, so a `y` to a `[y/N]` prompt is
 `y` and Enter, as in a terminal. The text is at most 1000 bytes and has no
 control characters but tab: a longer line, or one with such a character, says
 "Input is one line of at most 1000 bytes." under the box and is not sent — it
@@ -1142,8 +1241,8 @@ and the box stays typeable with ➤ and the controls disabled. On
 reconnect both subscriptions are opened again and **the snapshot replaces what
 was held**: there is no resume ([shell.md](shell.md#notifications)). The
 reader's place is kept when the block they were reading is in the new snapshot
-and no older pages had been loaded; a snapshot replacing a paged history takes
-them to the end, following ([above](#scrolling-and-following)).
+and no older pages had been loaded; a snapshot replacing a paged history lands them
+as opening the page does, following ([above](#scrolling-and-following)).
 
 A `shell.run` whose answer was lost with the connection cannot be known to
 have run or not. It becomes a line: "The connection dropped before the server
@@ -1213,6 +1312,11 @@ decides to stop Pockode:
 - The box's accessible name follows its mode: "Command", "Input to npm run
   dev", "Hidden input for sudo"; a mode change is announced politely: "npm run dev
   is running; typing goes to it", "The program is asking for hidden input".
+- The scroll button's name says the most current thing first: "Scroll to
+  bottom, output arriving", else "Scroll to bottom, new output", else "Scroll to
+  bottom" ([Scrolling and following](#scrolling-and-following)). A change in it
+  is not announced: the history stays `aria-live="off"`, and the finish lines
+  above are the announcements.
 - `Kill` before S is `aria-disabled`, focusable, and says why when pressed
   ([above](#ctrl-c-ctrl-d-and-kill)).
 
@@ -1236,6 +1340,9 @@ decides to stop Pockode:
 - **A browser may offer to save what is typed in the masked field** as a
   password for this Pockode address: `autoComplete="off"` is a hint browsers
   are free to ignore on password fields. Declining is the user's.
+- **A running block that turns huge while the reader is in its middle** loses
+  their place: the lines they were reading are no longer drawn once the block
+  is cut to its head and its tail.
 - **Reverse video and blink are not drawn.** SGR 7 and 5 are read and
   dropped, by the history as by `ansi_up`, so text a program highlights by
   inverting it (some selection lists, `git add -p`'s prompt colours) shows

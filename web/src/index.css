@@ -2102,3 +2102,26 @@ samp {
 		animation: none;
 	}
 }
+
+/* =============================================================================
+ * OUTPUT ARRIVING
+ *
+ * The Shell's scroll-to-bottom arrow while the running block's output is
+ * arriving (Chat/ScrollToBottomButton.tsx). Applied under `motion-safe:` only:
+ * with reduced motion the arrow stays still and the accent colour alone says
+ * it, so there is no `prefers-reduced-motion` rule to keep in step here.
+ * ============================================================================= */
+
+@theme {
+	--animate-arriving-nudge: arriving-nudge 1.2s ease-in-out infinite;
+
+	@keyframes arriving-nudge {
+		0%,
+		100% {
+			transform: translateY(0);
+		}
+		50% {
+			transform: translateY(2px);
+		}
+	}
+}

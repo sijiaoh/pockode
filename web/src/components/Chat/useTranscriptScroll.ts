@@ -12,6 +12,7 @@ import {
 	anchorOn,
 	anchorScrollTop,
 	holdingAnchor,
+	laidOut,
 	pickAnchor,
 	type ScrollAnchor,
 	type Seam,
@@ -241,6 +242,15 @@ interface Options {
 	 * of the rows, read from there. Read once.
 	 */
 	startAt?: "end" | "top";
+	/**
+	 * The row following stops at: while the reader follows the tail, the view
+	 * goes no further down than this row's top, and once what is below it no
+	 * longer fits, it is read from there (docs/shell-ui.md#scrolling-and-following).
+	 * Asked on every placement; null, or a row no longer laid out, is no stop.
+	 * A row the reader went past to the end themselves is *released*: it is
+	 * followed to its end, and only a different row stops the view again.
+	 */
+	stopAt?: () => HTMLElement | null;
 }
 
 export interface TranscriptScroll {
@@ -299,7 +309,8 @@ export interface TranscriptScroll {
  *   just before a deliberate move, which writes `scrollTop` anyway.
  *
  * Reading the tail, everything is above the reader, and the view is pinned to
- * the end.
+ * the end — or, given `stopAt`, stops at that row's top once the end would
+ * take it past (`placeTail`).
  *
  * The action runs at exactly two moments — after every commit, before paint,
  * and on every resize of either box — and the putting right of C on a third:
@@ -319,6 +330,7 @@ export function useTranscriptScroll({
 	loadedHistoryPages = 0,
 	hasMoreHistory = false,
 	startAt = "end",
+	stopAt,
 }: Options): TranscriptScroll {
 	const startsAtTop = useRef(startAt === "top").current;
 	const stateRef = useRef<ReadingState>(startsAtTop ? "anchored" : "tail");
@@ -347,6 +359,10 @@ export function useTranscriptScroll({
 	const tailRef = useRef(tail);
 	/** The tail as it was when the reader left it; null while reading the tail. */
 	const leftTailRef = useRef<TailSignature | null>(startsAtTop ? tail : null);
+	// Read from callbacks made once; kept current by the per-commit effect.
+	const stopAtRef = useRef(stopAt);
+	/** The stop row the reader went past to the end; see `stopAt`. */
+	const releasedRef = useRef<HTMLElement | null>(null);
 
 	const readTail = useCallback(() => {
 		aimRef.current = null;
@@ -434,16 +450,15 @@ export function useTranscriptScroll({
 	const hasMoreHistoryRef = useRef(hasMoreHistory);
 
 	/**
-	 * Kind C: the track as it should be, and `scrollTop` moved by as much as the
-	 * rows moved with it, so nothing on screen moves. As it should be is the rows
-	 * plus a reserve of a screen while older history remains — enough to take a
-	 * page landing mid-flick without anything going out of reach — and the rows
-	 * alone once it has run out.
+	 * Writes the track's height as it should be, and says by how much it changed:
+	 * the rows plus a reserve of a screen while older history remains — enough to
+	 * take a page landing mid-flick without anything going out of reach — and the
+	 * rows alone once it has run out.
 	 */
-	const settle = useCallback(
-		(el: HTMLElement) => {
+	const fitTrack = useCallback(
+		(el: HTMLElement): number => {
 			const rows = contentRef.current;
-			if (!rows) return;
+			if (!rows) return 0;
 			const reserve = hasMoreHistoryRef.current
 				? Math.max(el.clientHeight, MIN_RESERVE)
 				: 0;
@@ -453,17 +468,95 @@ export function useTranscriptScroll({
 					rows.getBoundingClientRect().height + reserve,
 					el.clientHeight,
 				) - before;
-			const top = el.scrollTop;
 			if (Math.abs(shift) >= DRIFT_TOLERANCE) {
 				writeTrackHeight(el, before + shift);
 			}
+			return shift;
+		},
+		[contentRef, trackHeight, writeTrackHeight],
+	);
+
+	/** The stop row, while it is given and laid out. */
+	const currentStop = useCallback((el: HTMLElement): HTMLElement | null => {
+		const stop = stopAtRef.current?.() ?? null;
+		return stop && laidOut(el, stop) ? stop : null;
+	}, []);
+
+	/**
+	 * Whether the end puts the view past `stop`'s top: what is below the row's
+	 * top no longer fits. Measured against the end, so it holds wherever the
+	 * view now is and whatever the track's height.
+	 */
+	const overflows = useCallback(
+		(el: HTMLElement, stop: HTMLElement) =>
+			maxScrollTop(el) - scrollTopFor(el, stop) >= DRIFT_TOLERANCE,
+		[],
+	);
+
+	/**
+	 * Where the tail is read from: the end, unless that would put the view past
+	 * the stop row's top, where the view stops instead and is anchored — as if
+	 * the reader had scrolled there, so what arrives below is the dot.
+	 */
+	const placeTail = useCallback(
+		(el: HTMLElement) => {
+			const stop = currentStop(el);
+			if (stop && stop !== releasedRef.current && overflows(el, stop)) {
+				// Output landing under a track of a fixed height goes past its top
+				// edge until the view is at rest, and can take the row out of reach
+				// with it. The move is a write anyway, so the track is put right first.
+				if (scrollTopFor(el, stop) < 0) fitTrack(el);
+				moveTo(el, scrollTopFor(el, stop));
+				readAnchored(anchorOn(el, stop));
+				return;
+			}
+			moveTo(el, maxScrollTop(el));
+		},
+		[currentStop, overflows, fitTrack, moveTo, readAnchored],
+	);
+
+	/**
+	 * The reader entering the tail themselves: a stop row whose top the end
+	 * already puts above the view is one they chose to go past, and is followed
+	 * to its end. One the end still shows is left to stop the view if it
+	 * overflows later.
+	 */
+	const releaseStop = useCallback(
+		(el: HTMLElement) => {
+			const stop = currentStop(el);
+			releasedRef.current = stop && overflows(el, stop) ? stop : null;
+		},
+		[currentStop, overflows],
+	);
+
+	/**
+	 * Kind C: the track as it should be (`fitTrack`), and `scrollTop` moved by as
+	 * much as the rows moved with it, so nothing on screen moves.
+	 */
+	const settle = useCallback(
+		(el: HTMLElement) => {
+			const top = el.scrollTop;
+			const shift = fitTrack(el);
 			if (stateRef.current === "tail") {
-				moveTo(el, maxScrollTop(el));
-			} else if (Math.abs(shift) >= DRIFT_TOLERANCE) {
-				moveTo(el, top + shift);
+				placeTail(el);
+				return;
+			}
+			if (Math.abs(shift) >= DRIFT_TOLERANCE) moveTo(el, top + shift);
+			// Back at the end with the stop row's top in view again — the view grew
+			// back after a soft keyboard made the row overflow — is where the stop
+			// would never have stopped: following resumes, or it is lost unseen.
+			const stop = currentStop(el);
+			if (
+				stop &&
+				stop !== releasedRef.current &&
+				maxScrollTop(el) - el.scrollTop < DRIFT_TOLERANCE &&
+				!overflows(el, stop)
+			) {
+				readTail();
+				placeTail(el);
 			}
 		},
-		[contentRef, trackHeight, writeTrackHeight, moveTo],
+		[fitTrack, placeTail, moveTo, currentStop, overflows, readTail],
 	);
 
 	const restingRef = useRef(true);
@@ -517,7 +610,8 @@ export function useTranscriptScroll({
 
 	/**
 	 * Kinds A and B, then C if the view is at rest. Reading the tail there is no
-	 * place to hold — everything is above the reader — only the end to pin.
+	 * place to hold — everything is above the reader — only the end to pin, or
+	 * the stop row's top (`placeTail`).
 	 *
 	 * Anchored, the reader's place is the anchor; in the commit a page lands in,
 	 * the seam (see `Seam`), and the anchor is taken afresh afterwards — it is
@@ -537,7 +631,7 @@ export function useTranscriptScroll({
 			const el = scrollRef.current;
 			if (!el) return;
 			if (stateRef.current === "tail") {
-				moveTo(el, maxScrollTop(el));
+				placeTail(el);
 			} else {
 				let moved: number | null = null;
 				if (pageLanded) {
@@ -576,7 +670,7 @@ export function useTranscriptScroll({
 		},
 		[
 			scrollRef,
-			moveTo,
+			placeTail,
 			record,
 			settle,
 			trackHeight,
@@ -597,10 +691,16 @@ export function useTranscriptScroll({
 	useLayoutEffect(() => {
 		tailRef.current = tail;
 		hasMoreHistoryRef.current = hasMoreHistory;
+		stopAtRef.current = stopAt;
 		const prevPages = prevPagesRef.current;
 		prevPagesRef.current = loadedHistoryPages;
 
-		if (returnsToTail?.()) readTail();
+		if (returnsToTail?.()) {
+			// What was released belonged to the history that was replaced; this
+			// one is read as on opening.
+			releasedRef.current = null;
+			readTail();
+		}
 
 		const el = scrollRef.current;
 		if (!placedRef.current && el) {
@@ -673,6 +773,7 @@ export function useTranscriptScroll({
 			// collapsing below the view would clamp the view to the end and be read as
 			// a return to the tail.
 			if (moved > 0 && atBottom) {
+				releaseStop(el);
 				readTail();
 				return;
 			}
@@ -768,6 +869,7 @@ export function useTranscriptScroll({
 		noteEnd,
 		readAnchored,
 		readTail,
+		releaseStop,
 		scrollRef,
 	]);
 
@@ -808,9 +910,10 @@ export function useTranscriptScroll({
 		// Instant rather than smooth, because the two cannot both be had: the state
 		// change commits, the invariant is applied before the next paint, and an
 		// animation of ours would be the first thing it cut short.
+		releaseStop(el);
 		readTail();
 		settle(el);
-	}, [scrollRef, settle, readTail]);
+	}, [scrollRef, settle, readTail, releaseStop]);
 
 	const jumpTo = useCallback(
 		(target: HTMLElement) => {
@@ -851,6 +954,10 @@ export function useTranscriptScroll({
 			const el = scrollRef.current;
 			if (!el) return;
 			aimRef.current = null;
+			// Asked before the track is put right: following, that puts the view
+			// where the tail is read from, which can be a stop row's top and leave
+			// the tail there — and the place the end shows is still the tail's.
+			const following = stateRef.current === "tail";
 			// As for a jump: the move is a write, so the track is put right first.
 			settle(el);
 			const wanted =
@@ -867,18 +974,15 @@ export function useTranscriptScroll({
 			// end cannot show — the target would sit above where it was asked for,
 			// under a pinned bar or off the view — leaves the tail, and then the
 			// view moves no further than that place.
-			if (
-				stateRef.current === "tail" &&
-				reachable >= maxScrollTop(el) - DRIFT_TOLERANCE
-			) {
-				moveTo(el, maxScrollTop(el));
+			if (following && reachable >= maxScrollTop(el) - DRIFT_TOLERANCE) {
+				placeTail(el);
 				return;
 			}
 			moveTo(el, reachable);
 			// Anchored the way the reader's own scrolling would leave it.
 			readAnchored(pickAnchor(el));
 		},
-		[scrollRef, settle, moveTo, readAnchored],
+		[scrollRef, settle, moveTo, placeTail, readAnchored],
 	);
 
 	const view = useMemo<TranscriptView>(

@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useElapsedMs } from "../../hooks/useElapsedMs";
 import type { FullScreenSource } from "../../lib/fullScreen";
+import { sliceOutputEnds } from "../../lib/hugeContent";
 import { shellDir } from "../../lib/shellPath";
 import { formatDuration, formatElapsed } from "../../lib/toolRun";
 import type {
@@ -23,7 +24,7 @@ import { useFullScreen } from "../Chat/FullScreenHost";
 import { hugeClamp, useHugeContent } from "../Chat/HugeContent";
 import CopyMenuRow from "../common/CopyMenuRow";
 import MenuRow from "../common/MenuRow";
-import { ClampedContent, type ClampView } from "../ui";
+import { ClampedContent, type ClampView, HugeOpenButton } from "../ui";
 import { iconButtonClass } from "../ui/iconButtonClass";
 import ResponsivePanel from "../ui/ResponsivePanel";
 import ShellOutput from "./ShellOutput";
@@ -240,7 +241,8 @@ function BlockMenu({
 
 /**
  * A block's output under the transcript's clamps (docs/shell-ui.md#long-output):
- * `whole` draws it all up to huge, otherwise it is clamped at the main budget
+ * `whole` draws it all up to huge and past huge its head and its tail, which
+ * the viewer opens at the start of; otherwise it is clamped at the main budget
  * and read from its end. Cut or huge, it offers the full-screen viewer, under
  * `shell:<run_id>` so a viewer open on a running command carries on into its
  * record.
@@ -274,7 +276,7 @@ function BlockOutput({
 						subject: command ? { kind: "text", text: command } : undefined,
 						label: "Output",
 						noun: "output",
-						from: "end",
+						from: whole ? "start" : "end",
 						copyText: () => outputText(output, true),
 						content: {
 							kind: "output",
@@ -282,7 +284,7 @@ function BlockOutput({
 							failedTail: failed,
 						},
 					},
-		[output, failed, command],
+		[output, failed, command, whole],
 	);
 	const open = useFullScreen(key, source);
 	const { pending, huge } = useHugeContent({
@@ -294,18 +296,46 @@ function BlockOutput({
 		enabled: open !== null,
 	});
 
+	const ends = useMemo(
+		() =>
+			whole && huge && source?.content.kind === "output"
+				? sliceOutputEnds(source.content.text)
+				: null,
+		[whole, huge, source],
+	);
+
 	if (!source) return null;
 	// Counted as the viewer counts what it opens: the kept lines, and the
 	// marker that says how many more were not kept.
 	const total = output.lines.length + (output.omitted ? 1 : 0);
-	// The end of the output, numbered from its last line so a streaming tail
-	// keeps its lines' nodes as it moves.
+	// Numbered from the output's last line, so a streaming tail keeps its
+	// lines' nodes as it moves.
+	const lastNumber = lineNumber(output, output.lines.length - 1);
+	const opener = hugeClamp(huge, key, open);
+
+	if (ends && opener) {
+		const tail = ends.tail === "" ? null : ends.tail.split("\n");
+		return (
+			<div ref={rootRef} className="pt-1">
+				{/* A failure's last lines are the tail's, unless the head holds all. */}
+				<ShellOutput
+					output={{ lines: ends.head.split("\n") }}
+					failed={failed && !tail}
+				/>
+				<div className="flex justify-center py-1">
+					<HugeOpenButton huge={opener} />
+				</div>
+				{tail && (
+					<ShellOutput output={{ lines: tail, lastNumber }} failed={failed} />
+				)}
+			</div>
+		);
+	}
+
+	// The end of the output, as `ends`' tail is.
 	const sliced: KeptOutput | null =
 		huge?.slice.kind === "output"
-			? {
-					lines: huge.slice.text.split("\n"),
-					lastNumber: lineNumber(output, output.lines.length - 1),
-				}
+			? { lines: huge.slice.text.split("\n"), lastNumber }
 			: null;
 
 	return (
@@ -321,7 +351,7 @@ function BlockOutput({
 					view={context.view}
 					onOpenChange={setOpened}
 					fullScreen={open ? { key, open } : undefined}
-					huge={hugeClamp(huge, key, open)}
+					huge={opener}
 				>
 					<ShellOutput output={sliced ?? output} failed={failed} />
 				</ClampedContent>

@@ -18,6 +18,7 @@ export {
 	ClampedContent,
 	type ClampHandle,
 	type ClampView,
+	HugeOpenButton,
 	TEXT_BUTTON,
 	TRANSCRIPT_HEIGHT_VAR,
 } from "./ClampedContent";

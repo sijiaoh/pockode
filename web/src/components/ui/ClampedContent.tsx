@@ -171,7 +171,7 @@ interface Props {
 	 * button opens the viewer instead — `label` on screen, `name` to a screen
 	 * reader. It replaces the headerless Full screen button too.
 	 */
-	huge?: { key: string; label: string; name: string; open: () => void };
+	huge?: HugeOpener;
 	/** See `ClampView`. */
 	view?: ClampView | null;
 	/**
@@ -243,6 +243,38 @@ const FADE_END =
 // transcript.
 export const TEXT_BUTTON =
 	"touch-target rounded px-2 py-1 text-th-accent hover:bg-th-overlay-hover";
+
+/** What opens huge content in the viewer (`ClampedContent`'s `huge`). */
+export interface HugeOpener {
+	key: string;
+	label: string;
+	name: string;
+	open: () => void;
+}
+
+/** The button that opens huge content: `⤢ Open full output · 12,408 lines`. */
+export function HugeOpenButton({
+	huge,
+	ref,
+}: {
+	huge: HugeOpener;
+	ref?: Ref<HTMLButtonElement>;
+}) {
+	return (
+		<button
+			ref={ref}
+			type="button"
+			onClick={huge.open}
+			{...{ [FULL_SCREEN_OPENER_ATTR]: huge.key }}
+			aria-haspopup="dialog"
+			aria-label={huge.name}
+			className={`flex items-center gap-1 text-left ${TEXT_BUTTON}`}
+		>
+			<Maximize2 className="size-3 shrink-0" aria-hidden="true" />
+			{huge.label}
+		</button>
+	);
+}
 
 /**
  * Long content cut to its budget, faded where it is cut, and opened in place
@@ -468,18 +500,7 @@ export function ClampedContent({
 	const limit = budgetHeight(budget, coarse);
 	const label = showAll ? "Show less" : cut && showLabel(from, cut, count);
 	const toggle = huge ? (
-		<button
-			ref={toggleRef}
-			type="button"
-			onClick={huge.open}
-			{...{ [FULL_SCREEN_OPENER_ATTR]: huge.key }}
-			aria-haspopup="dialog"
-			aria-label={huge.name}
-			className={`flex items-center gap-1 text-left ${TEXT_BUTTON}`}
-		>
-			<Maximize2 className="size-3 shrink-0" aria-hidden="true" />
-			{huge.label}
-		</button>
+		<HugeOpenButton ref={toggleRef} huge={huge} />
 	) : (
 		overflowing && (
 			<button
