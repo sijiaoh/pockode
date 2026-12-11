@@ -30,14 +30,25 @@ const ShellItem = memo(function ShellItem({
 	onDelete,
 }: Props) {
 	const busy = shell.process === "busy";
+	// Never started, or ended: it has to start before it runs anything.
+	const noProcess = shell.process === "none";
 	const name = useShellName(shell);
 	const root = useWSStore((s) => s.workDir);
 	return (
 		<SidebarListItem
-			title={<ShellNameText name={name} />}
+			title={
+				noProcess ? (
+					<>
+						<ShellNameText name={name} className="text-th-text-muted" />
+						<span className="sr-only">, not running</span>
+					</>
+				) : (
+					<ShellNameText name={name} />
+				)
+			}
 			leftSlot={
 				<SquareTerminal
-					className="size-3 shrink-0 text-th-text-muted"
+					className={`size-3 shrink-0 ${noProcess ? "text-th-text-muted" : "text-th-text-secondary"}`}
 					aria-hidden="true"
 				/>
 			}

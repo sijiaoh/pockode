@@ -1,15 +1,15 @@
 import { Spinner } from "@pockode/shared";
-import { SquareTerminal, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { shellRefusedReason } from "../../lib/rpc";
 import { useWorktreeStore } from "../../lib/worktreeStore";
 import { errorMessage } from "../../utils/errorMessage";
-import { newChatRowButtonClass } from "../Session/SessionFilterButton";
+import { iconButtonClass } from "../ui/iconButtonClass";
 import { WORKTREE_DELETING_MESSAGE } from "./shellCopy";
 
 /**
  * The New shell press: in flight, and its failure, which is said under the
- * New Chat row where the press was made (docs/shell-ui.md#creating).
+ * Shells section's header where the press was made (docs/shell-ui.md#creating).
  */
 export function useNewShell(create: () => Promise<void>) {
 	const worktree = useWorktreeStore((s) => s.current);
@@ -53,7 +53,7 @@ export function useNewShell(create: () => Promise<void>) {
 	};
 }
 
-/** An L5 round icon button, as the session filter is. */
+/** An L5 square icon button, as a group header's actions are. */
 export function NewShellButton({
 	pending,
 	disabled,
@@ -70,12 +70,12 @@ export function NewShellButton({
 			disabled={disabled}
 			aria-label="New shell"
 			aria-busy={pending}
-			className={newChatRowButtonClass}
+			className={iconButtonClass({ busy: disabled })}
 		>
 			{pending ? (
 				<Spinner variant="current" srText={null} />
 			) : (
-				<SquareTerminal className="h-4 w-4" aria-hidden="true" />
+				<Plus className="h-4 w-4" aria-hidden="true" />
 			)}
 		</button>
 	);

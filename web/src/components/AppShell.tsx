@@ -269,6 +269,11 @@ function AppShell() {
 
 	const { refresh: refreshShells } = useShellListSubscription(isAuthenticated);
 	const currentShellId = overlay?.type === "shell" ? overlay.shellId : null;
+	// Here rather than in the sidebar, which a closed drawer may not have
+	// mounted: leaving a Shell page has to end a collapse made on it.
+	useEffect(() => {
+		shellActions.sectionShellShown(currentShellId);
+	}, [currentShellId]);
 
 	// Whether the server is in a position to answer about this session at all:
 	// the connection is bound to the worktree the URL names, and its session

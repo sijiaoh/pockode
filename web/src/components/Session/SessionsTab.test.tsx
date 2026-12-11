@@ -336,8 +336,15 @@ describe("SessionsTab Shells", () => {
 		...extra,
 	});
 
+	const listShells = (...shells: ReturnType<typeof shell>[]) =>
+		shellActions.listSubscribed({ supported: true, shells }, "");
+
+	// The toggle's name carries the count and the running words.
+	const toggle = () => screen.getByRole("button", { name: /^Shells/ });
+
 	beforeEach(() => {
 		vi.clearAllMocks();
+		localStorage.clear();
 		resetShellStore();
 		useWorktreeStore.setState({ current: "" });
 		sessionState.sessions = [session("a1")];
@@ -352,7 +359,7 @@ describe("SessionsTab Shells", () => {
 		expect(
 			screen.queryByRole("button", { name: "New shell" }),
 		).not.toBeInTheDocument();
-		expect(screen.queryByRole("heading", { name: "Shells" })).toBeNull();
+		expect(screen.queryByRole("region", { name: "Shells" })).toBeNull();
 	});
 
 	it("offers no Shell on a server that has none", () => {
@@ -364,34 +371,38 @@ describe("SessionsTab Shells", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("leaves the tab as it was while the worktree has no Shell", () => {
-		shellActions.listSubscribed({ supported: true, shells: [] }, "");
+	it("shows the section with only its label and New shell while there is no Shell", () => {
+		listShells();
 		render(tab(0, false));
 
+		expect(screen.getByRole("heading", { name: "Shells" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "New shell" })).toBeEnabled();
-		expect(screen.queryByRole("heading", { name: "Shells" })).toBeNull();
-		expect(screen.queryByRole("heading", { name: "Sessions" })).toBeNull();
+		expect(screen.queryByRole("button", { name: /^Shells/ })).toBeNull();
 	});
 
-	it("lists the Shells above the sessions, named by their command or directory", async () => {
+	it("is collapsed by default, saying how many Shells there are and that one runs", () => {
+		listShells(
+			shell("1", { process: "busy", command: "npm run dev" }),
+			shell("2"),
+		);
+		render(tab(0, false));
+
+		expect(toggle()).toHaveAccessibleName("Shells, 2, 1 running");
+		expect(toggle()).toHaveAttribute("aria-expanded", "false");
+		expect(screen.queryByRole("button", { name: "dir-2" })).toBeNull();
+	});
+
+	it("lists the Shells when opened, named by their command or directory", async () => {
 		const user = userEvent.setup();
 		const onSelectShell = vi.fn();
-		shellActions.listSubscribed(
-			{
-				supported: true,
-				shells: [
-					shell("1", { process: "busy", command: "npm run dev" }),
-					shell("2"),
-				],
-			},
-			"",
+		listShells(
+			shell("1", { process: "busy", command: "npm run dev" }),
+			shell("2"),
 		);
-		render(tab(0, false, vi.fn(), { onSelectShell, currentShellId: "2" }));
+		render(tab(0, false, vi.fn(), { onSelectShell }));
 
-		expect(screen.getByRole("heading", { name: "Shells" })).toBeInTheDocument();
-		expect(
-			screen.getByRole("heading", { name: "Sessions" }),
-		).toBeInTheDocument();
+		await user.click(toggle());
+		expect(toggle()).toHaveAttribute("aria-expanded", "true");
 		// Busy when the list answered: named by its command at once, its
 		// directory under it.
 		expect(screen.getByText("npm run dev")).toHaveClass("font-mono");
@@ -405,28 +416,131 @@ describe("SessionsTab Shells", () => {
 		expect(onSelectShell).toHaveBeenCalledWith("2");
 	});
 
-	it("keeps the Shells out of another worktree's sessions", async () => {
+	it("says which Shells have no process", async () => {
+		const user = userEvent.setup();
+		listShells(shell("1", { process: "none", ended: true }));
+		render(tab(0, false));
+
+		await user.click(toggle());
+		expect(
+			screen.getByRole("button", { name: "dir-1, not running" }),
+		).toBeInTheDocument();
+	});
+
+	it("remembers the choice made off a Shell page across reloads", async () => {
+		const user = userEvent.setup();
+		listShells(shell("1"));
+		const { unmount } = render(tab(0, false));
+
+		await user.click(toggle());
+		unmount();
+		resetShellStore();
+		listShells(shell("1"));
+		render(tab(0, false));
+
+		expect(toggle()).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("opens on a Shell page with its row lit, and restores the user's choice on leaving", () => {
+		listShells(shell("1"), shell("2"));
+		const { rerender } = render(
+			tab(0, false, vi.fn(), { currentShellId: "2" }),
+		);
+
+		expect(toggle()).toHaveAttribute("aria-expanded", "true");
+		expect(screen.getByRole("button", { name: "dir-2" })).toBeVisible();
+
+		rerender(tab(0, false, vi.fn(), { currentShellId: null }));
+		expect(toggle()).toHaveAttribute("aria-expanded", "false");
+	});
+
+	it("honours a collapse on a Shell page until that page is left, without remembering it", async () => {
+		const user = userEvent.setup();
+		listShells(shell("1"), shell("2"));
+		const { rerender } = render(
+			tab(0, false, vi.fn(), { currentShellId: "1" }),
+		);
+
+		await user.click(toggle());
+		expect(toggle()).toHaveAttribute("aria-expanded", "false");
+		rerender(tab(0, false, vi.fn(), { currentShellId: "1" }));
+		expect(toggle()).toHaveAttribute("aria-expanded", "false");
+
+		// Off the page: the remembered choice, untouched by that press.
+		act(() => shellActions.sectionShellShown(null));
+		rerender(tab(0, false, vi.fn(), { currentShellId: null }));
+		expect(toggle()).toHaveAttribute("aria-expanded", "false");
+		expect(localStorage.getItem("pockode:shellSectionExpanded")).toBeNull();
+
+		// Back on the same Shell's page: a new arrival, so open again.
+		act(() => shellActions.sectionShellShown("1"));
+		rerender(tab(0, false, vi.fn(), { currentShellId: "1" }));
+		expect(toggle()).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("opens again when another Shell's page opens after a collapse", async () => {
+		const user = userEvent.setup();
+		listShells(shell("1"), shell("2"));
+		const { rerender } = render(
+			tab(0, false, vi.fn(), { currentShellId: "1" }),
+		);
+
+		await user.click(toggle());
+		act(() => shellActions.sectionShellShown("2"));
+		rerender(tab(0, false, vi.fn(), { currentShellId: "2" }));
+
+		expect(toggle()).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("keeps a collapse on a Shell page when the user opens it again there", async () => {
+		const user = userEvent.setup();
+		listShells(shell("1"));
+		render(tab(0, false, vi.fn(), { currentShellId: "1" }));
+
+		await user.click(toggle());
+		await user.click(toggle());
+
+		expect(toggle()).toHaveAttribute("aria-expanded", "true");
+		expect(localStorage.getItem("pockode:shellSectionExpanded")).toBeNull();
+	});
+
+	it("moves focus to the toggle when the body it was in closes", async () => {
+		const user = userEvent.setup();
+		listShells(shell("1"));
+		const { rerender } = render(
+			tab(0, false, vi.fn(), { currentShellId: "1" }),
+		);
+
+		screen.getByRole("button", { name: "dir-1" }).focus();
+		rerender(tab(0, false, vi.fn(), { currentShellId: null }));
+
+		expect(toggle()).toHaveFocus();
+		await user.keyboard("{Enter}");
+		expect(toggle()).toHaveAttribute("aria-expanded", "true");
+	});
+
+	it("stays under a filter showing another worktree's sessions", async () => {
 		sessionViewWorktrees.mockResolvedValue([]);
 		sessionViewList.mockResolvedValue({ sessions: [], has_more: false });
-		shellActions.listSubscribed({ supported: true, shells: [shell("1")] }, "");
+		listShells(shell("1"));
 		useSessionStore.setState({
 			worktreeFilter: { kind: "worktree", worktree: "feature-x" },
 		});
 		render(tab(0, false));
 
-		expect(screen.queryByRole("heading", { name: "Shells" })).toBeNull();
+		expect(toggle()).toBeInTheDocument();
 	});
 
 	it("does not create a Shell while the worktree switch is in flight", () => {
-		shellActions.listSubscribed({ supported: true, shells: [] }, "");
+		listShells();
 		render(tab(0, true));
 
 		expect(screen.getByRole("button", { name: "New shell" })).toBeDisabled();
 	});
 
-	it("says why a Shell was not created, under the New Chat row", async () => {
+	it("says why a Shell was not created, even with the section closed", async () => {
 		const user = userEvent.setup();
-		shellActions.listSubscribed({ supported: true, shells: [] }, "");
+		listShells(shell("1"));
 		const onCreateShell = vi.fn(async () => {
 			throw new JSONRPCErrorException("refused", -32017, {
 				reason: "worktree_deleting",
@@ -445,7 +559,7 @@ describe("SessionsTab Shells", () => {
 
 	it("does not report a failed create against the worktree moved to", async () => {
 		const user = userEvent.setup();
-		shellActions.listSubscribed({ supported: true, shells: [] }, "");
+		listShells();
 		const onCreateShell = vi.fn(async () => {
 			throw new Error("PTY broke");
 		});
@@ -458,7 +572,7 @@ describe("SessionsTab Shells", () => {
 		expect(screen.queryByRole("alert")).toBeNull();
 	});
 
-	it("offers a retry in the group's place when the list failed", async () => {
+	it("offers a retry under the header when the list failed", async () => {
 		const user = userEvent.setup();
 		const onRetryShells = vi.fn();
 		shellActions.listFailed(new Error("socket closed"), "");
