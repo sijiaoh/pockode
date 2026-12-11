@@ -9,7 +9,7 @@ document consumes that contract as written.
 | Piece | Where |
 |---|---|
 | The Shell page (header, history, input) | `web/src/components/Shell/` — `ShellPage` (with `ShellPathText`, a path cut from the left), `ShellHistory` (the scroller, paging, the other records, the empty Shell), `ShellBlock` (a finished, running or queued block, its clamp and its `⋯`), `ShellOutput` (the lines), `shellBlocks.ts` (outcomes, the copy and viewer text), `shellCopy.ts` (the Delete confirmation's words, which the row and the page share), `ShellInput` (the controls row, the box in its three modes, the lines saying what was not done) |
-| The Shells in the sidebar | `web/src/components/Session/SessionsTab.tsx` draws `ShellGroup` (`Shell/ShellGroup.tsx`, its rows `Shell/ShellItem.tsx`) above the session list, and the New shell button (`Shell/NewShell.tsx`) in the New Chat row |
+| The Shells in the sidebar | `web/src/components/Session/SessionsTab.tsx` draws `ShellSection` (`Shell/ShellSection.tsx`: the header with its toggle and the New shell button from `Shell/NewShell.tsx`, and the rows, `Shell/ShellItem.tsx`) under the session list's scroller; whether it is open is `shellStore`'s `sectionExpanded` (remembered) and `sectionClosedOn` (this visit) |
 | The two subscriptions and the RPCs | `web/src/types/shell.ts` (the contract's types), `web/src/lib/rpc/shell.ts` (the requests), the two subscriptions in `wsStore` beside the other watchers, `hooks/useShellListSubscription.ts` (mounted once by `AppShell`) and `hooks/useShellSubscription.ts` (the page's), and `web/src/lib/shellStore.ts`: the list of the current worktree, the Shell on screen, each Shell's command draft and the input area's lines, the Shells with a `shell.run` out, the client's own checks of a command and of input (`commandProblem`, `inputProblem`), and the ids being deleted by this client. The store was approved as [web/AGENTS.md](../web/AGENTS.md) asks for a new global one |
 | The route | `web/src/lib/routes.ts` — `shell: "/shell/$shellId"` and its `/w/$worktree` twin; an `OverlayState` of type `shell` (`types/overlay.ts`) |
 | Paths | `web/src/lib/shellPath.ts` — `shellDir`, a directory relative to the worktree's root ([Paths](#paths)) |
@@ -17,7 +17,7 @@ document consumes that contract as written.
 
 ## The rules
 
-1. **A Shell is a place, like a session.** It is a row in the sidebar beside
+1. **A Shell is a place, like a session.** It is a row in the sidebar under
    the sessions, it has a URL, and opening it is a push that Back retraces
    ([project-ui.md §5.1](project-ui.md#51-back-up-and-replace)).
 2. **Blocks are the record; the input box is the present.** Everything above the
@@ -63,7 +63,7 @@ it, so its name is **read from its live state** every time it is drawn:
 | `busy`, with `command`, for at least a second on screen | the command, whole: `npm run dev` | `font-mono` |
 | any other state — `none` (never started or ended), `starting`, `ready`, `busy` without `command` (a line Pockode did not write), `busy` for under a second | the last component of `cwd` | the body font |
 
-The feature keeps the name **Shell** — the button, the group header, the
+The feature keeps the name **Shell** — the button, the section header, the
 dialogs say "shell" — because "Terminal" would promise full-screen programs a
 Shell cannot draw. What is read from a Shell's state is the name of one
 Shell.
@@ -99,7 +99,7 @@ Shell.
   about what is in a Shell, and it would renumber as Shells come and go. What
   tells them apart is what tells two sessions with the same title apart: their
   place in the list, which is creation order and never moves
-  ([The Shells group](#the-shells-group)), and the lit row. Once one runs
+  ([The body](#the-body)), and the lit row. Once one runs
   something, its name is its command.
 - **No sentence carries the name.** A dialog's title, a menu's heading, a
   region's accessible name say "this shell", "Shell" or nothing: each is
@@ -154,83 +154,162 @@ cleared or capped, and `cwd` on a block is where that block ran.
 ## In the sidebar
 
 Shells belong to a worktree, and so does the Sessions tab's live list, so they
-share the tab: Shells first, then the sessions.
+share the tab — but not the list. The sessions are what the tab is for; a Shell
+is the way in for the moment a command has to be run by hand. So the Shells
+are a **section pinned to the bottom of the tab**, under the session list's
+scroller, collapsed to one quiet row until it is wanted.
 
 ```
-┌──────────────────────────────┐
-│ main ⌄                     ✕ │  worktree switcher
-│ Sessions   Files   Git       │  tab bar
-│ [   + New Chat    ] >_   ⚲   │  New Chat · New shell · filter
-│ SHELLS                       │  L3 group header, only while a Shell exists or the list failed
-│ >_ npm run dev         ●     │  busy: the command, an accent dot
-│    pockode/web               │
-│▌>_ pockode                   │  idle: its directory; the one open, lit
-│ SESSIONS                     │  L3 header, only while the Shells group shows
-│ Fix the login redirect     … │
-│ …                            │
-└──────────────────────────────┘
+collapsed (the default)                expanded
+┌──────────────────────────────┐       ┌──────────────────────────────┐
+│ main ⌄                     ✕ │       │ main ⌄                     ✕ │  worktree switcher
+│ Sessions   Files   Git       │       │ Sessions   Files   Git       │  tab bar
+│ [     + New Chat     ]   ⚲   │       │ [     + New Chat     ]   ⚲   │  New Chat · filter
+│ Fix the login redirect     … │       │ Fix the login redirect     … │
+│ Add the Git tab            … │       │ Add the Git tab            … │  the session list,
+│ …                            │       │ …                            │  its own scroller
+│                              │       ├──────────────────────────────┤
+├──────────────────────────────┤       │ ⌄ SHELLS 5 ●              + │  the header
+│ › SHELLS 5 ●              +  │       │ >_ npm run dev         ●     │  the body: ~3½ rows,
+└──────────────────────────────┘       │    pockode/web               │  then it scrolls
+                                       │▌>_ pockode                   │
+                                       │ >_ src  (muted: no process)  │
+                                       └──────────────────────────────┘
 ```
 
-### Creating
+The section replaced a group above the sessions, inside their scroller, built
+on the premise that a worktree rarely has more than three Shells. It does not
+hold: a Shell keeps its history through an exit or a restart and goes only
+when it is deleted ([shell.md](shell.md#when-the-process-ends)), and nobody
+tidies them, so they accumulate — and above the sessions every one of them
+pushed the tab's subject down. Below the list they cannot: the section's height
+is its own, and the list takes the rest.
 
-**New shell** is an L5 round icon button (`SquareTerminal`, aria-label "New
-shell") between New Chat and the session filter, sharing the filter's classes
-(`newChatRowButtonClass`, [sidebar-ui.md](sidebar-ui.md#visual-weight)). It takes no extra row, which
-is principle 1's answer for a control used a few times a day at most: New Chat
-stays the one L1 action of the tab. New Chat is `flex-1`, so the 280px design
-width loses 44px of its label room (52px under a coarse pointer) and nothing else
-([the narrow-width rule](sidebar-ui.md#the-narrow-width-rule)).
+### The section
 
-Pressing it calls `shell.create`, then opens the new Shell — a push, which
-below `expanded` closes the drawer, as a session row does
-([Which presses close the drawer](sidebar-ui.md#which-presses-close-the-drawer)).
-While the call is out the button shows a spinner in place of its icon and
-ignores presses. The drawer closes **when the Shell is created, not at the
-press**, by the rule a handoff follows
-([sidebar-ui.md](sidebar-ui.md#a-handoff-closes-the-drawer-when-it-lands)):
-a failure has to be shown where the press was made. A failure shows as an
-`role="alert"` line under the New Chat row, `text-th-error`, with a `✕` to
-dismiss it: `worktree_deleting` reads "This worktree is being deleted.", and
-anything else the server's message.
+`SessionsTab` is a column: the New Chat row, the filter's context line when one
+shows, the session list's scroller (`min-h-0 flex-1 overflow-y-auto`, as now),
+then the section (`ShellSection`, `Shell/ShellSection.tsx`), `shrink-0`, with a
+`border-t border-th-border` and no fill of its own — the sidebar's surface, as
+the rows above it.
 
-A new Shell has no process and no history, and is named after the worktree
-root it will start in ([A Shell's name](#a-shells-name)). There is no rename,
-so a name is never an input.
+- **Outside the session list's scroller.** The list pages forever
+  ([list-paging-ui.md](list-paging-ui.md#3-the-session-sidebar--infinite-scroll)),
+  so anything placed after its rows inside it could never be reached. The
+  section is a sibling under it and the list's paging is untouched.
+- **Always shown**, with no Shell at all, so the place a Shell is created is
+  the same place it is found. With none it is the header alone: `SHELLS` and
+  the New shell button, one L3 row — the whole cost of the feature to someone
+  who never uses it ([Visual weight](sidebar-ui.md#visual-weight)).
+- **Shown under every session filter.** The section is not part of the list,
+  so a filter showing another worktree's sessions, or all of them, does not
+  take it away: the Shells are still the current worktree's, as the worktree
+  switcher above says, and reached over its connection
+  ([shell.md](shell.md#what-a-shell-is)). Hiding it would make the bottom of
+  the tab jump each time the filter changes.
+- **Not drawn until the list has answered**, and not at all on
+  [Windows](#windows): on Windows it would otherwise appear and vanish.
+- **`inert` while the list is stale** (`isStale`: a worktree switch, a reload),
+  for New Chat's reason — a Shell opened or created then belongs to whichever
+  worktree the connection happens to be bound to. It stays drawn, at its
+  height, so nothing under the thumb moves when the switch lands.
 
-It is disabled while the list is stale (`isStale`: a worktree switch, a
-reload), for New Chat's reason — a Shell created then lands in whichever
-worktree the connection happens to be bound to.
+### The header
 
-### The Shells group
+One row. The toggle takes it all but the New shell button:
 
-The Shells come from `shell.list.subscribe`, a live subscription of the
-current worktree, so the group needs no refresh: `shell.list.changed` keeps it.
-It is resubscribed with the session list on a worktree switch (it is a
-worktree-scoped watcher, dropped by `ws.Subscriptions` with the rest).
+| Part | Content |
+|---|---|
+| Toggle | a `<button>` inside an `<h2>`, `flex-1 min-w-0`, carrying `aria-expanded` and `aria-controls` the body. Holds the rest of this table, left to right. Absent while there is no Shell — there is nothing to open, and the label is then plain text; a [list failure](#errors) shows under the header either way |
+| Chevron | `ChevronRight`, `size-3.5 text-th-text-muted`, turned 90° (`rotate-90`) while expanded — the VS Code section's convention, read before the label |
+| Label | `Shells`, the L3 type: `text-xs uppercase tracking-wide text-th-text-muted` |
+| Count | the number of Shells, `text-xs tabular-nums text-th-text-muted`, after the label; none while there are none or the list failed |
+| Running | while any Shell is `busy`: the row's `CircleDot`, `size-3 text-th-accent`, after the count, whether the section is open or not — open, the busy row may be scrolled out of the body. Not delayed: it says a command is in the foreground, which it is ([A Shell's name](#a-shells-name)) |
+| New shell | an L5 **square** icon button at the row's end (`iconButtonClass()`), since it sits in a group header ([Visual weight](sidebar-ui.md#visual-weight)): `Plus`, aria-label "New shell" — the header already says what it adds to, as a VS Code section's `+` does |
 
-- **Only while there is a Shell, or the list failed to load.** With none,
-  neither header is drawn and the tab looks exactly as it does today. With one
-  or more, an L3 `Shells` header, the rows (or the [error line](#errors)), then an L3 `Sessions` header over the session list — two groups at
-  one level, never a section inside a section
-  ([principle 4](sidebar-ui.md#principles)).
-- **Inside the scroller**, above the session rows, so it scrolls away with them.
-  A worktree rarely has more than three Shells; pinning them would take rows
-  from the sessions in every state for the one moment they are wanted.
+The row is `min-h-[32px]`, which the L5 grows to 36, and 44 under a coarse
+pointer ([responsive-ui.md](responsive-ui.md#hit-areas-and-spacing)); `px-2`,
+the toggle `px-1` inside it so its text lines up with the rows' `px-3`. The
+toggle has no resting fill and no hover fill, as an L3 header; its hover lifts
+the label and chevron to `th-text-secondary`, its focus ring is the inset
+accent ring the rows use. It obeys
+[the narrow-width rule](sidebar-ui.md#the-narrow-width-rule) without a
+truncating element: everything in it is fixed copy or a number.
+
+### Open and closed
+
+What the section shows is one of two states, read in this order:
+
+1. **On a Shell page it is open**, with that Shell's row lit — the sidebar
+   says where the user is, as it does for a session. The lit row is scrolled
+   into the body's view when the page opens and whenever the body is drawn
+   open — by the toggle, or by the drawer or tab it is in being shown, since a
+   drawer that was shut when the page opened had nothing laid out to scroll —
+   and never on a list update. `ShellSection` notices "drawn open" as the
+   body's height going from none to some, through a `ResizeObserver`. Only the
+   body scrolls, as `block: "nearest"` would: `scrollIntoView` also scrolls
+   every ancestor, the sidebar's `overflow-hidden` columns and a drawer still
+   sliding in included.
+   Collapsing it there is honoured: it stays closed **until the user leaves
+   that Shell's page**. Opening another Shell
+   — from New shell, Back or a link — opens the section again, for the same
+   reason it opened the first time.
+2. **Anywhere else it is as the user left it**, collapsed until they first
+   open it.
+
+Only a press off a Shell page is remembered. A press on one is about this
+visit — the user put the list away while reading this Shell — and leaving the
+page restores what they had chosen before it, as the agreed behaviour asks. So
+`shellStore` holds two things, beside the list it already holds:
+
+- `sectionExpanded`, the remembered choice, in `localStorage` under
+  `pockode:shellSectionExpanded` — **per browser, for every project and
+  worktree**, as the Git list's flat-or-tree is: whether someone works with
+  Shells is a habit, not a property of a worktree, and a per-worktree key would
+  close the section again on every worktree they create.
+- `sectionClosedOn`, the Shell whose page the user collapsed it on, in memory
+  only. It is cleared whenever the Shell on screen changes — to another Shell
+  or to no Shell — so a later return to the same Shell's page opens the
+  section again, as any arrival on a Shell page does. Pressing the toggle
+  open on that page clears it too. Pressing it on a Shell page never writes
+  `sectionExpanded`.
+
+Neither is new global state: both belong with the Shell list, in the store
+already approved for it ([the table above](#shell-ui)).
+
+No height animation: the section opens and closes at once — an animated
+height would move the session list's bottom edge for its whole duration.
+Closed — or empty — the body stays in the document under the `hidden`
+attribute, so the toggle's `aria-controls` always names an element and the
+observer above always has one body to watch. When it closes with focus
+inside the body, focus moves to the toggle, so it is never left on an element
+that went out of view.
+
+### The body
+
+The rows, oldest first, in a scroller of their own:
+`max-h-[min(10.5rem,30dvh)] overflow-y-auto px-2 pb-2`, rows `gap-1`.
+
+- **About three and a half rows.** 10.5rem is three one-line rows, their gaps,
+  and half of a fourth: the half-row is what says the body scrolls, which a
+  scroller that ends exactly on a row's edge never says. Fewer Shells, a
+  shorter body — the cap is a `max-h`.
+- **Never more than 30% of the viewport.** A phone held sideways has a drawer
+  about 360px tall; at 10.5rem the body alone would take half of what is left
+  below the tab bar. The sessions keep the rest of the tab in every state.
 - **Oldest first**, as the server lists them, not by recency: a Shell is a
   place the user returns to ("the dev server is the top one"), and a list that
   reorders whenever a command runs would move it from under the thumb. That
-  order is also what tells two Shells of the same name apart.
-- **Only the current worktree's.** When the session filter shows another
-  worktree's sessions, or all worktrees, the group is not drawn: Shells are
-  reached over the connection's worktree only, and there is no read-only Shell
-  ([shell.md](shell.md#what-a-shell-is)). The `Sessions` header goes with it,
-  and the filter's own context line says what the list is.
-- **Not drawn until the list has answered.** Before `shell.list.subscribe`
-  answers, neither the group nor the New shell button is drawn — on Windows
-  the button would otherwise appear and vanish.
-- **Not paged.** The list is never long; the session list's paging
-  ([list-paging-ui.md](list-paging-ui.md#3-the-session-sidebar--infinite-scroll))
-  starts below it and is untouched.
+  order is also what tells two Shells of the same name apart. A new Shell is
+  therefore the last row, and it is scrolled into view because it opens.
+- **Not paged.** It is a live subscription, `shell.list.subscribe`, of the
+  current worktree, kept by `shell.list.changed` with no refresh, and
+  resubscribed with the session list on a worktree switch (a worktree-scoped
+  watcher, dropped by `ws.Subscriptions` with the rest). The body's own
+  scroll is what holds a long list.
+
+A second scroller in the tab is the price of a section whose height is its own.
+It is a small one, and the session list stays the one that fills the tab.
 
 ### The row
 
@@ -238,12 +317,20 @@ A `SidebarListItem`, as a session row is:
 
 | Part | Content |
 |---|---|
-| Left slot | `SquareTerminal`, `size-3 text-th-text-muted` — what tells a Shell from a chat titled `npm run dev` |
-| Title | the Shell's [name](#a-shells-name): its command in `font-mono` while it has been busy for a second, otherwise its directory's name |
+| Left slot | `SquareTerminal`, `size-3` — what tells a Shell from a chat titled `npm run dev`. `text-th-text-secondary` while the Shell has a process (`starting`, `ready`, `busy`), `text-th-text-muted` while it has none (never started, or ended) |
+| Title | the Shell's [name](#a-shells-name): its command in `font-mono` while it has been busy for a second, otherwise its directory's name. In `text-th-text-muted` while the Shell has no process, with a visually hidden ", not running" after the name |
 | Subtitle | while the title is a command: the directory, [as a path is shown](#paths), with the root's name (`pockode/web`), cut from the left; while `starting`: "Starting…"; otherwise none — the title already says where the Shell is |
 | Indicator | while `busy`: `CircleDot` in `text-th-accent`, aria "Command running"; otherwise none |
 | Actions | `DeleteButton`, as a session row's ([Deleting a Shell](#deleting-a-shell)) |
 | Lit | while its page is open: the 2px accent bar and `th-bg-tertiary`, as the open session's row. **On a Shell page no session row is lit** — the chat named by `session` is not on screen, and two lit rows would say two pages are open. `SessionsTab` gets `currentSessionId` null under a `shell` overlay (AppShell passes the route's session under every other overlay), so pressing that session's row is an ordinary push to it |
+
+**Muted means no process, not idle.** A Shell sitting at its prompt is ready
+for a command, which is the state a Shell is for; one whose process ended, or
+never started, has to be started before it runs anything. The muted icon and
+title say that much. The [ended notice](#shell-ended) on its page says the rest
+— the sidebar does not draw `ended`, and does not tell "ended" from "never
+started": both are opened the same way and start on the first command. The lit
+row of a muted Shell keeps the muted title; the bar and fill say it is open.
 
 **A busy Shell does not spin.** The spinner rule allows two animated surfaces,
 a running session row and the chat's tail line
@@ -258,14 +345,50 @@ queue, draws nothing beyond its subtitle.
 There is no unread dot: a Shell has no notion of read, and inventing one for
 output nobody asked to be told about would be a second attention system.
 
+### Creating
+
+Pressing **New shell** calls `shell.create`, then opens the new Shell — a push,
+which below `expanded` closes the drawer, as a session row does
+([Which presses close the drawer](sidebar-ui.md#which-presses-close-the-drawer)).
+It does the same whether the section is open or closed: opening the Shell's
+page opens the section with the new row lit, so there is no state in which a
+press creates a Shell the user cannot see.
+
+While the call is out the button shows a spinner in place of its icon and
+ignores presses. The drawer closes **when the Shell is created, not at the
+press**, by the rule a handoff follows
+([sidebar-ui.md](sidebar-ui.md#a-handoff-closes-the-drawer-when-it-lands)):
+a failure has to be shown where the press was made. A failure shows as an
+`role="alert"` line directly under the section's header, open or closed,
+`text-th-error`, with a `✕` to dismiss it: `worktree_deleting` reads "This
+worktree is being deleted.", and anything else the server's message.
+
+A new Shell has no process and no history, and is named after the worktree
+root it will start in ([A Shell's name](#a-shells-name)). There is no rename,
+so a name is never an input. New Chat is again the only control in its row
+beside the filter: a Shell is created where Shells are.
+
 ### Windows
 
-`shell.list.subscribe` answering `supported: false` hides the New shell button
-and the group, and nothing else changes. A control that can only say "no" would
-cost every Windows user its pixels on every visit; the place a Windows user
-reaches a Shell at all is a link from another machine, and that page says it
+`shell.list.subscribe` answering `supported: false` leaves the section out,
+and nothing else changes. A control that can only say "no" would cost every
+Windows user its pixels on every visit; the place a Windows user reaches a
+Shell at all is a link from another machine, and that page says it
 ([Not supported](#not-supported-windows)). [platforms.md](platforms.md) says it
 for anyone deciding whether to use Pockode there.
+
+### Accessibility in the sidebar
+
+- The section is a `<section aria-label="Shells">`; its header is an `<h2>`
+  with the toggle inside, the disclosure pattern, so a screen reader's heading
+  list reaches it as it reached the old group header.
+- The toggle's accessible name is its text plus the indicator's words:
+  "Shells, 5, 1 running" — the dot carries a visually hidden "*n* running"
+  rather than an `aria-label` on an `img`, so it reads as part of the name.
+- New shell is a sibling of the toggle, never inside it: a button inside a
+  button is not reachable on its own.
+- Keyboard order is header toggle, New shell, then the rows; Enter and Space
+  toggle. Nothing is keyboard-only and nothing is pointer-only.
 
 ## The Shell page
 
@@ -1110,10 +1233,10 @@ No failure is silent:
 
 | Failure | Where it shows |
 |---|---|
-| The list subscription fails | the Shells group is replaced by a line "Couldn't load Shells: *message*" with `Retry`, in the group's place; the sessions below are unaffected |
+| The list subscription fails | the section's header loses its count, and a line "Couldn't load Shells: *message*" with `Retry` shows under it, open or closed — a failure is not folded away; the sessions above are unaffected |
 | `shell.subscribe` fails | the history shows "Couldn't open this Shell: *message*" and `Retry`; the input area is disabled |
 | `shell.records.page` fails | on the paging reserve, in `text-th-error`, with `Retry` |
-| `shell.create` | under the New Chat row ([Creating](#creating)) |
+| `shell.create` | under the Shells section's header ([Creating](#creating)) |
 | `shell.run`, `shell.input`, `shell.control`, `shell.kill` | at the press ([above](#when-a-command-is-not-taken)); controls show a failure under the controls row |
 | `shell.clear`, `shell.delete` | in their `ConfirmDialog` |
 | An internal error | its message, as the server sent it with the Shell id — a user is a developer and the message is the bug report |

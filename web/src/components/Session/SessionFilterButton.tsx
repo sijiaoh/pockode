@@ -28,11 +28,8 @@ interface WorktreeChoice {
 	count: number;
 }
 
-/**
- * A round icon button in the New Chat row: this filter and New shell, so the
- * two read as one weight.
- */
-export const newChatRowButtonClass =
+/** A round icon button in the New Chat row, beside New Chat. */
+const newChatRowButtonClass =
 	"flex size-9 shrink-0 pointer-coarse:size-11 items-center justify-center rounded-full text-th-text-muted transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-th-accent enabled:hover:bg-th-bg-tertiary enabled:hover:text-th-text-primary enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50";
 
 export default function SessionFilterButton({ disabled }: Props) {

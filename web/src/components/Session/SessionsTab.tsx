@@ -25,11 +25,7 @@ import { useShellStore } from "../../lib/shellStore";
 import { useWorktreeStore } from "../../lib/worktreeStore";
 import type { WorktreeInfo } from "../../types/message";
 import { useSidebarRefresh } from "../Layout";
-import { NewShellButton, NewShellError, useNewShell } from "../Shell/NewShell";
-import ShellGroup, {
-	SidebarGroupHeader,
-	shellGroupShows,
-} from "../Shell/ShellGroup";
+import ShellSection from "../Shell/ShellSection";
 import SessionFilterButton from "./SessionFilterButton";
 import SessionList from "./SessionList";
 import SessionListSkeleton from "./SessionListSkeleton";
@@ -141,16 +137,11 @@ function SessionsTab({
 	const isStale = isSwitchingWorktree || isReloading;
 
 	// Nothing about Shells is drawn before the list answers — on Windows the
-	// button would otherwise appear and vanish — nor on Windows at all.
+	// section would otherwise appear and vanish — nor on Windows at all. Under
+	// every filter otherwise: it is not part of the list, and the Shells are
+	// the current worktree's whichever sessions the list shows.
 	const shellList = useShellStore((s) => s.list);
 	const shellsOffered = shellList.answered && shellList.supported;
-	const newShell = useNewShell(onCreateShell);
-	// Shells are reached over the connection's worktree only, so a list of
-	// anybody else's sessions has none above it.
-	const showShellGroup =
-		shellsOffered &&
-		!isViewing &&
-		shellGroupShows(shellList.shells, shellList.error);
 
 	const queryClient = useQueryClient();
 	// Refreshing is barred for the same stretch, and not merely to hold the list
@@ -226,36 +217,11 @@ function SessionsTab({
 						<Plus className="h-4 w-4" aria-hidden="true" />
 						New Chat
 					</button>
-					{shellsOffered && (
-						<NewShellButton
-							pending={newShell.pending}
-							// For New Chat's reason: created now, it would land in
-							// whichever worktree the connection happens to be bound to.
-							disabled={isStale || newShell.pending}
-							onPress={newShell.start}
-						/>
-					)}
 					<SessionFilterButton disabled={isStale} />
 				</div>
 			</div>
-			{newShell.error && (
-				<NewShellError message={newShell.error} onDismiss={newShell.dismiss} />
-			)}
 			{isViewing && <FilterContextLine filter={filter} worktrees={worktrees} />}
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				{showShellGroup && (
-					<div inert={isStale}>
-						<ShellGroup
-							shells={shellList.shells}
-							currentShellId={currentShellId}
-							error={shellList.error}
-							onRetry={onRetryShells}
-							onSelect={onSelectShell}
-							onDelete={onDeleteShell}
-						/>
-						<SidebarGroupHeader>Sessions</SidebarGroupHeader>
-					</div>
-				)}
 				{showSkeleton ? (
 					<SessionListSkeleton />
 				) : loadError ? (
@@ -296,6 +262,20 @@ function SessionsTab({
 					</div>
 				)}
 			</div>
+			{/* Outside the list's scroller: the list pages forever, so nothing
+			    after its rows inside it could ever be reached. */}
+			{shellsOffered && (
+				<ShellSection
+					shells={shellList.shells}
+					error={shellList.error}
+					currentShellId={currentShellId}
+					isStale={isStale}
+					onRetry={onRetryShells}
+					onSelect={onSelectShell}
+					onCreate={onCreateShell}
+					onDelete={onDeleteShell}
+				/>
+			)}
 		</div>
 	);
 }

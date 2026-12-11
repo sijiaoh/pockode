@@ -12,7 +12,7 @@ import { useSubscription } from "./useSubscription";
  * Keeps `useShellStore`'s list on the current worktree's Shells. Mounted once,
  * by the app shell: the sidebar draws the list and the Shell page judges its
  * URL by it. A worktree switch resubscribes it with the session list, keeping
- * the old one on screen meanwhile (docs/shell-ui.md#the-shells-group).
+ * the old one on screen meanwhile (docs/shell-ui.md#the-body).
  *
  * @returns `refresh`, the Retry of a failed list.
  */

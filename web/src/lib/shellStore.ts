@@ -22,7 +22,7 @@ import {
 
 /**
  * The current worktree's Shells, from `shell.list.subscribe`
- * (docs/shell-ui.md#the-shells-group). Read by the sidebar and by the Shell
+ * (docs/shell-ui.md#in-the-sidebar). Read by the sidebar and by the Shell
  * page, which decides from it whether a URL names a Shell at all.
  */
 export interface ShellListState {
@@ -141,12 +141,30 @@ interface ShellState {
 	 * that names it switches to the command at the same moment.
 	 */
 	busySince: Readonly<Record<string, BusySince>>;
+	/**
+	 * The sidebar section's remembered open-or-closed, as the user left it off
+	 * a Shell page (docs/shell-ui.md#open-and-closed). Per browser, not per
+	 * worktree: whether someone works with Shells is a habit.
+	 */
+	sectionExpanded: boolean;
+	/**
+	 * The Shell whose page the user collapsed the section on, in memory only:
+	 * a press there is about that visit, honoured until the Shell on screen
+	 * changes.
+	 */
+	sectionClosedOn: string | null;
 }
 
 export interface BusySince {
 	command: string;
 	/** On this client's clock; 0 for a Shell already busy when first listed. */
 	at: number;
+}
+
+const SECTION_EXPANDED_KEY = "pockode:shellSectionExpanded";
+
+function getStoredSectionExpanded(): boolean {
+	return localStorage.getItem(SECTION_EXPANDED_KEY) === "true";
 }
 
 const INITIAL_LIST: ShellListState = {
@@ -167,7 +185,22 @@ export const useShellStore = create<ShellState>(() => ({
 	submitting: new Set(),
 	notices: {},
 	busySince: {},
+	sectionExpanded: getStoredSectionExpanded(),
+	sectionClosedOn: null,
 }));
+
+/**
+ * Whether the sidebar's Shells section is open: on a Shell page unless the
+ * user collapsed it there, elsewhere as they left it.
+ */
+export function isSectionOpen(
+	state: Pick<ShellState, "sectionExpanded" | "sectionClosedOn">,
+	currentShellId: string | null,
+): boolean {
+	return currentShellId === null
+		? state.sectionExpanded
+		: state.sectionClosedOn !== currentShellId;
+}
 
 /** Where `item` goes: in place when it is held, else at the end (oldest first). */
 function upsert(shells: ShellListItem[], item: ShellListItem): ShellListItem[] {
@@ -761,6 +794,36 @@ export const shellActions = {
 		}
 	},
 
+	/**
+	 * The section's toggle, pressed with `currentShellId`'s page open (null
+	 * off a Shell page). Only a press off a Shell page is remembered.
+	 */
+	toggleSection(currentShellId: string | null) {
+		useShellStore.setState((s) => {
+			if (currentShellId === null) {
+				const sectionExpanded = !s.sectionExpanded;
+				localStorage.setItem(SECTION_EXPANDED_KEY, String(sectionExpanded));
+				return { sectionExpanded };
+			}
+			return {
+				sectionClosedOn:
+					s.sectionClosedOn === currentShellId ? null : currentShellId,
+			};
+		});
+	},
+
+	/**
+	 * The Shell on screen is now `shellId` (null for none). A collapse made on
+	 * another Shell's page is over: arriving on a Shell page opens the section.
+	 */
+	sectionShellShown(shellId: string | null) {
+		useShellStore.setState((s) =>
+			s.sectionClosedOn === null || s.sectionClosedOn === shellId
+				? s
+				: { sectionClosedOn: null },
+		);
+	},
+
 	viewFailed(shellId: string, error: unknown, unsupported: boolean) {
 		updateView(shellId, (view) => ({
 			...view,
@@ -782,5 +845,7 @@ export function resetShellStore() {
 		submitting: new Set(),
 		notices: {},
 		busySince: {},
+		sectionExpanded: getStoredSectionExpanded(),
+		sectionClosedOn: null,
 	});
 }
