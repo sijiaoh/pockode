@@ -77,10 +77,17 @@ function SidebarListItem({
 				aria-label={ariaLabel}
 			>
 				{leftSlot}
+				{/* Each line is `relative` so it, not the row, is the containing
+				    block of the `sr-only` text a caller appends after the visible
+				    words: that text sits where the untruncated line would end, and
+				    with the row as its containing block it escapes the line's
+				    clip and widens the sidebar's scroller sideways. */}
 				<div className="min-w-0 flex-1">
-					<div className="truncate text-sm text-th-text-primary">{title}</div>
+					<div className="relative truncate text-sm text-th-text-primary">
+						{title}
+					</div>
 					{subtitle && (
-						<div className="truncate text-xs text-th-text-muted">
+						<div className="relative truncate text-xs text-th-text-muted">
 							{subtitle}
 						</div>
 					)}
