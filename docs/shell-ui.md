@@ -169,8 +169,8 @@ collapsed (the default)                expanded
 │ Add the Git tab            … │       │ Add the Git tab            … │  the session list,
 │ …                            │       │ …                            │  its own scroller
 │                              │       ├──────────────────────────────┤
-├──────────────────────────────┤       │ ⌄ SHELLS 5 ●              + │  the header
-│ › SHELLS 5 ●              +  │       │ >_ npm run dev         ●     │  the body: ~3½ rows,
+├──────────────────────────────┤       │ ⌄ >_ ◉ 1                  +  │  the header
+│ › >_ ◉ 1                  +  │       │ >_ npm run dev         ●     │  the body: ~3½ rows,
 └──────────────────────────────┘       │    pockode/web               │  then it scrolls
                                        │▌>_ pockode                   │
                                        │ >_ src  (muted: no process)  │
@@ -198,9 +198,9 @@ the rows above it.
   so anything placed after its rows inside it could never be reached. The
   section is a sibling under it and the list's paging is untouched.
 - **Always shown**, with no Shell at all, so the place a Shell is created is
-  the same place it is found. With none it is the header alone: `SHELLS` and
-  the New shell button, one L3 row — the whole cost of the feature to someone
-  who never uses it ([Visual weight](sidebar-ui.md#visual-weight)).
+  the same place it is found. With none it is the header alone: the section's
+  icon and the New shell button, one L3 row — the whole cost of the feature to
+  someone who never uses it ([Visual weight](sidebar-ui.md#visual-weight)).
 - **Shown under every session filter.** The section is not part of the list,
   so a filter showing another worktree's sessions, or all of them, does not
   take it away: the Shells are still the current worktree's, as the worktree
@@ -220,21 +220,20 @@ One row. The toggle takes it all but the New shell button:
 
 | Part | Content |
 |---|---|
-| Toggle | a `<button>` inside an `<h2>`, `flex-1 min-w-0`, carrying `aria-expanded` and `aria-controls` the body. Holds the rest of this table, left to right. Absent while there is no Shell — there is nothing to open, and the label is then plain text; a [list failure](#errors) shows under the header either way |
-| Chevron | `ChevronRight`, `size-3.5 text-th-text-muted`, turned 90° (`rotate-90`) while expanded — the VS Code section's convention, read before the label |
-| Label | `Shells`, the L3 type: `text-xs uppercase tracking-wide text-th-text-muted` |
-| Count | the number of Shells, `text-xs tabular-nums text-th-text-muted`, after the label; none while there are none or the list failed |
-| Running | while any Shell is `busy`: the row's `CircleDot`, `size-3 text-th-accent`, after the count, whether the section is open or not — open, the busy row may be scrolled out of the body. Not delayed: it says a command is in the foreground, which it is ([A Shell's name](#a-shells-name)) |
+| Toggle | a `<button>` inside an `<h2>`, `flex-1 min-w-0`, carrying `aria-expanded` and `aria-controls` the body. Holds the rest of this table, left to right. Absent while there is no Shell — there is nothing to open, and the icon is then drawn alone, `pl-6` (the toggle's `px-1`, the chevron and `gap-1.5`) so it sits exactly where the toggle's will once a first Shell appears; a [list failure](#errors) shows under the header either way |
+| Chevron | `ChevronRight`, `size-3.5 text-th-text-muted`, turned 90° (`rotate-90`) while expanded — the VS Code section's convention, read before the icon |
+| Icon | `SquareTerminal`, `size-3.5`, in the toggle's `text-th-text-muted` — the glyph every Shell row and the Shell page carry, so the header names the section by what it holds. A visually hidden "Shells" is its text, and `title="Shells"` its tooltip |
+| Running count | while any Shell is `busy`: the row's `CircleDot`, `size-3`, and the number of busy Shells, `text-xs tabular-nums`, both `text-th-accent`, whether the section is open or not — open, the busy row may be scrolled out of the body. Not delayed: it says a command is in the foreground, which it is ([A Shell's name](#a-shells-name)). There is no total: Shells pile up until deleted, so the total mostly measures untidiness, and opening the section shows the rows anyway; a busy one is usually a forgotten dev server, the one fact worth seeing collapsed. A Shell idle at its prompt is the normal state and is not counted |
 | New shell | an L5 **square** icon button at the row's end (`iconButtonClass()`), since it sits in a group header ([Visual weight](sidebar-ui.md#visual-weight)): `Plus`, aria-label "New shell" — the header already says what it adds to, as a VS Code section's `+` does |
 
 The row is `min-h-[32px]`, which the L5 grows to 36, and 44 under a coarse
 pointer ([responsive-ui.md](responsive-ui.md#hit-areas-and-spacing)); `px-2`,
 the toggle `px-1` inside it so its text lines up with the rows' `px-3`. The
 toggle has no resting fill and no hover fill, as an L3 header; its hover lifts
-the label and chevron to `th-text-secondary`, its focus ring is the inset
+the icon and chevron to `th-text-secondary`, its focus ring is the inset
 accent ring the rows use. It obeys
 [the narrow-width rule](sidebar-ui.md#the-narrow-width-rule) without a
-truncating element: everything in it is fixed copy or a number.
+truncating element: everything in it is an icon or a number.
 
 ### Open and closed
 
@@ -287,7 +286,7 @@ that went out of view.
 
 ### The body
 
-The rows, oldest first, in a scroller of their own:
+The rows, newest first, in a scroller of their own:
 `max-h-[min(10.5rem,30dvh)] overflow-y-auto px-2 pb-2`, rows `gap-1`.
 
 - **About three and a half rows.** 10.5rem is three one-line rows, their gaps,
@@ -297,11 +296,16 @@ The rows, oldest first, in a scroller of their own:
 - **Never more than 30% of the viewport.** A phone held sideways has a drawer
   about 360px tall; at 10.5rem the body alone would take half of what is left
   below the tab bar. The sessions keep the rest of the tab in every state.
-- **Oldest first**, as the server lists them, not by recency: a Shell is a
-  place the user returns to ("the dev server is the top one"), and a list that
-  reorders whenever a command runs would move it from under the thumb. That
-  order is also what tells two Shells of the same name apart. A new Shell is
-  therefore the last row, and it is scrolled into view because it opens.
+- **Newest first**, as the session list, by creation time — not by recency
+  of use: a Shell is a place the user returns to, and a list that reorders
+  whenever a command runs would move it from under the thumb. Creation time
+  never changes, so neither does a row's place, and that place is also what
+  tells two Shells of the same name apart. A new Shell is therefore the top
+  row, and it is scrolled into view because it opens. The server lists them
+  oldest first and `shell.list.changed` adds a new one at the end, so the
+  section sorts them itself, by `created_at` parsed as a time (the server's
+  RFC3339Nano trims trailing zeros, so the strings do not compare), then by
+  id.
 - **Not paged.** It is a live subscription, `shell.list.subscribe`, of the
   current worktree, kept by `shell.list.changed` with no refresh, and
   resubscribed with the session list on a worktree switch (a worktree-scoped
@@ -383,7 +387,7 @@ for anyone deciding whether to use Pockode there.
   with the toggle inside, the disclosure pattern, so a screen reader's heading
   list reaches it as it reached the old group header.
 - The toggle's accessible name is its text plus the indicator's words:
-  "Shells, 5, 1 running" — the dot carries a visually hidden "*n* running"
+  "Shells, 1 running" — the dot carries a visually hidden "*n* running"
   rather than an `aria-label` on an `img`, so it reads as part of the name.
 - New shell is a sibling of the toggle, never inside it: a button inside a
   button is not reachable on its own.
@@ -477,14 +481,14 @@ whole to a screen reader.
 │      pockode/web · zsh                │    │      pockode/web · zsh                │
 ├───────────────────────────────────────┤    ├───────────────────────────────────────┤
 │ ░░░░░░░░ older records load ░░░░░░░░░ │    │ $ npm test                         ⋯  │
-│ ─────── New shell · 08:52 ─────────── │    │ web · 09:01 · 7.0s · ✗ exit 1         │
+│ ─────── New shell · 08:52 ─────────── │    │ web · 09:01 · 7.0s  [✕ Exit 1]        │
 │ $ git status                       ⋯  │    │  FAIL src/auth.test.ts                │
-│ web · 09:00 · 0.1s                    │    │ ✓ 12 passed  ✗ 1 failed               │
+│ web · 09:00 · 0.1s ✓                  │    │ ✓ 12 passed  ✗ 1 failed               │
 │ On branch main                        │    │                                       │
 │ nothing to commit, working tree clean │    │ $ npm run dev                         │
-│                                       │    │ web · running 12m 3s                 │
+│                                       │    │ web  [◉ Running 12m 3s]               │
 │ $ npm test                         ⋯  │    │  VITE v8.0.0  ready in 412 ms         │
-│ web · 09:01 · 7.0s · ✗ exit 1         │    │  ➜  Local:   http://localhost:5173/   │
+│ web · 09:01 · 7.0s  [✕ Exit 1]        │    │  ➜  Local:   http://localhost:5173/   │
 │ ⌃ Show 340 earlier lines              │    │                                    ↓  │
 │ ✓ 12 passed  ✗ 1 failed               │    ├───────────────────────────────────────┤
 ├───────────────────────────────────────┤    │ [Ctrl-C] [Ctrl-D] [Kill]              │
@@ -511,22 +515,29 @@ seq order, then the running block and the queued commands from the live state.
 ### A block
 
 ```
-┌───────────────────────────────────────────┐
-│ $ npm test --run --reporter=verbose    ⋯  │  command: mono text-sm, primary, wraps
-│ web · 09:01 · 7.0s · ✗ exit 1             │  meta: text-xs, muted
-│ ✓ 12 passed                               │  output: mono text-xs, wraps
-│ ✗ 1 failed                                │
-└───────────────────────────────────────────┘
+$ npm test --run --reporter=verbose    ⋯     command: mono text-sm medium, primary
+web · 09:01 · 7.0s  [✕ Exit 1]               meta: text-xs, muted, then the badge
+┌──────────────────────────────────────────┐
+│ ✓ 12 passed                              │  output panel: bg-secondary, rounded
+│▌✗ 1 failed                               │  output: mono text-xs, wraps
+└──────────────────────────────────────────┘
+  muted notes                                notes: below the panel
 ```
 
 - **The command line** is `$ ` (muted, `aria-hidden`) and the command in
-  `font-mono text-sm text-th-text-primary`, `whitespace-pre-wrap
+  `font-mono text-sm font-medium text-th-text-primary`, `whitespace-pre-wrap
   break-all` — a command is copied out as often as it is read, so it wraps
-  rather than truncating. A block with no `command` (a line the shell read that
-  Pockode did not write, [shell.md](shell.md#a-blocks-bounds)) shows
+  rather than truncating. The weight, not a colour, is what sets it apart from
+  its output: the `$` stays muted, because accent marks one thing at a time
+  ([sidebar-ui.md](sidebar-ui.md#visual-weight)) and in the history that is
+  the running block's badge. A block with no `command` (a line the shell read
+  that Pockode did not write, [shell.md](shell.md#a-blocks-bounds)) shows
   `$ ` and an italic muted "a line typed into the previous command" — the
   honest description, since the server cannot say which line it was.
-- **The meta line**, `text-xs text-th-text-muted`, parts joined by ` · `:
+- **The meta line**, `text-xs text-th-text-muted`, a wrapping flex row: the
+  directory and times as one item, parts joined by ` · `, then the status
+  badge as the last item, so on the narrowest phones the badge drops to a line
+  of its own rather than squeezing the directory:
   1. the block's `cwd`, relative to the worktree root without the root's name
      (`web`, `web/src`; the root itself is `.`), cut from the left. When
      `end_cwd` differs (`cd ..`), `web → .`;
@@ -534,10 +545,16 @@ seq order, then the running block and the queued commands from the live state.
      started ([time-display-ui.md](time-display-ui.md));
   3. the duration, `ended_at − started_at` through `toolRun`'s
      `formatDuration` (`0.1s`, `7.0s`, `12m 3s`), absent when it never started;
-  4. the outcome, [below](#outcomes). A success says nothing: the absence of
-     `✗` is the signal, as a passing test says nothing.
-- **The output**, `font-mono text-xs leading-4`, `whitespace-pre-wrap
-  [overflow-wrap:anywhere]`. The server's PTY is 100 columns
+  4. the status badge, [below](#outcomes): what state the block is in, at a
+     glance, by icon and tint and not only by words.
+- **The output** sits in a panel, `mt-2 rounded-md bg-th-bg-secondary px-3
+  py-2` — the chat's convention that a body is a `bg-th-bg-secondary` box
+  ([tool-call-ui.md](tool-call-ui.md)), so a Bash call and a Shell command read
+  alike. Everything of the output is inside it: the lines, the omitted-lines
+  marker, the clamp and its controls, the huge head and tail. A block with no
+  output has no panel, so `cd` and `export` stay compact; a running block's
+  panel appears with its first line. The lines are `font-mono text-xs
+  leading-4`, `whitespace-pre-wrap [overflow-wrap:anywhere]`. The server's PTY is 100 columns
   ([shell.md](shell.md#one-shell-in-a-pty)); at 375px about 48 columns of
   `text-xs` fit, so a full line becomes two or three rows. Wrapping is the
   phone's answer, chosen in the server's design, and there is no horizontal
@@ -557,21 +574,35 @@ seq order, then the running block and the queued commands from the live state.
   `Copy output` copies the kept lines as plain text, SGR removed, with the
   omitted-lines marker as its own line.
 
-Blocks are separated by `pt-3` and a `border-t border-th-border` hairline, not
-by cards: a card per command puts a frame around every `ls`.
+Rows are separated by space (`mt-5`), not hairlines or cards: a card per command
+puts a frame around every `ls`, and with no hairline between blocks the
+restart and cleared dividers are the only ones, so they read as events between
+runs. The muted notes a block ends with (`outcomeNote`, the full-screen
+notices) sit `mt-1.5` below its panel.
 
 ### Outcomes
 
-| `outcome` | Meta line | Output |
+The badge is `inline-flex rounded px-1.5 text-xs leading-4 tabular-nums`, a
+`size-3` icon (`aria-hidden`) and sentence-case words (`ShellStatus`; the words
+are `outcomeMeta`'s):
+
+| `outcome` | Badge | Output |
 |---|---|---|
-| `exited`, 0 | nothing added | as kept |
-| `exited`, 1–128 | `✗ exit n` in `text-th-error` | as kept, the last five lines red (below the table) |
-| `exited`, 129–159 | `exit n` and the signal, muted: `exit 130 · interrupted` (SIGINT), `137 · killed` (SIGKILL), `143 · terminated` (SIGTERM), `129 · hung up` (SIGHUP), otherwise `· signal n−128` | as kept |
-| `exited`, other | `✗ exit n` in `text-th-error` | as kept, the last five lines red |
-| `not_run` | `Not run` | none, and a muted line: "The shell didn't run this line — a syntax error, or an unfinished quote that was cancelled. Its message, if any, isn't kept." |
-| `dropped` | `Not run` | none, and a muted line: "Dropped from the queue — the shell stopped before it ran." The record says no more than that, and the cause — a failed start, an exit, Pockode stopping — is whatever the history shows around it |
-| `shell_exited` | `Shell exited` | as kept |
-| `stopped` | `Stopped` | as kept, then a muted line: "Stopped by Pockode — a restart, a shutdown, or this Shell being deleted." |
+| `exited`, 0 | `Check`, muted, no fill or padding; the word `Succeeded` sr-only | as kept |
+| `exited`, 1–128 | `X` `Exit n`, `bg-th-error/10 text-th-error` | as kept, the last five lines red (below the table) |
+| `exited`, 129–159 | `Ban` `Exit n` and the signal, `bg-th-bg-tertiary text-th-text-secondary`: `Exit 130 · interrupted` (SIGINT), `137 · killed` (SIGKILL), `143 · terminated` (SIGTERM), `129 · hung up` (SIGHUP), otherwise `· signal n−128` | as kept |
+| `exited`, other | as 1–128 | as kept, the last five lines red |
+| `exited`, no code | none | as kept |
+| `not_run` | `CircleMinus` `Not run`, as a signal's tint | none, and a muted line: "The shell didn't run this line — a syntax error, or an unfinished quote that was cancelled. Its message, if any, isn't kept." |
+| `dropped` | `CircleMinus` `Not run` | none, and a muted line: "Dropped from the queue — the shell stopped before it ran." The record says no more than that, and the cause — a failed start, an exit, Pockode stopping — is whatever the history shows around it |
+| `shell_exited` | `CircleMinus` `Shell exited` | as kept |
+| `stopped` | `CircleMinus` `Stopped` | as kept, then a muted line: "Stopped by Pockode — a restart, a shutdown, or this Shell being deleted." |
+
+A success gets a quiet check rather than nothing — nothing is what made a
+block's state unreadable — and a muted one, not `th-success`: green on the
+light grounds is under the 3:1 a meaningful icon needs, and green is kept off
+what is merely fine. The red badge is the pair `FAILURE_TEXT` already uses;
+the icon and the word "Exit" carry the meaning beyond colour.
 
 A failed command keeps the transcript's convention: its last five lines are
 `FAILURE_TEXT` (red) — `ToolResultDisplay`'s rule, so a Bash call and a Shell
@@ -599,7 +630,8 @@ It is text, not a control: those lines no longer exist anywhere.
 ### Other records
 
 - **`restart`** — a divider: a hairline with the words centred on it,
-  `text-xs text-th-text-muted`: **"New shell · `formatCompactDateTime(at)`"**
+  `text-xs text-th-text-muted`, led by a `RotateCcw` icon: **"New shell ·
+  `formatCompactDateTime(at)`"**
   (`New shell · 14:02`, a date in front on another day, as the `cleared`
   divider). With `cwd_missing`, a second line under it: "Started in `pockode` —
   the previous directory no longer exists." (`pockode` is the record's `cwd`;
@@ -619,20 +651,22 @@ It is text, not a control: those lines no longer exist anywhere.
   > **The shell didn't start.** No prompt after 20 seconds.
   > *(or)* **The shell didn't start.** It exited during startup (exit 1).
   >
-  > *the last lines it printed, as output*
+  > *the last lines it printed, as output, in the output panel*
   >
   > A startup file — `.zshrc`, `.zprofile`, `.bash_profile` — may be waiting for
   > input or exiting. The next command tries again.
 
   The words are the client's, picked by `reason`; the lines are the record's.
-- **`cleared`** — the first thing in a cleared history: a divider, "History
-  cleared · `formatCompactDateTime(at)`". It is kept rather than hidden, so a
-  history that starts mid-way does not look like a fault.
+- **`cleared`** — the first thing in a cleared history: a divider led by an
+  `Eraser` icon, "History cleared · `formatCompactDateTime(at)`". It is kept
+  rather than hidden, so a history that starts mid-way does not look like a
+  fault.
 
 ### Queued commands
 
-Each `live.queued` entry is a block with its command and the meta line
-`Queued`, in `text-th-text-muted` throughout, below the running block (or at
+Each `live.queued` entry is a block with its command in `text-th-text-muted`
+and, for its meta line, a `Clock` `Queued` badge (`bg-th-bg-tertiary
+text-th-text-muted`), below the running block (or at
 the end when nothing runs). They are live state: the server's next `live`
 moves them, and a `block` record with the same `run_id` ends one. There is no
 way to take a command out of the queue in v1 ([Deliberately not done](#deliberately-not-done)).
@@ -649,8 +683,12 @@ commands are ordinary.
 (applied exactly as [shell.md](shell.md#notifications) says). It is a block
 like any other, with:
 
-- **Meta**: `web · running 12m 3s` — the live-run counter's rules
-  ([tool-call-ui.md](tool-call-ui.md#live-run)): `formatElapsed`,
+- **Meta**: `web`, then a `CircleDot` `Running 12m 3s` badge on
+  `bg-th-accent/15` — the one accent in the history, so the running block finds
+  the eye by itself. The icon is `text-th-accent` and the words the body colour:
+  accent text on its own tint is under AA in the light variants, which
+  `tests/tint.test.ts` holds for every accent tint. The time follows the
+  live-run counter's rules ([tool-call-ui.md](tool-call-ui.md#live-run)): `formatElapsed`,
   `tabular-nums`, ticked by the shared `useElapsedMs`, its own component. It
   **never subtracts the server's `started_at` from the phone's clock**: a start
   this client saw arrive in a `shell.live` is counted from when it arrived; a
@@ -659,7 +697,8 @@ like any other, with:
   [frontend-state.md](code/frontend-state.md#times-on-a-run)), so the two
   clocks never have to agree. No spinner: the elapsed time is the
   liveness, and it cannot lie the way a spinner over a silent dev server does.
-- **Before S** (`started_at` absent) the meta line is `web · waiting`. For its
+- **Before S** (`started_at` absent) the meta line is `web` and a `Clock`
+  `Waiting` badge, as a queued one's. For its
   first second on screen nothing more; after that, a muted line: "Waiting for the shell to run this line." While it is
   `busy` with no S for longer than that, the likeliest cause is an unfinished
   quote at the continuation prompt ([shell.md](shell.md#a-blocks-bounds)), so the
@@ -695,8 +734,8 @@ The history's blocks use the transcript's clamps
   the history draws **its head and its tail** and the viewer draws it whole
   (below).
 - **Every older block is clamped at the main budget, read from its end**: it
-  fades at the top, with `Show N earlier lines` between the meta line and the
-  output, since the end of a command's output is how it ended. Opened, it stays
+  fades at the top, with `Show N earlier lines` at the top of the output
+  panel, since the end of a command's output is how it ended. Opened, it stays
   open while it is on screen.
 
 **A block drawn whole that is huge** draws, in place of the transcript's one
@@ -704,7 +743,7 @@ slice ([tool-call-ui.md](tool-call-ui.md#huge-content)), three rows:
 
 ```
 │ $ npm run dev                         ⋯ │
-│ web · running 12m 3s                    │
+│ web  [◉ Running 12m 3s]                 │
 │  VITE v8.0.0  ready in 412 ms           │  ← head: the first 40 lines
 │  ➜  Local:   http://localhost:5173/     │
 │ …                                       │
@@ -840,8 +879,8 @@ The history follows the transcript's rules
   top of the current row.** The *current row* is the running block's, or with
   nothing running the last record's (a finished block, a divider, a start that
   failed); a queued block never is. Once what is below that row's top no
-  longer fits in the history, following stops there: the row's top edge, its
-  hairline, sits at the view's top, `$ npm run dev` just under it, and the
+  longer fits in the history, following stops there: the row's top edge sits
+  at the view's top, `$ npm run dev` just under it, and the
   view is anchored on it as if the reader had scrolled there. Output keeps
   arriving below, and once the end is more than 50px below the view the
   button and its dot say so, as they do in the chat.
@@ -850,10 +889,12 @@ The history follows the transcript's rules
   the view then stops at its top. On a phone that is the visible difference
   from a terminal, and it is by design: the keyboard is up because the user is
   about to type, and the press that sends what they type follows again (below).
-  Put away without sending, the keyboard gives the height back: the view is at
-  the end again with the row's top in view, where the stop would never have
-  stopped it, so following resumes rather than being lost with nothing on
-  screen to say so.
+  Put away without sending, the keyboard gives the height back: the row fits
+  again, where the stop would never have stopped it, so following resumes —
+  the view goes to the end — rather than being lost with nothing on screen to
+  say so. The same holds for a view that is short for a moment as the page
+  opens: once it has its height, the last row fits and the view is at the end.
+  A view the reader has moved since is theirs, and stays.
 - **No jump.** The view moves down with the end until it reaches the row's top,
   then stays. A tall row that appears in one commit — `git log` finishing inside
   one 100 ms flush — is placed at its top in that same commit, before paint,
@@ -1332,7 +1373,7 @@ No failure is silent:
 
 | Failure | Where it shows |
 |---|---|
-| The list subscription fails | the section's header loses its count, and a line "Couldn't load Shells: *message*" with `Retry` shows under it, open or closed — a failure is not folded away; the sessions above are unaffected |
+| The list subscription fails | a line "Couldn't load Shells: *message*" with `Retry` shows under it, open or closed — a failure is not folded away; the sessions above are unaffected |
 | `shell.subscribe` fails | the history shows "Couldn't open this Shell: *message*" and `Retry`; the input area is disabled |
 | `shell.records.page` fails | on the paging reserve, in `text-th-error`, with `Retry` |
 | `shell.create` | under the Shells section's header ([Creating](#creating)) |
@@ -1431,7 +1472,8 @@ decides to stop Pockode:
   exit 130, interrupted" / "ls was not run". A quick command this client never
   saw running is announced too; the blocks of a snapshot or a page are not.
 - Each block is an `article` named by its command; the outcome is in words
-  (`exit 1`, `Not run`), never only the colour or `✗`.
+  (`Exit 1`, `Not run`, and a success's visually hidden `Succeeded`), never
+  only the badge's colour or icon.
 - The box's accessible name follows its mode: "Command", "Input to npm run
   dev", "Hidden input for sudo"; a mode change is announced politely: "npm run dev
   is running; typing goes to it", "The program is asking for hidden input".

@@ -63,15 +63,34 @@ describe("ShellHistory", () => {
 		expect(article).toHaveTextContent("npm test");
 		expect(within(article).getByTitle(`${ROOT}/web`)).toHaveTextContent("web");
 		expect(article).toHaveTextContent("7.0s");
-		expect(within(article).getByText("✗ exit 1")).toHaveClass("text-th-error");
+		expect(within(article).getByText("Exit 1").closest("span")).toHaveClass(
+			"text-th-error",
+		);
 		expect(article).toHaveTextContent("FAIL x");
+	});
+
+	it("marks a success, and only a success, as succeeded", () => {
+		draw(
+			view({
+				records: [
+					block({ run_id: "r1", seq: 1, command: "true", exit_code: 0 }),
+					block({ run_id: "r2", seq: 2, command: "false", exit_code: 1 }),
+				],
+			}),
+		);
+		expect(screen.getByRole("article", { name: "true" })).toHaveTextContent(
+			"Succeeded",
+		);
+		expect(
+			screen.getByRole("article", { name: "false" }),
+		).not.toHaveTextContent("Succeeded");
 	});
 
 	it("does not call a death by signal a failure", () => {
 		draw(view({ records: [block({ exit_code: 130 })] }));
-		expect(screen.getByText("exit 130 · interrupted")).not.toHaveClass(
-			"text-th-error",
-		);
+		expect(
+			screen.getByText("Exit 130 · interrupted").closest("span"),
+		).not.toHaveClass("text-th-error");
 	});
 
 	it("draws the program's colours as styled text, never as markup", () => {
@@ -140,7 +159,7 @@ describe("ShellHistory", () => {
 			}),
 		);
 		const article = screen.getByRole("article", { name: "npm run dev" });
-		expect(article).toHaveTextContent(/running \ds/);
+		expect(article).toHaveTextContent(/Running \ds/);
 		expect(article).toHaveTextContent("VITE ready");
 		expect(article).toHaveTextContent("·· 3 lines not kept ··");
 		expect(article).toHaveTextContent(
