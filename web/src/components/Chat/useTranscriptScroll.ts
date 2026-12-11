@@ -363,11 +363,17 @@ export function useTranscriptScroll({
 	const stopAtRef = useRef(stopAt);
 	/** The stop row the reader went past to the end; see `stopAt`. */
 	const releasedRef = useRef<HTMLElement | null>(null);
+	/**
+	 * The stop row the view is anchored on because following stopped there, not
+	 * because the reader went there; null once the reader moves the view.
+	 */
+	const stoppedAtRef = useRef<HTMLElement | null>(null);
 
 	const readTail = useCallback(() => {
 		aimRef.current = null;
 		stateRef.current = "tail";
 		anchorRef.current = null;
+		stoppedAtRef.current = null;
 		leftTailRef.current = null;
 		setIsAnchored(false);
 		setHasUnseen(false);
@@ -381,6 +387,7 @@ export function useTranscriptScroll({
 		}
 		stateRef.current = "anchored";
 		anchorRef.current = anchor;
+		stoppedAtRef.current = null;
 		setIsAnchored(true);
 	}, []);
 
@@ -508,6 +515,7 @@ export function useTranscriptScroll({
 				if (scrollTopFor(el, stop) < 0) fitTrack(el);
 				moveTo(el, scrollTopFor(el, stop));
 				readAnchored(anchorOn(el, stop));
+				stoppedAtRef.current = stop;
 				return;
 			}
 			moveTo(el, maxScrollTop(el));
@@ -630,6 +638,14 @@ export function useTranscriptScroll({
 		(pageLanded: boolean) => {
 			const el = scrollRef.current;
 			if (!el) return;
+			// Following stopped at a row that fits again — the view grew back, or the
+			// row came out shorter once it had finished drawing — never had a reason
+			// to stop there, and one that is gone (Clear history) has none left:
+			// following resumes, from wherever that left the view.
+			const stopped = stoppedAtRef.current;
+			if (stopped && !(laidOut(el, stopped) && overflows(el, stopped))) {
+				readTail();
+			}
 			if (stateRef.current === "tail") {
 				placeTail(el);
 			} else {
@@ -670,6 +686,8 @@ export function useTranscriptScroll({
 		},
 		[
 			scrollRef,
+			overflows,
+			readTail,
 			placeTail,
 			record,
 			settle,
@@ -776,6 +794,12 @@ export function useTranscriptScroll({
 				releaseStop(el);
 				readTail();
 				return;
+			}
+			// Where following stopped is the reader's place once they move the view
+			// themselves. Not on a move that lands on the end: that is the browser
+			// clamping the view as the end came up, which the reader did not do.
+			if (moved !== 0 && maxScrollTop(el) - top >= DRIFT_TOLERANCE) {
+				stoppedAtRef.current = null;
 			}
 			anchorRef.current = pickAnchor(el);
 		};
