@@ -380,14 +380,14 @@ describe("SessionsTab Shells", () => {
 		expect(screen.queryByRole("button", { name: /^Shells/ })).toBeNull();
 	});
 
-	it("is collapsed by default, saying how many Shells there are and that one runs", () => {
+	it("is collapsed by default, saying how many Shells run", () => {
 		listShells(
 			shell("1", { process: "busy", command: "npm run dev" }),
 			shell("2"),
 		);
 		render(tab(0, false));
 
-		expect(toggle()).toHaveAccessibleName("Shells, 2, 1 running");
+		expect(toggle()).toHaveAccessibleName("Shells, 1 running");
 		expect(toggle()).toHaveAttribute("aria-expanded", "false");
 		expect(screen.queryByRole("button", { name: "dir-2" })).toBeNull();
 	});
