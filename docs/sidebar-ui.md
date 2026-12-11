@@ -143,6 +143,20 @@ the rule — one truncating branch name, one chip of fixed copy — and does not
 break at any width. The rule is not new
 guidance; it is what the rows that work already did.
 
+**Text hidden for a screen reader inside the truncating element needs that
+element to be positioned.** `sr-only` is `position: absolute` and lands where
+the uncut line would end, and the line's `overflow: hidden` clips it only if
+the line is, or contains, its containing block. The row is `relative` for its
+[selection bar](#visual-weight), so without a positioned line in between the
+hidden text was laid out against the row, escaped the clip, and gave the
+scroller holding the row a horizontal scrollbar — the session list's, under
+any long title followed by `, helper session`, `, HTML first` or
+`, forked from …` (a Shell's `, not running` is placed the same way).
+`SidebarListItem`'s title and subtitle lines are `relative` for this, so a
+caller appending such text needs nothing of its own. Hidden text
+placed *beside* the truncating element, as a flex sibling, is inside the row's
+box and needs nothing either. `SidebarListItem.browser.test.tsx` holds it.
+
 ## Visual weight
 
 Five rungs. Existing Tailwind and `th-*` tokens only; nothing here is a new token.
