@@ -2,9 +2,16 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { JSONRPCErrorException } from "json-rpc-2.0";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useInputStore } from "../../lib/inputStore";
 import { resetShellStore, shellActions } from "../../lib/shellStore";
 import type { ShellLive, ShellSubscribeResult } from "../../types/shell";
 import ShellInput from "./ShellInput";
+
+// Under jsdom the caret has no position: every key reads as one already on
+// the box's first and last line, as it is in a one-line command.
+vi.mock("textarea-caret", () => ({
+	default: () => ({ top: 0, left: 0, height: 20 }),
+}));
 
 vi.mock("@pockode/shared", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@pockode/shared")>()),
@@ -56,13 +63,13 @@ const busy = (extra: Partial<ShellLive> = {}, runId = "r1") =>
 		...extra,
 	});
 
-function open(extra: Partial<ShellSubscribeResult> = {}) {
-	shellActions.viewOpen("s1");
+function open(extra: Partial<ShellSubscribeResult> = {}, id = "s1") {
+	shellActions.viewOpen(id);
 	shellActions.viewSubscribed(
-		"s1",
+		id,
 		{
 			shell: {
-				id: "s1",
+				id,
 				created_at: "2026-12-10T09:00:00Z",
 				process: "ready",
 				ended: false,
@@ -537,6 +544,135 @@ describe("ShellInput", () => {
 
 			setLive(live({ process: "starting" }));
 			expect(screen.queryByText(ENDED)).toBeNull();
+		});
+	});
+
+	describe("command history", () => {
+		const CHAT_HISTORY_KEY = "input_history";
+		const arrow = (box: HTMLElement, key: "ArrowUp" | "ArrowDown") => {
+			fireEvent.keyDown(box, { key });
+			fireEvent.keyUp(box, { key });
+		};
+
+		beforeEach(() => {
+			localStorage.clear();
+			useInputStore.setState({ inputs: {} });
+		});
+
+		it("steps back through sent commands and forward to the draft", async () => {
+			const user = userEvent.setup();
+			const onRun = vi.fn();
+			open();
+			render(<Harness onRun={onRun} />);
+			const box = screen.getByRole("textbox", { name: "Command" });
+
+			await user.type(box, "ls{Enter}");
+			act(() => shellActions.setDraft("s1", ""));
+			await user.type(box, "pwd{Enter}");
+			act(() => shellActions.setDraft("s1", ""));
+			await user.type(box, "git");
+
+			arrow(box, "ArrowUp");
+			expect(box).toHaveValue("pwd");
+			arrow(box, "ArrowUp");
+			expect(box).toHaveValue("ls");
+			arrow(box, "ArrowDown");
+			arrow(box, "ArrowDown");
+			expect(box).toHaveValue("git");
+		});
+
+		it("stays put while a command is being sent", async () => {
+			const user = userEvent.setup();
+			let answer: (r: { run_id: string; queued: boolean }) => void = () => {};
+			shellRun.mockReturnValue(
+				new Promise((resolve) => {
+					answer = resolve;
+				}),
+			);
+			open();
+			render(<Harness onRun={(c) => void shellActions.run("s1", c, true)} />);
+			const box = screen.getByRole("textbox", { name: "Command" });
+
+			await user.type(box, "make{Enter}");
+			arrow(box, "ArrowUp");
+			await act(async () => answer({ run_id: "r9", queued: false }));
+			expect(box).toHaveValue("");
+			arrow(box, "ArrowDown");
+			expect(box).toHaveValue("");
+			arrow(box, "ArrowUp");
+			expect(box).toHaveValue("make");
+		});
+
+		it("is shared by every Shell and kept across leaving the page", async () => {
+			const user = userEvent.setup();
+			open();
+			const { unmount } = render(<Harness />);
+			await user.type(screen.getByRole("textbox"), "make test{Enter}");
+			unmount();
+
+			open({}, "s2");
+			render(<ShellInput shellId="s2" onRun={vi.fn()} onInput={vi.fn()} />);
+			const box = screen.getByRole("textbox", { name: "Command" });
+			expect(box).toBeEnabled();
+			arrow(box, "ArrowUp");
+			expect(box).toHaveValue("make test");
+		});
+
+		it("never takes in chat's history, nor gives commands to it", async () => {
+			const user = userEvent.setup();
+			localStorage.setItem(CHAT_HISTORY_KEY, JSON.stringify(["chat message"]));
+			open();
+			render(<Harness />);
+			const box = screen.getByRole("textbox", { name: "Command" });
+
+			arrow(box, "ArrowUp");
+			expect(box).toHaveValue("");
+
+			await user.type(box, "export TOKEN=secret{Enter}");
+			expect(
+				JSON.parse(localStorage.getItem(CHAT_HISTORY_KEY) ?? "[]"),
+			).toEqual(["chat message"]);
+			// Nothing of the command reaches storage at all (docs/shell-ui.md#commands).
+			const stored = Array.from({ length: localStorage.length }, (_, i) => {
+				const key = localStorage.key(i) ?? "";
+				return `${key}=${localStorage.getItem(key)}`;
+			});
+			expect(stored.length).toBeGreaterThan(0);
+			expect(stored.join("\n")).not.toContain("TOKEN");
+		});
+
+		it("keeps the draft out of chat's drafts", async () => {
+			const user = userEvent.setup();
+			open();
+			render(<Harness />);
+			await user.type(screen.getByRole("textbox"), "make");
+			expect(useInputStore.getState().inputs).toEqual({});
+		});
+
+		it("does not walk history in input to a program", async () => {
+			const user = userEvent.setup();
+			open();
+			render(<Harness />);
+			await user.type(screen.getByRole("textbox"), "ls{Enter}");
+			setLive(busy());
+
+			const box = screen.getByRole("textbox", { name: "Input to npm run dev" });
+			arrow(box, "ArrowUp");
+			expect(box).toHaveValue("");
+		});
+
+		it("does not record a command the box refused", async () => {
+			const user = userEvent.setup();
+			open();
+			render(<Harness />);
+			const box = screen.getByRole("textbox", { name: "Command" });
+			await user.click(box);
+			await user.paste("ls\npwd");
+			await user.keyboard("{Enter}");
+			act(() => shellActions.setDraft("s1", ""));
+
+			arrow(box, "ArrowUp");
+			expect(box).toHaveValue("");
 		});
 	});
 });

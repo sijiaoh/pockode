@@ -12,6 +12,7 @@ import type {
 } from "../types/shell";
 import { errorMessage } from "../utils/errorMessage";
 import { onClientClock, readServerClock, serverTime } from "./chatItems";
+import { memoryHistory } from "./inputHistory";
 import { shellRefusedReason } from "./rpc/shell";
 import {
 	isConnectionLost,
@@ -166,6 +167,14 @@ const SECTION_EXPANDED_KEY = "pockode:shellSectionExpanded";
 function getStoredSectionExpanded(): boolean {
 	return localStorage.getItem(SECTION_EXPANDED_KEY) === "true";
 }
+
+/**
+ * The commands sent from any Shell's box, newest first, for ArrowUp to step
+ * back through. One for every Shell — a shell's own history file is shared
+ * by all its terminals the same way — and never the chat composer's. In
+ * memory only, for the reason the draft is (docs/shell-ui.md#commands).
+ */
+export const shellCommandHistory = memoryHistory();
 
 const INITIAL_LIST: ShellListState = {
 	answered: false,
@@ -836,6 +845,7 @@ export const shellActions = {
 
 /** Test helper: back to the state the app starts in. */
 export function resetShellStore() {
+	shellCommandHistory.clear();
 	useShellStore.setState({
 		list: INITIAL_LIST,
 		view: null,

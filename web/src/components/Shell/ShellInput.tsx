@@ -10,11 +10,13 @@ import {
 	memo,
 	type Ref,
 	useCallback,
+	useEffect,
 	useImperativeHandle,
 	useRef,
 	useState,
 } from "react";
 import TextareaAutosize from "react-textarea-autosize";
+import { useHistoryKeys, useInputHistory } from "../../hooks/useInputHistory";
 import {
 	commandProblem,
 	type InputNotice,
@@ -22,6 +24,7 @@ import {
 	isCommandMode,
 	type ShellView,
 	shellActions,
+	shellCommandHistory,
 	useShellStore,
 } from "../../lib/shellStore";
 import { useWSStore } from "../../lib/wsStore";
@@ -73,9 +76,9 @@ const viewOf = (
  * something runs, then one box whose meaning is the Shell's live state — a
  * command, input to the running program, or a masked field.
  *
- * Only the command draft is kept, in the store; text typed into a program
- * lives here and dies with the press that sends it, the command's end, or the
- * page (rule 4).
+ * Only the command draft is kept, in the store, and only commands go into
+ * the history ArrowUp steps through; text typed into a program lives here and
+ * dies with the press that sends it, the command's end, or the page (rule 4).
  */
 function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 	const draft = useShellStore((s) => s.drafts[shellId] ?? "");
@@ -197,6 +200,23 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 		[],
 	);
 
+	const history = useInputHistory(shellCommandHistory);
+	const { resetNavigation } = history;
+	// Stepping back sets the draft it started from aside; that draft is this
+	// Shell's, so another Shell starts at its own.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: re-run on the Shell changing
+	useEffect(() => resetNavigation, [shellId, resetNavigation]);
+	const draftRef = useRef(draft);
+	draftRef.current = draft;
+	const historyKeys = useHistoryKeys({
+		history,
+		read: useCallback(() => draftRef.current, []),
+		write: useCallback(
+			(text: string) => shellActions.setDraft(shellId, text),
+			[shellId],
+		),
+	});
+
 	const value = mode === "command" ? draft : inputText;
 	const setValue = (next: string) => {
 		if (mode === "command") {
@@ -221,6 +241,8 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 				shellActions.refuse(shellId, problem);
 				return;
 			}
+			history.saveToHistory(draft);
+			resetNavigation();
 			onRun(draft);
 			return;
 		}
@@ -267,7 +289,15 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 			if (plain && !e.ctrlKey) send();
 			return;
 		}
-		if (mode === "command") return;
+		if (mode === "command") {
+			// Command mode's field is always the textarea. Not while a command is
+			// sent: the box still holds it until the reply takes it out, and
+			// stepping away would set it aside as the draft to come back to.
+			if (!submitting && e.currentTarget instanceof HTMLTextAreaElement) {
+				historyKeys.onKeyDown(e as KeyboardEvent<HTMLTextAreaElement>);
+			}
+			return;
+		}
 		// The terminal's keys, under a keyboard only, and never Command on a
 		// Mac: Ctrl-C with a selection is the browser's copy.
 		if (!hasFinePointer || !connected || !plain || !e.ctrlKey) return;
@@ -425,6 +455,7 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 								value={value}
 								onChange={(e) => setValue(e.target.value)}
 								onKeyDown={onKeyDown}
+								onKeyUp={mode === "command" ? historyKeys.onKeyUp : undefined}
 								// The autosizer measures the placeholder of an empty box,
 								// and a long command's name would grow it by a line.
 								maxRows={value === "" ? 1 : 6}

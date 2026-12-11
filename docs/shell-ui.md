@@ -10,7 +10,7 @@ document consumes that contract as written.
 |---|---|
 | The Shell page (header, history, input) | `web/src/components/Shell/` — `ShellPage` (with `ShellPathText`, a path cut from the left), `ShellHistory` (the scroller, paging, the other records, the empty Shell), `ShellBlock` (a finished, running or queued block, its clamp and its `⋯`), `ShellOutput` (the lines), `shellBlocks.ts` (outcomes, the copy and viewer text), `shellCopy.ts` (the Delete confirmation's words, which the row and the page share), `ShellInput` (the controls row, the box in its three modes, the lines saying what was not done) |
 | The Shells in the sidebar | `web/src/components/Session/SessionsTab.tsx` draws `ShellSection` (`Shell/ShellSection.tsx`: the header with its toggle and the New shell button from `Shell/NewShell.tsx`, and the rows, `Shell/ShellItem.tsx`) under the session list's scroller; whether it is open is `shellStore`'s `sectionExpanded` (remembered) and `sectionClosedOn` (this visit) |
-| The two subscriptions and the RPCs | `web/src/types/shell.ts` (the contract's types), `web/src/lib/rpc/shell.ts` (the requests), the two subscriptions in `wsStore` beside the other watchers, `hooks/useShellListSubscription.ts` (mounted once by `AppShell`) and `hooks/useShellSubscription.ts` (the page's), and `web/src/lib/shellStore.ts`: the list of the current worktree, the Shell on screen, each Shell's command draft and the input area's lines, the Shells with a `shell.run` out, the client's own checks of a command and of input (`commandProblem`, `inputProblem`), and the ids being deleted by this client. The store was approved as [web/AGENTS.md](../web/AGENTS.md) asks for a new global one |
+| The two subscriptions and the RPCs | `web/src/types/shell.ts` (the contract's types), `web/src/lib/rpc/shell.ts` (the requests), the two subscriptions in `wsStore` beside the other watchers, `hooks/useShellListSubscription.ts` (mounted once by `AppShell`) and `hooks/useShellSubscription.ts` (the page's), and `web/src/lib/shellStore.ts`: the list of the current worktree, the Shell on screen, each Shell's command draft, the command history every Shell's box shares (`shellCommandHistory`, a `memoryHistory` from `lib/inputHistory.ts`), the input area's lines, the Shells with a `shell.run` out, the client's own checks of a command and of input (`commandProblem`, `inputProblem`), and the ids being deleted by this client. The store was approved as [web/AGENTS.md](../web/AGENTS.md) asks for a new global one |
 | The route | `web/src/lib/routes.ts` — `shell: "/shell/$shellId"` and its `/w/$worktree` twin; an `OverlayState` of type `shell` (`types/overlay.ts`) |
 | Paths | `web/src/lib/shellPath.ts` — `shellDir`, a directory relative to the worktree's root ([Paths](#paths)) |
 | SGR colours | `web/src/lib/sgr.ts` reads a line's SGR into styled runs; `web/src/index.css` holds the `--th-ansi-*` palette and the `.ansi-*` classes both it and `ansi_up` emit ([Colour](#colour)) |
@@ -1068,6 +1068,29 @@ runs: leaving the Shell and coming back finds it. It is not written to
 `localStorage`, unlike the composer's draft, because a command line can hold a
 secret (`export TOKEN=…`), and the draft is the one place the client would
 keep it after a reload.
+
+**The command history** is what ArrowUp steps back through, as the composer's
+does (Ctrl+P / Ctrl+N on a Mac too; the keys and the draft they set aside are
+`useHistoryKeys` and `useInputHistory`, `hooks/useInputHistory.ts`, shared
+with the composer). Its scope:
+
+- **One for every Shell**, in every worktree — a shell's own history file is
+  shared by all its terminals the same way, and a per-Shell list would be
+  empty for each new Shell. Stepping back starts again from the newest when
+  the Shell on screen changes, since the draft it set aside was that Shell's.
+- **Never the composer's.** The two are separate stores (`lib/inputHistory.ts`):
+  a command is not offered in the chat, and a chat message is not offered here.
+- **In memory only**, for the draft's reason: it is never written to
+  `localStorage`. So neither the draft nor the command history survives a
+  reload or a restart of the app, unlike the composer's.
+- **Commands only, from the box only.** A command goes in when the box sends
+  it — after the client's own checks pass, so a command refused under the box
+  is not kept; one the server then refuses is, as the composer keeps what it
+  sent. `Run again` adds nothing, and `Edit` only fills the box: the command
+  goes in if it is sent from there. Text typed into a program never goes in
+  (input and masked mode neither keep nor step through it, rule 4), and while
+  a command is being sent the keys do nothing: the box still holds it, and
+  stepping away would set it aside as the draft.
 
 **The draft is set aside while a command runs.** The box can turn to input mode
 without the user doing anything — another device runs a command, the shell
