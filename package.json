@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
-    "@lhci/cli": "^0.16.0",
+    "@lhci/cli": "^0.17.0",
     "concurrently": "^10.0.0",
     "tm-grammars": "^1.32.22",
     "tm-themes": "^1.12.12",
