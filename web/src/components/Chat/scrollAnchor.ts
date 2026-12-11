@@ -92,7 +92,8 @@ function candidatesIn(parent: HTMLElement): HTMLElement[] {
 	return found;
 }
 
-function laidOut(container: HTMLElement, el: HTMLElement): boolean {
+/** Whether `el` is in `container` and has a box there. */
+export function laidOut(container: HTMLElement, el: HTMLElement): boolean {
 	// An element that is not displayed has no boxes, and measures as sitting at
 	// the top of the loaded transcript: holding it still would carry the reader
 	// there.

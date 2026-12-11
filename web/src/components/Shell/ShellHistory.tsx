@@ -16,6 +16,7 @@ import { type ShellView, shellActions } from "../../lib/shellStore";
 import type {
 	ClearedRecord,
 	RestartRecord,
+	RunningOutput,
 	ShellRecord,
 	StartFailedRecord,
 } from "../../types/shell";
@@ -41,9 +42,20 @@ import { recordOutput, spokenFinish } from "./shellBlocks";
  */
 const PAGE_AHEAD_VIEWS = 1;
 
+/**
+ * How long after the running block's last output the scroll button still
+ * says output is arriving: long enough to bridge a build's pauses between
+ * steps, short enough that a server gone quiet stops animating soon after.
+ */
+const ARRIVING_MS = 2000;
+
 /** What the input area does to the history. */
 export interface ShellHistoryHandle {
-	/** Back to the end, following: a command was just submitted. */
+	/**
+	 * Back to following: a command was just submitted, or input sent to one.
+	 * Following goes to the end, past the current row's top only if that is
+	 * already above the view there (docs/shell-ui.md#scrolling-and-following).
+	 */
 	scrollToEnd: () => void;
 }
 
@@ -225,6 +237,40 @@ function useFinishAnnouncement(
 	return said;
 }
 
+/**
+ * Whether the running block's output changed within the last `ARRIVING_MS`
+ * — output that actually arrived, never merely "running" (the spinner rule,
+ * docs/lifecycle-ui.md#15-the-spinner-rule). A snapshot's output is what was
+ * already there, not an arrival. One timer, restarted on each flush.
+ */
+function useOutputArriving(
+	output: RunningOutput | null,
+	runningId: string | undefined,
+	snapshots: number,
+): boolean {
+	const [arriving, setArriving] = useState(false);
+	const lastRef = useRef({ output, snapshots });
+	const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+	useEffect(() => {
+		const before = lastRef.current;
+		lastRef.current = { output, snapshots };
+		if (
+			snapshots !== before.snapshots ||
+			output === before.output ||
+			!output ||
+			output.run_id !== runningId
+		) {
+			return;
+		}
+		setArriving(true);
+		clearTimeout(timerRef.current);
+		timerRef.current = setTimeout(() => setArriving(false), ARRIVING_MS);
+	}, [output, runningId, snapshots]);
+	useEffect(() => () => clearTimeout(timerRef.current), []);
+	// The block ending ends its arriving at once, not up to 2 s later.
+	return arriving && runningId !== undefined && output?.run_id === runningId;
+}
+
 /** The run ids the records have ended. */
 function endedRuns(records: ShellRecord[]): Set<string> {
 	const ended = new Set<string>();
@@ -237,7 +283,8 @@ function endedRuns(records: ShellRecord[]): Set<string> {
  * order, then the running block and the queue. It is the page's one vertical
  * scroller, and keeps the reader where the chat's transcript keeps them —
  * following the end while they are at it, still everywhere else — through the
- * same `useTranscriptScroll`.
+ * same `useTranscriptScroll`, except that following stops at the current
+ * row's top, so long output is read from its start.
  */
 export default function ShellHistory({
 	view,
@@ -261,8 +308,14 @@ export default function ShellHistory({
 	const queued = (live?.queued ?? []).filter((q) => !ended.has(q.run_id));
 	const empty = records.length === 0 && !running && queued.length === 0;
 
+	// Following stops at the current row's top: the running block's, else the
+	// last record's. Queued blocks never are.
+	const currentRowRef = useRef<HTMLDivElement>(null);
+	const stopAt = useCallback(() => currentRowRef.current, []);
+
 	// Pages only ever add to the count; a snapshot resets it, and that history
-	// was replaced, which is the one change that takes the reader to the end.
+	// was replaced, which is the one change that puts the reader back to
+	// following, landing as on opening.
 	const pagesRef = useRef(pages);
 	const returnsToTail = () => {
 		const replaced = pages < pagesRef.current;
@@ -284,6 +337,7 @@ export default function ShellHistory({
 		hasContainer: !empty,
 		loadedHistoryPages: pages,
 		hasMoreHistory: hasMore,
+		stopAt,
 	});
 
 	useImperativeHandle(ref, () => ({ scrollToEnd: scrollToBottom }), [
@@ -347,6 +401,7 @@ export default function ShellHistory({
 	});
 
 	const announcement = useFinishAnnouncement(records, view.snapshots);
+	const arriving = useOutputArriving(output, running?.run_id, view.snapshots);
 
 	const context = useMemo<BlockContext>(
 		() => ({ root, view: clampView, commandActions }),
@@ -389,8 +444,13 @@ export default function ShellHistory({
 							{/* One list, so a run keeps its row as its record takes over
 							    from its running block: keys only match among siblings. */}
 							{[
-								...records.map((record) => (
+								...records.map((record, i) => (
 									<HistoryRow
+										ref={
+											!running && i === records.length - 1
+												? currentRowRef
+												: undefined
+										}
 										key={
 											record.type === "block"
 												? `run:${record.run_id}`
@@ -412,7 +472,11 @@ export default function ShellHistory({
 									</HistoryRow>
 								)),
 								running && live && (
-									<HistoryRow key={`run:${running.run_id}`} block>
+									<HistoryRow
+										key={`run:${running.run_id}`}
+										ref={currentRowRef}
+										block
+									>
 										<RunBlock
 											running={{
 												head: running,
@@ -436,6 +500,7 @@ export default function ShellHistory({
 								onClick={scrollToBottom}
 								hasUnseen={hasUnseen}
 								unseen="new output"
+								arriving={arriving}
 							/>
 						)}
 					</div>
@@ -456,12 +521,15 @@ export default function ShellHistory({
 function HistoryRow({
 	block,
 	children,
+	ref,
 }: {
 	block: boolean;
 	children: ReactNode;
+	ref?: Ref<HTMLDivElement>;
 }) {
 	return (
 		<div
+			ref={ref}
 			{...anchorCandidateProps}
 			// Layout containment makes each row a stacking context, so a block's
 			// `⋯` menu, drawn in place at wide widths, would go under the next

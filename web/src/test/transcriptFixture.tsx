@@ -93,14 +93,18 @@ function nextFrame(): Promise<void> {
  * `act` per frame, because React holds every update made inside an `act` until
  * that `act` ends: under a single one, nothing would commit between frames.
  */
-async function settle() {
+export async function settle() {
 	for (let i = 0; i < 3; i++) await act(nextFrame);
 }
 
 /** Comfortably past `REST_DELAY_MS` in `useTranscriptScroll`. */
 const REST_WAIT_MS = 200;
 
-async function rest() {
+/**
+ * Waits until a transcript's view counts as at rest and lets it put its track
+ * right.
+ */
+export async function rest() {
 	await act(() => new Promise((resolve) => setTimeout(resolve, REST_WAIT_MS)));
 	await settle();
 }

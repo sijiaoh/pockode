@@ -110,19 +110,34 @@ export function isHuge(
 	return estimateRows(content, Math.max(1, charsPerRow), limit) > limit;
 }
 
+/** Where `text` ends without the newlines it ends with. */
+function trimmedEnd(text: string): number {
+	let end = text.length;
+	while (end > 0 && text[end - 1] === "\n") end--;
+	return end;
+}
+
 /** The first or last `SLICE_LINES` lines of `text`, at most `SLICE_CHARS` long. */
 function sliceText(text: string, from: "start" | "end"): string {
 	if (from === "start") {
+		// Never the newlines the text ends with, as the tail never is.
+		const trimmed = trimmedEnd(text);
 		let end = -1;
 		for (let n = 0; n < SLICE_LINES; n++) {
 			end = text.indexOf("\n", end + 1);
-			if (end === -1) break;
+			if (end === -1 || end >= trimmed) {
+				end = trimmed;
+				break;
+			}
 		}
-		const head = end === -1 ? text : text.slice(0, end);
-		return head.slice(0, SLICE_CHARS);
+		const head = text.slice(0, end);
+		if (head.length <= SLICE_CHARS) return head;
+		// Cut inside one long line: an escape sequence the cut falls in is left
+		// out whole, or what came before the cut is drawn as text (`[31`).
+		const esc = openEscapeBefore(head, SLICE_CHARS);
+		return head.slice(0, esc === -1 ? SLICE_CHARS : esc);
 	}
-	let trimmed = text.length;
-	while (trimmed > 0 && text[trimmed - 1] === "\n") trimmed--;
+	const trimmed = trimmedEnd(text);
 	let start = trimmed;
 	for (let n = 0; n < SLICE_LINES; n++) {
 		start = text.lastIndexOf("\n", start - 1);
@@ -133,13 +148,50 @@ function sliceText(text: string, from: "start" | "end"): string {
 	// Cut inside one long line: an escape sequence the cut falls in is kept
 	// whole, or what is left of it is drawn as text (`[31m`).
 	const cut = tail.length - SLICE_CHARS;
-	const esc = tail.lastIndexOf("\x1b", cut - 1);
-	// Near the cut only: a stray ESC far before it must not undo the cap.
-	const open =
-		esc !== -1 &&
+	const esc = openEscapeBefore(tail, cut);
+	return tail.slice(esc === -1 ? cut : esc);
+}
+
+/**
+ * Where the escape sequence a cut at `cut` falls inside starts, or -1. Near
+ * the cut only: a stray ESC far before it must not undo the cap.
+ */
+function openEscapeBefore(text: string, cut: number): number {
+	const esc = text.lastIndexOf("\x1b", cut - 1);
+	return esc !== -1 &&
 		cut - esc <= MAX_ESCAPE &&
-		OPEN_ESCAPE.test(tail.slice(esc, cut));
-	return tail.slice(open ? esc : cut);
+		OPEN_ESCAPE.test(text.slice(esc, cut))
+		? esc
+		: -1;
+}
+
+/** The number of lines in `text` up to `end`: one more than its newlines. */
+function lineCount(text: string, end = text.length): number {
+	let n = 1;
+	for (let at = text.indexOf("\n"); at !== -1 && at < end; ) {
+		n++;
+		at = text.indexOf("\n", at + 1);
+	}
+	return n;
+}
+
+/**
+ * Both ends of huge output, for a block drawn whole that is read from its
+ * start and followed at its end (docs/shell-ui.md#long-output): the head and
+ * tail slices, the tail starting no earlier than the line after the head's
+ * last, so no line is drawn twice. An empty tail when the head holds it all.
+ */
+export function sliceOutputEnds(text: string): { head: string; tail: string } {
+	const head = sliceText(text, "start");
+	const tail = sliceText(text, "end");
+	const trimmed = trimmedEnd(text);
+	const tailLines = lineCount(tail);
+	const overlap = lineCount(head) - (lineCount(text, trimmed) - tailLines);
+	if (overlap <= 0) return { head, tail };
+	if (overlap >= tailLines) return { head, tail: "" };
+	let from = -1;
+	for (let n = 0; n < overlap; n++) from = tail.indexOf("\n", from + 1);
+	return { head, tail: tail.slice(from + 1) };
 }
 
 /** The longest escape sequence kept whole at a cut: a link's OSC holds a URL. */

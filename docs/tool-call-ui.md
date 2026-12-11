@@ -2268,7 +2268,9 @@ past 40 that is not inside a fence (a fence still open at the cut is closed, so
 what follows it is not drawn as code); for a diff its first whole hunks, file by
 file — a hunk over 40 rows that would overrun the slice (a new file's single
 hunk) is cut instead, its `@@` counts rewritten to the lines kept. A failed command's
-red tail survives only in a tail slice, where its last lines are.
+red tail survives only in a tail slice, where its last lines are. A Shell's
+newest or running block draws both ends instead, with the button between them
+([shell-ui.md](shell-ui.md#long-output)).
 
 **The clamp** (`ClampedContent`'s `huge`) is always cut and never measured:
 no *Show N more* or *Show less*, never pinned, and focus moving past the fade
@@ -2284,8 +2286,9 @@ button is on the cut side, as the in-place button would be:
 │ ✓ 812 passed                             │
 ```
 
-- It is the clamp's text button with a leading `Maximize2`, and opens the
-  viewer. Above the content it is moved `pointer-coarse:mt-4` clear of the
+- It is the clamp's text button with a leading `Maximize2` (`HugeOpenButton`,
+  which a Shell block drawn whole also puts between its head and its tail), and
+  opens the viewer. Above the content it is moved `pointer-coarse:mt-4` clear of the
   header's buttons ([responsive-ui.md](responsive-ui.md#which-technique-and-when)).
 - Its label is `Open full <noun> · <n> <unit>` (`hugeOpenLabel`): a plural block
   reads *Open all matches* / *Open all results*; the count is lines, a diff's
@@ -2935,6 +2938,10 @@ props for it: `subtitle`, drawn under the title, and `initialFocusRef`.
 | files (`Glob`, `Grep`'s file lists) | by the row, virtualized; **every** path, each with *Open* | none | the top |
 | Markdown (`WebFetch`, a `WebSearch`'s links then its summary, the plan, a report, reasoning, a `.md` file) | `MarkdownContent`, whole — a `.md` file through `FileContentDisplay`, so its relative images resolve against its own directory; plain wrapped text past `HIGHLIGHT_LIMIT` | none: it reflows | the top |
 
+- **Opens at** is read once, when the viewer opens (the source's `from`): a
+  block that republishes its source while it is open — a Shell block that is no
+  longer the newest, whose `from` turns from its start to its end
+  ([shell-ui.md](shell-ui.md#long-output)) — does not move the reader.
 - **Wrap.** Only the diff's choice is remembered, and it is the same switch every
   diff in the chat shares. Output wraps by default because the transcript always
   wraps it, and code does not, to keep its shape; neither is remembered, since

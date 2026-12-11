@@ -5,6 +5,12 @@ interface Props {
 	hasUnseen: boolean;
 	/** What has arrived, for the button's name: "new messages", "new steps". */
 	unseen: string;
+	/**
+	 * Output is arriving at the end right now — not merely running, which
+	 * a silent process also is (docs/lifecycle-ui.md §1.5). Only the Shell
+	 * passes it.
+	 */
+	arriving?: boolean;
 }
 
 /**
@@ -21,7 +27,12 @@ interface Props {
  * button covered the only number on the line, while in the middle it covers
  * prose that reads around it.
  */
-function ScrollToBottomButton({ onClick, hasUnseen, unseen }: Props) {
+function ScrollToBottomButton({
+	onClick,
+	hasUnseen,
+	unseen,
+	arriving = false,
+}: Props) {
 	return (
 		// `z-3`: over an open row's bar (`row-bar`, z-index 2, or 3 while
 		// focused — this comes later, so it still wins), which passes under the
@@ -32,11 +43,18 @@ function ScrollToBottomButton({ onClick, hasUnseen, unseen }: Props) {
 					type="button"
 					onClick={onClick}
 					className="touch-target pointer-events-auto flex h-8 w-11 items-center justify-center rounded-full border border-th-border bg-th-bg-primary text-th-text-secondary shadow-lg transition-colors hover:bg-th-bg-secondary hover:text-th-text-primary"
-					aria-label={
-						hasUnseen ? `Scroll to bottom, ${unseen}` : "Scroll to bottom"
-					}
+					aria-label={scrollButtonName(hasUnseen, unseen, arriving)}
 				>
-					<ArrowDown className="size-4" aria-hidden="true" />
+					{/* Accent and still under reduced motion, like the still
+					    CircleDot that stands in for a spinner. */}
+					<ArrowDown
+						className={
+							arriving
+								? "size-4 text-th-accent motion-safe:animate-arriving-nudge"
+								: "size-4"
+						}
+						aria-hidden="true"
+					/>
 					{hasUnseen && (
 						<span
 							data-testid="unseen-dot"
@@ -49,4 +67,15 @@ function ScrollToBottomButton({ onClick, hasUnseen, unseen }: Props) {
 		</div>
 	);
 }
+/** Arriving is now, and outranks what arrived since the reader left. */
+function scrollButtonName(
+	hasUnseen: boolean,
+	unseen: string,
+	arriving: boolean,
+): string {
+	if (arriving) return "Scroll to bottom, output arriving";
+	if (hasUnseen) return `Scroll to bottom, ${unseen}`;
+	return "Scroll to bottom";
+}
+
 export default ScrollToBottomButton;

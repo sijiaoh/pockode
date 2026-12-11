@@ -264,6 +264,9 @@ export function FullScreenViewer({ source, onClose }: Props) {
 	// log. A diff's is the transcript's own remembered choice.
 	const [ownWrap, setOwnWrap] = useState(content.kind === "output");
 	const wraps = wrapKind(content);
+	// Where it opens: a block republishing its source while open — a Shell
+	// block no longer the newest — must not move the reader.
+	const [from] = useState(source.from);
 
 	const counted = useMemo(() => contentCount(content), [content]);
 	const count = counted && formatCount(counted.total, counted.noun);
@@ -354,7 +357,7 @@ export function FullScreenViewer({ source, onClose }: Props) {
 						<ContentView
 							content={content}
 							contentLines={contentLines}
-							from={source.from}
+							from={from}
 							wrap={ownWrap}
 							scrollerRef={scrollerRef}
 							linesRef={linesRef}

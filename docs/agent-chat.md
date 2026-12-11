@@ -1016,7 +1016,8 @@ failure this replaced: a scroll event says where the view went one frame after i
 went there, by which time the content has grown again, so a frame of our own
 following read as the reader leaving.
 
-**Explicit inputs** are the only other thing that moves the state. Opening a
+**Explicit inputs** are the only other thing that moves the state, besides a
+stop row, which a caller opts into (below). Opening a
 session, the first message in an empty one, the reader sending a message and a
 snapshot replacing the transcript all read the tail (a resumed reconnect
 replaces nothing, and what it brings lands like any update). "Sent" is a row the user
@@ -1063,6 +1064,35 @@ the transcript cannot be scrolled past, so a card near it stops short of the top
 edge, and an anchor claiming otherwise would have every later commit trying to
 push it further.
 
+**A stop row** (`stopAt`) is the one change a caller can make to what reading
+the tail means, and only a Shell's history makes it: there following stops at
+the current command's top, so long output is read from its start
+([shell-ui.md](shell-ui.md#scrolling-and-following)). Every place the tail
+state pins the view goes through one `placeTail` — the look, C, the first
+placement, the button and `holdAt`'s "the end already shows it". It asks
+`stopAt()` for the row each time; when that row is laid out, not released, and
+the end would put the view past its top (by a pixel or more, measured against
+the end so it holds whatever the track's height), the view moves to the row's
+top instead and is anchored on it (`anchorOn`), which leaves the tail and
+records what it showed, so the dot works as if the reader had scrolled there.
+A row whose top has gone past the track's top — a tall commit under a track
+held fixed — is brought back in reach by putting the track right first; the
+move is a write anyway. No row, or one no longer laid out, is the end as
+before, so the chat, which passes none, pins to the end exactly as it did.
+`holdAt` asks whether the view was following before it puts the track right,
+since that can now leave the tail at the stop. The row is **released** when
+the reader enters the tail themselves — the button, or scrolling down to the
+end — while the end already puts its top above the view: they chose to go past
+it, and it is followed to its end. One the end still shows is not released, so
+it can still stop the view later. Anchored, the view can come back to the end
+with the row fitting again without the reader moving it — the view grown back
+after a soft keyboard made the row overflow — so C, finding the view at the end
+with the current, unreleased row's top in view, returns to the tail: left
+anchored, the end would be on screen and not followed, with no button to say
+so. Following there costs a reader nothing, since the whole row and the end are
+already what they see. A history replaced (`returnsToTail`) clears
+the release, and a new row is a new element, so it is never released.
+
 The button is a pill, `h-8 w-11` with a `touch-target` hit area (44px on a
 coarse pointer, 36px on a fine one), horizontally centred above the composer. It
 sticks to the bottom of the transcript's scroll box from inside the reading
@@ -1096,7 +1126,10 @@ recorded, compared by identity. It is not the message object, which an
 `anchorSeq` backfill replaces without showing anything new, nor the content's
 height, which also grows when an older page lands above; a page joining onto the
 newest row rewrites its `parts` with older history, so a page landing takes the
-newest row as seen. Reading the tail again clears it.
+newest row as seen. Reading the tail again clears it. A caller may also pass
+`arriving`, which turns the arrow accent and nudges it, and names the button
+so, while output is arriving right now; only a Shell's history does
+([shell-ui.md](shell-ui.md#scrolling-and-following)).
 
 The browser's own scroll anchoring is turned off on the container. The anchoring
 here is written by hand, and leaving the browser's on means a second writer of
