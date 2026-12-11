@@ -35,6 +35,7 @@ const refused = (reason: string) =>
 
 const live = (extra: Partial<ShellLive> = {}): ShellLive => ({
 	process: "ready",
+	ended: false,
 	shell: "zsh",
 	cwd: "/p",
 	queued: [],
@@ -62,9 +63,10 @@ function open(extra: Partial<ShellSubscribeResult> = {}) {
 		{
 			shell: {
 				id: "s1",
-				name: "Shell 1",
 				created_at: "2026-12-10T09:00:00Z",
 				process: "ready",
+				ended: false,
+				cwd: "/p",
 			},
 			live: live(),
 			records: [],
@@ -500,5 +502,41 @@ describe("ShellInput", () => {
 		await act(async () => reject(new Error("boom")));
 
 		expect(screen.queryByRole("alert")).toBeNull();
+	});
+
+	describe("Shell ended", () => {
+		const ENDED = /Shell ended/;
+		const SAID = "The shell ended. The next command starts a new shell.";
+
+		it("says nothing for a Shell that never started", () => {
+			open({ live: live({ process: "none" }) });
+			render(<Harness />);
+			expect(screen.queryByText(ENDED)).toBeNull();
+		});
+
+		it("says a Shell whose process ended starts a new one, read with the field but not announced on opening", () => {
+			open({ live: live({ process: "none", ended: true }) });
+			render(<Harness />);
+
+			const box = screen.getByRole("textbox", { name: "Command" });
+			expect(box).toHaveAccessibleDescription(
+				"Shell ended · the next command starts a new shell",
+			);
+			expect(box).toBeEnabled();
+			expect(screen.queryByText(SAID)).toBeNull();
+		});
+
+		it("is announced once when the process ends while the page is open, and goes when the next starts", () => {
+			open({ live: busy() });
+			render(<Harness />);
+			expect(screen.queryByText(ENDED)).toBeNull();
+
+			setLive(live({ process: "none", ended: true }));
+			expect(screen.getByText(ENDED)).toBeInTheDocument();
+			expect(screen.getByText(SAID)).toBeInTheDocument();
+
+			setLive(live({ process: "starting" }));
+			expect(screen.queryByText(ENDED)).toBeNull();
+		});
 	});
 });

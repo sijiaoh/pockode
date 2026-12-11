@@ -140,7 +140,7 @@ func TestShellListWatcher_SyncsAfterDrop(t *testing.T) {
 	if _, err := list.Subscribe("list", n); err != nil {
 		t.Fatal(err)
 	}
-	stale := shell.ListItem{ID: s.ID(), Name: "stale", Process: shell.Busy}
+	stale := shell.ListItem{ID: s.ID(), Process: shell.Busy, Command: "stale"}
 	for range cap(list.eventCh) + 1 {
 		list.listChanged(shell.ListUpdate, stale)
 	}
@@ -159,7 +159,7 @@ func TestShellListWatcher_SyncsAfterDrop(t *testing.T) {
 		t.Fatalf("sent %d notifications, want the sync alone", len(n.sent))
 	}
 	p := n.sent[0].Params.(rpc.ShellListChangedParams)
-	if p.Operation != rpc.ShellListSync || len(p.Shells) != 1 || p.Shells[0].Name != "Shell 1" {
+	if p.Operation != rpc.ShellListSync || len(p.Shells) != 1 || p.Shells[0].Process != shell.None || p.Shells[0].Command != "" {
 		t.Errorf("sync = %+v", p)
 	}
 }

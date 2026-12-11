@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useShellSubscription } from "../../hooks/useShellSubscription";
@@ -45,9 +45,10 @@ const connectionLost = { value: false };
 
 const item = (extra: Partial<ShellListItem> = {}): ShellListItem => ({
 	id: "s1",
-	name: "Shell 1",
 	created_at: "2026-12-10T09:00:00Z",
 	process: "ready",
+	ended: false,
+	cwd: "/Users/me/pockode/web",
 	...extra,
 });
 
@@ -57,6 +58,7 @@ const snapshot = (
 	shell: item(),
 	live: {
 		process: "ready",
+		ended: false,
 		shell: "zsh",
 		cwd: "/Users/me/pockode/web",
 		queued: [],
@@ -100,9 +102,9 @@ describe("ShellPage", () => {
 		opened();
 		render(<ShellPage shellId="s1" onBack={vi.fn()} />);
 
-		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-			"Shell 1",
-		);
+		// Its directory's name, the whole path under it.
+		const heading = screen.getByRole("heading", { level: 1 });
+		expect(within(heading).getByTitle("web")).toHaveTextContent(/^web$/);
 		expect(screen.getByTitle("/Users/me/pockode/web")).toHaveTextContent(
 			"pockode/web",
 		);
@@ -257,12 +259,10 @@ describe("ShellPage", () => {
 		opened([item({ process: "busy", command: "npm run dev" })]);
 		render(<ShellPage shellId="s1" onBack={onBack} />);
 
-		await user.click(
-			screen.getByRole("button", { name: "Actions for Shell 1" }),
-		);
+		await user.click(screen.getByRole("button", { name: "Shell actions" }));
 		await user.click(screen.getByRole("button", { name: "Delete shell…" }));
 		const dialog = await screen.findByRole("dialog", {
-			name: "Delete Shell 1?",
+			name: "Delete this shell?",
 		});
 		expect(dialog).toHaveTextContent(
 			"npm run dev is running and will be stopped.",
@@ -284,9 +284,7 @@ describe("ShellPage", () => {
 		opened();
 		render(<ShellPage shellId="s1" onBack={onBack} />);
 
-		await user.click(
-			screen.getByRole("button", { name: "Actions for Shell 1" }),
-		);
+		await user.click(screen.getByRole("button", { name: "Shell actions" }));
 		await user.click(screen.getByRole("button", { name: "Delete shell…" }));
 		await user.click(await screen.findByRole("button", { name: "Delete" }));
 
@@ -302,9 +300,7 @@ describe("ShellPage", () => {
 		opened();
 		render(<ShellPage shellId="s1" onBack={onBack} />);
 
-		await user.click(
-			screen.getByRole("button", { name: "Actions for Shell 1" }),
-		);
+		await user.click(screen.getByRole("button", { name: "Shell actions" }));
 		await user.click(screen.getByRole("button", { name: "Delete shell…" }));
 		await user.click(await screen.findByRole("button", { name: "Delete" }));
 		expect(await screen.findByText("connection closed")).toBeInTheDocument();
@@ -326,9 +322,7 @@ describe("ShellPage", () => {
 		opened();
 		render(<ShellPage shellId="s1" onBack={onBack} />);
 
-		await user.click(
-			screen.getByRole("button", { name: "Actions for Shell 1" }),
-		);
+		await user.click(screen.getByRole("button", { name: "Shell actions" }));
 		await user.click(screen.getByRole("button", { name: "Delete shell…" }));
 		await user.click(await screen.findByRole("button", { name: "Delete" }));
 		await screen.findByText("Connection lost");

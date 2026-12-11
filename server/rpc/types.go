@@ -2704,21 +2704,26 @@ type ShellRefusedData struct {
 	Reason string `json:"reason"`
 }
 
+// ShellListItem has no name: the client names a Shell by Command while busy,
+// and otherwise by Cwd's last element.
 type ShellListItem struct {
 	ID        string      `json:"id"`
-	Name      string      `json:"name"`
 	CreatedAt time.Time   `json:"created_at"`
 	Process   shell.State `json:"process"`
-	Command   string      `json:"command,omitempty"`
+	// Ended follows ShellLive.Ended.
+	Ended   bool   `json:"ended"`
+	Command string `json:"command,omitempty"`
+	Cwd     string `json:"cwd"`
 }
 
 func NewShellListItem(item shell.ListItem) ShellListItem {
 	return ShellListItem{
 		ID:        item.ID,
-		Name:      item.Name,
 		CreatedAt: item.CreatedAt,
 		Process:   item.Process,
+		Ended:     item.Ended,
 		Command:   item.Command,
+		Cwd:       item.Cwd,
 	}
 }
 
@@ -2732,7 +2737,11 @@ func NewShellListItems(items []shell.ListItem) []ShellListItem {
 
 // ShellLive is what a Shell is doing now. Never in a record.
 type ShellLive struct {
-	Process     shell.State          `json:"process"`
+	Process shell.State `json:"process"`
+	// Ended: Process is none because the Shell's process ended — exit, Kill
+	// reaching the shell, a Pockode stop, a failed start — rather than because
+	// it never had one. The next command starts a new shell.
+	Ended       bool                 `json:"ended"`
 	Shell       shell.Kind           `json:"shell,omitempty"`
 	Cwd         string               `json:"cwd"`
 	Queued      []ShellQueuedCommand `json:"queued"`
@@ -2760,6 +2769,7 @@ type ShellRunningHead struct {
 func NewShellLive(live shell.ShellLive) ShellLive {
 	out := ShellLive{
 		Process:     live.State,
+		Ended:       live.Ended,
 		Shell:       live.Shell,
 		Cwd:         live.Cwd,
 		Queued:      make([]ShellQueuedCommand, len(live.Queued)),

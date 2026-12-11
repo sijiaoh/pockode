@@ -107,21 +107,29 @@ func blockRecord(b Block) Record {
 	}
 }
 
-// ListItem is a Shell as the list shows it.
+// ListItem is a Shell as the list shows it. A Shell has no name of its own:
+// the UI names it by the running command, or else by its cwd (docs/shell.md,
+// "What a Shell is").
 type ListItem struct {
 	ID        string
-	Name      string
 	CreatedAt time.Time
 	Process   State
+	// Ended: as ShellLive's.
+	Ended bool
 	// Command is the running block's, while busy.
 	Command string
+	Cwd     string
 }
 
 // ShellLive is what a Shell is doing now (docs/shell.md, "Live state"):
-// its process's part, State None without one, and the Shell's own cwd.
+// its process's part, State None without one, and the Shell's own.
 type ShellLive struct {
 	Live
-	Cwd string
+	// Ended: a process ran before and none runs now, whatever ended it —
+	// exit, Kill, a Pockode stop, a failed start. Never true for a Shell that
+	// never had one.
+	Ended bool
+	Cwd   string
 }
 
 // ListOp is what happened to a Shell in the list.
@@ -138,8 +146,7 @@ const (
 // a Shell method that takes it; inside one, LiveLocked and OutputLocked read
 // the Shell.
 type Listener interface {
-	// ListChanged: a Shell was created or deleted, or its list item's
-	// process or command changed.
+	// ListChanged: a Shell was created or deleted, or its list item changed.
 	ListChanged(op ListOp, item ListItem)
 	// RecordWritten: a record was written, in seq order. It is sent at the
 	// Shell's next Flushed, before that flush's live state and output.
@@ -213,9 +220,10 @@ type shellsFile struct {
 	Shells []shellEntry `json:"shells"`
 }
 
+// shellEntry is one Shell in shells.json. A "number" earlier versions wrote,
+// when Shells were named "Shell N", is ignored and dropped at the next write.
 type shellEntry struct {
 	ID        string    `json:"id"`
-	Number    int       `json:"number"`
 	CreatedAt time.Time `json:"created_at"`
 	Cwd       string    `json:"cwd"`
 	Spawned   bool      `json:"spawned"`
@@ -307,8 +315,7 @@ func (st *Store) Get(id string) (*Shell, error) {
 	return nil, ErrNotFound
 }
 
-// Create makes a Shell with no process, named after the smallest number no
-// other Shell of the worktree has.
+// Create makes a Shell with no process.
 func (st *Store) Create() (*Shell, error) {
 	if !Supported {
 		return nil, ErrUnsupportedPlatform
@@ -321,17 +328,8 @@ func (st *Store) Create() (*Shell, error) {
 		st.storeMu.Unlock()
 		return nil, err
 	}
-	used := make(map[int]bool, len(st.shells))
-	for _, s := range st.shells {
-		used[s.number] = true
-	}
-	number := 1
-	for used[number] {
-		number++
-	}
 	s := newShell(st, shellEntry{
 		ID:        uuid.Must(uuid.NewV7()).String(),
-		Number:    number,
 		CreatedAt: time.Now(),
 		Cwd:       st.cfg.WorkDir,
 		NextSeq:   1,
@@ -649,7 +647,6 @@ func isStoreFile(name string) bool {
 type Shell struct {
 	store     *Store
 	id        string
-	number    int
 	createdAt time.Time
 
 	lock    sync.Mutex
@@ -680,7 +677,6 @@ func newShell(st *Store, e shellEntry) *Shell {
 	s := &Shell{
 		store:     st,
 		id:        e.ID,
-		number:    e.Number,
 		createdAt: e.CreatedAt,
 		cwd:       e.Cwd,
 		spawned:   e.Spawned,
@@ -706,16 +702,23 @@ func (s *Shell) Item() ListItem {
 func (s *Shell) itemLocked() ListItem {
 	item := ListItem{
 		ID:        s.id,
-		Name:      fmt.Sprintf("Shell %d", s.number),
 		CreatedAt: s.createdAt,
 		Process:   s.liveStateLocked(),
+		Cwd:       s.cwd,
 	}
+	item.Ended = s.endedLocked(item.Process)
 	if item.Process == Busy {
 		if live := s.proc.Live(); live.Running != nil {
 			item.Command = live.Running.Command
 		}
 	}
 	return item
+}
+
+// endedLocked: spawned is persisted, so a Shell whose process a Pockode
+// restart ended is still told apart from one that never had a process.
+func (s *Shell) endedLocked(state State) bool {
+	return s.spawned && state == None
 }
 
 func (s *Shell) liveStateLocked() State {
@@ -732,7 +735,7 @@ func (s *Shell) LiveLocked() ShellLive {
 	if s.liveStateLocked() != None {
 		live = s.proc.Live()
 	}
-	return ShellLive{Live: live, Cwd: s.cwd}
+	return ShellLive{Live: live, Ended: s.endedLocked(live.State), Cwd: s.cwd}
 }
 
 // OutputLocked is the running block's kept lines from `from` on, and false
@@ -1100,6 +1103,8 @@ func (o *processObserver) OutputChanged(runID string, from int) {
 func (o *processObserver) CwdChanged(dir string) {
 	o.s.cwd = dir
 	o.s.saveLogged()
+	// The live state's cwd and the list item's.
+	o.s.liveChangedLocked()
 }
 
 func (o *processObserver) BlockEnded(b Block) {

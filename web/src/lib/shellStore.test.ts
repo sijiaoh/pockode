@@ -47,6 +47,7 @@ const block = (seq: number): BlockRecord => ({
 
 const live = (extra: Partial<ShellLive> = {}): ShellLive => ({
 	process: "ready",
+	ended: false,
 	cwd: "/p",
 	queued: [],
 	masked_input: false,
@@ -155,7 +156,13 @@ describe("applyOutput", () => {
 describe("applyListChange", () => {
 	it("takes a sync with no Shells as an empty list", () => {
 		const held = [
-			{ id: "a", name: "Shell 1", created_at: "", process: "ready" as const },
+			{
+				id: "a",
+				created_at: "",
+				process: "ready" as const,
+				ended: false,
+				cwd: "/p",
+			},
 		];
 		expect(applyListChange(held, { id: "x", operation: "sync" })).toEqual([]);
 	});
@@ -165,9 +172,10 @@ describe("the Shell on screen", () => {
 	const snapshot = (extra: Partial<ShellSubscribeResult> = {}) => ({
 		shell: {
 			id: "s1",
-			name: "Shell 1",
 			created_at: "2026-12-10T09:00:00Z",
 			process: "ready" as const,
+			ended: false,
+			cwd: "/p",
 		},
 		live: live(),
 		records: [block(1)],
@@ -362,9 +370,10 @@ describe("the Shell on screen", () => {
 				shells: [
 					{
 						id: "s1",
-						name: "Shell 1",
 						created_at: "2026-12-10T09:00:00Z",
 						process: "ready",
+						ended: false,
+						cwd: "/p",
 					},
 				],
 			},

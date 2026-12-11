@@ -241,7 +241,7 @@ func TestAWorktreeLoadedAcrossItsDeletionWritesNoShells(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name := s.Item().Name; name != "Shell 1" {
-		t.Errorf("a new Shell is %q", name)
+	if items := wt.Shells.List(); len(items) != 1 || items[0].ID != s.ID() {
+		t.Errorf("List = %+v, want the new Shell alone", items)
 	}
 }

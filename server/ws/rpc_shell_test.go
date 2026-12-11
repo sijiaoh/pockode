@@ -124,8 +124,8 @@ func TestShell_ListFollowsCreateAndDelete(t *testing.T) {
 	}
 
 	created := env.createShell()
-	if created.Name != "Shell 1" || created.Process != shell.None {
-		t.Errorf("created = %+v, want Shell 1 with no process", created)
+	if created.Process != shell.None || created.Ended || created.Cwd == "" {
+		t.Errorf("created = %+v, want no process, not ended, with a cwd", created)
 	}
 	changed := env.awaitShell(listID, func(shellNotif) bool { return true })[0]
 	var params rpc.ShellListChangedParams

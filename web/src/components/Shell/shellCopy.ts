@@ -1,9 +1,10 @@
 import type { ShellListItem } from "../../types/shell";
 
-/** The words of the Delete confirmation (docs/shell-ui.md#deleting-a-shell). */
-export function deleteShellTitle(shell: Pick<ShellListItem, "name">): string {
-	return `Delete ${shell.name}?`;
-}
+/**
+ * The words of the Delete confirmation (docs/shell-ui.md#deleting-a-shell):
+ * no name, which may be a command too long for a title.
+ */
+export const DELETE_SHELL_TITLE = "Delete this shell?";
 
 /**
  * Read from the Shell's list item, which the row and the page both hold; the

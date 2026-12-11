@@ -4,7 +4,7 @@ import {
 	useCopyToClipboard,
 	useHasFinePointer,
 } from "@pockode/shared";
-import { ArrowUp, EyeOff, KeyRound, X } from "lucide-react";
+import { ArrowUp, EyeOff, KeyRound, Power, X } from "lucide-react";
 import {
 	type KeyboardEvent,
 	memo,
@@ -115,21 +115,27 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 	// a masked field for a plain one: input to masked keeps it, masked to
 	// anything clears it. Adjusted during render, so not one frame shows it.
 	const controlsUp = process === "busy" || process === "starting";
+	// From live state only (docs/shell-ui.md#shell-ended).
+	const ended = process === "none" && live?.ended === true;
 	const [prev, setPrev] = useState({
 		runKey,
 		masked,
 		mode,
 		serverMasked,
 		controlsUp,
+		ended,
+		ready,
 	});
 	if (
 		prev.runKey !== runKey ||
 		prev.masked !== masked ||
 		prev.mode !== mode ||
 		prev.serverMasked !== serverMasked ||
-		prev.controlsUp !== controlsUp
+		prev.controlsUp !== controlsUp ||
+		prev.ended !== ended ||
+		prev.ready !== ready
 	) {
-		setPrev({ runKey, masked, mode, serverMasked, controlsUp });
+		setPrev({ runKey, masked, mode, serverMasked, controlsUp, ended, ready });
 		if (prev.runKey !== runKey || (prev.masked && !masked)) {
 			setInputText("");
 		}
@@ -138,11 +144,18 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 		if (prev.runKey !== runKey || !controlsUp) setControlError(null);
 		// A live region speaks a change of text: emptied in between, the same
 		// words for the next command are said again.
-		if (mode === "input" && (prev.mode !== "input" || prev.runKey !== runKey)) {
+		// Said when it happens while the page is open, never on the first
+		// snapshot, where it is simply how the page is.
+		if (ended && !prev.ended && prev.ready) {
+			setAnnouncement("The shell ended. The next command starts a new shell.");
+		} else if (
+			mode === "input" &&
+			(prev.mode !== "input" || prev.runKey !== runKey)
+		) {
 			setAnnouncement(`${runName} is running; typing goes to it`);
 		} else if (serverMasked && !prev.serverMasked) {
 			setAnnouncement("The program is asking for hidden input");
-		} else if (mode === "command") {
+		} else if (mode === "command" && !ended) {
 			setAnnouncement("");
 		}
 	}
@@ -284,6 +297,8 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 				? `Input to ${runName}`
 				: `Hidden input for ${runName}`;
 	const fieldId = `shell-input-${shellId}`;
+	const endedId = `shell-ended-${shellId}`;
+	const describedBy = ended ? endedId : undefined;
 
 	return (
 		<div className="shrink-0 border-t border-th-border">
@@ -347,6 +362,22 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 								: "Hidden while you type."}
 					</label>
 				)}
+				{ended && (
+					// Two halves that each keep together, so a narrow box breaks
+					// between them; never truncated.
+					<p
+						id={endedId}
+						className="flex items-start gap-1.5 text-xs text-th-text-muted"
+					>
+						<Power className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+						<span>
+							<span className="whitespace-nowrap">Shell ended ·</span>{" "}
+							<span className="whitespace-nowrap">
+								the next command starts a new shell
+							</span>
+						</span>
+					</p>
+				)}
 				<div className="flex items-end gap-2">
 					<div
 						className={`flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-th-border bg-th-bg-primary px-3 pointer-coarse:min-h-11 ${inputFocusWithinClass} ${
@@ -400,6 +431,7 @@ function ShellInput({ shellId, onRun, onInput, ref }: Props) {
 								minRows={1}
 								disabled={!ready}
 								aria-label={label}
+								aria-describedby={describedBy}
 								placeholder={placeholder}
 								className={fieldClass}
 							/>

@@ -37,12 +37,13 @@ and switched between the same way.
 | Survives its worktree | yes, read-only ([cross-worktree-session-ui.md](cross-worktree-session-ui.md)) | no — deleted with it |
 | Given to an AI | is the AI | never by Pockode |
 
-A Shell is **named "Shell N"** when it is created, N being the smallest positive
-number no other Shell of the same worktree has. There is no rename in v1. The
-number is stored, not derived from the position in the list, so deleting
-"Shell 1" does not rename "Shell 2".
+A Shell **has no name of its own**. "Shell 3" would say nothing about what is
+in it; the UI names a Shell by what it holds — the running command while it is
+busy, otherwise the last element of the directory it is in — so the server
+sends what that is drawn from (`command` and `cwd` on the
+[list item](#other-types)) and stores no name. There is no rename in v1.
 
-A Shell is not its process. The Shell — its name, its history, the directory
+A Shell is not its process. The Shell — its history, the directory
 it was last in — exists from `shell.create` until `shell.delete` or the deletion
 of its worktree. The process comes and goes underneath it:
 
@@ -58,9 +59,13 @@ shell.create ──► Shell exists, no process
                     └───── process exits ──────┴───────────────────────────┘
                                                │
                                                ▼
-                                         no process again
+                                         no process again — ended
                      (the next shell.run starts a new one, after a divider)
 ```
+
+A Shell with no process is one of two things, and the live state tells them
+apart with `ended` ([Live state](#live-state)): **never started** — created and
+not yet run — or **ended**, a process ran and none runs now.
 
 ### When the process ends
 
@@ -75,6 +80,17 @@ Only three things end a Shell's process, and none of them is idleness:
 There is no idle reaping. A Shell's process costs one shell and nothing else,
 and the reason a Shell exists at all is often something long-running in it; a
 budget would kill the dev server the user went to the trouble of starting.
+
+All of these, and a [failed start](#records), are the same case to the Shell:
+the process is gone, the Shell and its history stay, and the Shell is
+**ended** — live state, not a record, so it is the same whichever ended it,
+including an idle Shell whose process a Pockode restart took with it and which
+nothing was written for. `ended` is derived from
+`spawned` in `shells.json` (a process has run) and from there being no process
+now, so it survives a restart of Pockode. `exit` does not delete the Shell; only
+`shell.delete` does. Clear history does not change `ended`. The UI says so
+before the next command is sent
+([shell-ui.md](shell-ui.md#shell-ended)).
 
 The next command after a process ended **starts a fresh shell in the directory
 the last one was in** — the worktree root when that directory no longer exists
@@ -709,7 +725,6 @@ be named `<name>/shells`, and its own data directory is then this directory.
   "shells": [
     {
       "id": "01a26047-...",
-      "number": 1,
       "created_at": "2026-12-10T09:00:00Z",
       "cwd": "/Users/me/project/web",
       "spawned": true,
@@ -722,9 +737,8 @@ be named `<name>/shells`, and its own data directory is then this directory.
 | Field | Meaning |
 |---|---|
 | `id` | UUIDv7, the Shell's identity everywhere |
-| `number` | the N of "Shell N" |
 | `cwd` | the directory the shell was last known to be in (the last R or F). Where the next process starts. Live state, owned here, and updated as markers arrive — never read back out of a record |
-| `spawned` | whether a process has ever started for this Shell; the next one gets a [`restart` record](#records) |
+| `spawned` | whether a process has ever started for this Shell; the next one gets a [`restart` record](#records), and while there is none the Shell is `ended` |
 | `next_seq` | the next record's seq |
 
 A `shells.json` that does not parse is quarantined as `.corrupt`
@@ -734,6 +748,9 @@ the worktree's Shells are unavailable until it is loaded again —
 `shell.list.subscribe` answers with an internal error naming the read error,
 `shell.create` refuses with it, and the Store holds no Shell for any other
 method to name — while its sessions load as usual.
+
+Earlier versions also wrote `number`, the N of a "Shell N" name; it is ignored
+and dropped at the next write.
 
 `cwd`, `spawned` and `next_seq` are written when they change, which is a few
 times per command, not per byte. A record is appended and `shells.json`
@@ -843,7 +860,9 @@ per Shell.
 ### What a restart of Pockode finds
 
 On load, a Shell has no process; `shells.json` says where the next one starts,
-and the history file says what happened. A block that was running when Pockode
+and the history file says what happened. One that had a process before is
+`ended` (its `spawned` is stored), so the user is told before the next command,
+not by the divider after it. A block that was running when Pockode
 was killed without a graceful shutdown (`kill -9`, power loss) is simply not
 there: it was never written. That is the cost of writing a block when it ends,
 and it is accepted.
@@ -867,6 +886,10 @@ type ShellProcess = "none" | "starting" | "ready" | "busy"
 
 type ShellLive = {
   process: ShellProcess
+  ended: boolean          // process is none because a process ran and ended (exit,
+                          // Kill reaching the shell, a Pockode stop, a failed
+                          // start), not because none ever started; false while
+                          // one runs
   shell?: "zsh" | "bash"  // what actually runs, while a process exists
   cwd: string             // the last known directory (shells.json `cwd`)
   queued: QueuedCommand[] // in the order they will be written
@@ -897,12 +920,13 @@ type RunningOutput = {
 ### Other types
 
 ```ts
-type ShellListItem = {
+type ShellListItem = {   // no name: named by command while busy, else by cwd's last element
   id: string
-  name: string            // "Shell 3"
   created_at: string
   process: ShellProcess
+  ended: boolean          // as ShellLive's
   command?: string        // the running block's command, while busy
+  cwd: string             // as ShellLive's; a change is a shell.list.changed update
 }
 
 type ShellRecord = BlockRecord | RestartRecord | StartFailedRecord | ClearedRecord  // as on disk
@@ -963,7 +987,7 @@ All are sent to the subscribers of one Shell, `{ id, … }`, except
 
 | Notification | Params | When |
 |---|---|---|
-| `shell.list.changed` | `{ id, operation: "create" \| "update" \| "delete" \| "sync", shell?: ShellListItem, shell_id?: string, shells?: ShellListItem[] }` | a Shell was created, deleted, or its `process` / `command` changed. `shell` on create and update, `shell_id` on delete. `sync` carries the whole list in `shells` and replaces what the client holds — what an event-driven list watcher sends when its buffer overflowed ([subscription-system.md](code/subscription-system.md)) |
+| `shell.list.changed` | `{ id, operation: "create" \| "update" \| "delete" \| "sync", shell?: ShellListItem, shell_id?: string, shells?: ShellListItem[] }` | a Shell was created, deleted, or its `process`, `ended`, `command` or `cwd` changed. `shell` on create and update, `shell_id` on delete. `sync` carries the whole list in `shells` and replaces what the client holds — what an event-driven list watcher sends when its buffer overflowed ([subscription-system.md](code/subscription-system.md)) |
 | `shell.record` | `{ id, record: ShellRecord }` | a record was written. A `block` record ends the running or queued block with the same `run_id`. A `cleared` record means everything before it is gone: the client drops every record it holds with a smaller seq |
 | `shell.live` | `{ id, live: ShellLive }` | the live state changed |
 | `shell.output` | `{ id, run_id, head_end, tail_start, total, from, lines }` | the running block's output changed |

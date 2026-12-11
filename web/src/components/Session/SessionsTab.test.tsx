@@ -40,6 +40,7 @@ const sessionViewList =
 
 const wsState = {
 	status: "connected",
+	workDir: "/repo",
 	actions: { sessionViewWorktrees, sessionViewList },
 };
 vi.mock("../../lib/wsStore", () => ({
@@ -328,9 +329,10 @@ describe("SessionsTab showing another worktree", () => {
 describe("SessionsTab Shells", () => {
 	const shell = (id: string, extra: object = {}) => ({
 		id,
-		name: `Shell ${id}`,
 		created_at: "2026-12-10T09:00:00Z",
 		process: "ready" as const,
+		ended: false,
+		cwd: `/repo/dir-${id}`,
 		...extra,
 	});
 
@@ -371,7 +373,7 @@ describe("SessionsTab Shells", () => {
 		expect(screen.queryByRole("heading", { name: "Sessions" })).toBeNull();
 	});
 
-	it("lists the Shells above the sessions, a busy one with its command", async () => {
+	it("lists the Shells above the sessions, named by their command or directory", async () => {
 		const user = userEvent.setup();
 		const onSelectShell = vi.fn();
 		shellActions.listSubscribed(
@@ -390,10 +392,16 @@ describe("SessionsTab Shells", () => {
 		expect(
 			screen.getByRole("heading", { name: "Sessions" }),
 		).toBeInTheDocument();
-		expect(screen.getByText("npm run dev")).toBeInTheDocument();
+		// Busy when the list answered: named by its command at once, its
+		// directory under it.
+		expect(screen.getByText("npm run dev")).toHaveClass("font-mono");
+		expect(screen.getByTitle("/repo/dir-1")).toHaveTextContent("repo/dir-1");
 		expect(screen.getByRole("img", { name: "Command running" })).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Delete shell npm run dev" }),
+		).toBeInTheDocument();
 
-		await user.click(screen.getByRole("button", { name: "Shell 2" }));
+		await user.click(screen.getByRole("button", { name: "dir-2" }));
 		expect(onSelectShell).toHaveBeenCalledWith("2");
 	});
 
