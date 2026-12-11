@@ -19,8 +19,9 @@ import (
 // listenerLog is a Listener that keeps what it heard.
 type listenerLog struct {
 	mu      sync.Mutex
-	events  []string // "create Shell 1", "record block", "deleted", ...
+	events  []string // "create none", "update none ended", "record block", "deleted", ...
 	records []Record
+	items   []ListItem
 }
 
 func (l *listenerLog) add(event string) {
@@ -30,7 +31,14 @@ func (l *listenerLog) add(event string) {
 }
 
 func (l *listenerLog) ListChanged(op ListOp, item ListItem) {
-	l.add(string(op) + " " + item.Name + " " + string(item.Process))
+	l.mu.Lock()
+	l.items = append(l.items, item)
+	l.mu.Unlock()
+	event := string(op) + " " + string(item.Process)
+	if item.Ended {
+		event += " ended"
+	}
+	l.add(event)
 }
 
 func (l *listenerLog) RecordWritten(_ *Shell, r Record) {
@@ -159,28 +167,23 @@ func process(s *Shell) State {
 	return s.LiveLocked().State
 }
 
-func TestStoreNamesShells(t *testing.T) {
+func TestStoreListsShells(t *testing.T) {
 	env := newStoreEnv(t)
 	st, _ := env.open()
 	one, two := env.create(st), env.create(st)
-	if one.Item().Name != "Shell 1" || two.Item().Name != "Shell 2" {
-		t.Fatalf("names = %q, %q", one.Item().Name, two.Item().Name)
-	}
 	if err := st.Delete(one.ID()); err != nil {
 		t.Fatal(err)
 	}
-	// The number is stored: deleting Shell 1 does not rename Shell 2, and the
-	// next Shell takes the number that was freed.
 	three := env.create(st)
-	var names []string
+	var ids []string
 	for _, item := range st.List() {
-		names = append(names, item.Name)
+		ids = append(ids, item.ID)
 	}
-	if want := []string{"Shell 2", "Shell 1"}; !slices.Equal(names, want) {
-		t.Errorf("list = %v, want %v (oldest first)", names, want)
+	if want := []string{two.ID(), three.ID()}; !slices.Equal(ids, want) {
+		t.Errorf("list = %v, want %v (oldest first)", ids, want)
 	}
-	if three.Item().Process != None {
-		t.Errorf("a new Shell's process = %q, want none until its first command", three.Item().Process)
+	if item := three.Item(); item.Process != None || item.Ended || item.Cwd != env.cfg.WorkDir {
+		t.Errorf("a new Shell = %+v, want no process, not ended, in the worktree root", item)
 	}
 	if _, err := st.Get(one.ID()); !errors.Is(err, ErrNotFound) || !errors.Is(err, ErrInvalid) {
 		t.Errorf("Get of a deleted Shell = %v, want ErrNotFound (InvalidParams)", err)
@@ -234,8 +237,8 @@ func TestStoreReopens(t *testing.T) {
 		t.Fatalf("list after reopening = %+v", list)
 	}
 	s2, _ := st2.Get(s.ID())
-	if live := func() ShellLive { s2.lock.Lock(); defer s2.lock.Unlock(); return s2.LiveLocked() }(); live.Cwd != sub {
-		t.Errorf("cwd after reopening = %q, want %q", live.Cwd, sub)
+	if cwd := live(s2).Cwd; cwd != sub {
+		t.Errorf("cwd after reopening = %q, want %q", cwd, sub)
 	}
 	if rs := records(t, s2); len(rs) != 1 || rs[0].RunID != r.RunID {
 		t.Errorf("records after reopening = %+v", rs)
@@ -245,6 +248,80 @@ func TestStoreReopens(t *testing.T) {
 	}
 	if rs := records(t, s2); len(rs) != 1 || rs[0].Seq != 2 {
 		t.Errorf("seq after reopening = %+v, want the next one", rs)
+	}
+}
+
+func live(s *Shell) ShellLive {
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	return s.LiveLocked()
+}
+
+// Ended is live state: true once a process ran and none runs, for every way
+// one ends — exit, a Pockode stop — and across a restart of Pockode, and
+// never for a Shell that never ran one.
+func TestStoreTellsAnEndedProcessFromNone(t *testing.T) {
+	env := newStoreEnv(t)
+	st, log := env.open()
+	s, never := env.create(st), env.create(st)
+	if live(s).Ended || s.Item().Ended {
+		t.Fatal("a new Shell is ended")
+	}
+
+	waitRecord(t, s, run(t, s, "true"))
+	if live(s).Ended {
+		t.Error("ended while its process runs")
+	}
+	waitRecord(t, s, run(t, s, "exit"))
+	eventually(t, "the process to end", func() bool { return process(s) == None })
+	if !live(s).Ended || !s.Item().Ended {
+		t.Errorf("after exit: live %+v, item %+v; want ended", live(s), s.Item())
+	}
+	if events := log.snapshot(); !slices.Contains(events, "update none ended") {
+		t.Errorf("the list was never told the Shell ended: %q", events)
+	}
+
+	waitRecord(t, s, run(t, s, "true"))
+	if live(s).Ended {
+		t.Error("still ended after the next command started a new shell")
+	}
+
+	// An idle Shell whose process a Pockode stop ended.
+	st.Close()()
+	st2, _ := env.open()
+	s2, _ := st2.Get(s.ID())
+	never2, _ := st2.Get(never.ID())
+	if !live(s2).Ended || !s2.Item().Ended {
+		t.Errorf("after reopening: live %+v, item %+v; want ended", live(s2), s2.Item())
+	}
+	if live(never2).Ended || never2.Item().Ended {
+		t.Error("a Shell that never ran a process is ended after reopening")
+	}
+}
+
+// The list item carries the cwd, which the UI names an idle Shell by, and is
+// updated when it changes.
+func TestStoreListItemFollowsTheCwd(t *testing.T) {
+	env := newStoreEnv(t)
+	st, log := env.open()
+	s := env.create(st)
+	sub := filepath.Join(env.cfg.WorkDir, "sub")
+	if err := os.Mkdir(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	waitRecord(t, s, run(t, s, "cd sub"))
+	eventually(t, "the list to be told the cwd", func() bool {
+		log.mu.Lock()
+		defer log.mu.Unlock()
+		for _, item := range log.items {
+			if item.Cwd == sub {
+				return true
+			}
+		}
+		return false
+	})
+	if item := s.Item(); item.Cwd != sub {
+		t.Errorf("item cwd = %q, want %q", item.Cwd, sub)
 	}
 }
 
@@ -320,7 +397,7 @@ func TestStoreRestartsAfterTheProcessEnded(t *testing.T) {
 
 	// The list follows the process: none, then busy with the command.
 	events := strings.Join(log.snapshot(), "\n")
-	for _, want := range []string{"update Shell 1 starting", "update Shell 1 busy", "update Shell 1 none"} {
+	for _, want := range []string{"update starting", "update busy", "update none ended"} {
 		if !strings.Contains(events, want) {
 			t.Errorf("the list was never told %q:\n%s", want, events)
 		}
@@ -357,7 +434,7 @@ func TestStoreDeleteStopsTheProcess(t *testing.T) {
 	}
 	events := log.snapshot()
 	stopped := slices.Index(events, "record block stopped")
-	deleted := slices.Index(events, "delete Shell 1 none")
+	deleted := slices.Index(events, "delete none ended")
 	if stopped < 0 || deleted < stopped || events[len(events)-1] != "deleted" {
 		t.Errorf("events %q, want the stopped record, then the deletion", events)
 	}

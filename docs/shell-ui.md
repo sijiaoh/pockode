@@ -53,6 +53,104 @@ document consumes that contract as written.
    reader the history draws colour with, because `ansi_up` only ever answers
    with an HTML string.
 
+## A Shell's name
+
+A Shell has no stored name. What tells one Shell from another is what is in
+it, so its name is **read from its live state** every time it is drawn:
+
+| Shell state (`ShellListItem`) | Name | Drawn in |
+|---|---|---|
+| `busy`, with `command`, for at least a second on screen | the command, whole: `npm run dev` | `font-mono` |
+| any other state — `none` (never started or ended), `starting`, `ready`, `busy` without `command` (a line Pockode did not write), `busy` for under a second | the last component of `cwd` | the body font |
+
+The feature keeps the name **Shell** — the button, the group header, the
+dialogs say "shell" — because "Terminal" would promise full-screen programs a
+Shell cannot draw. What is read from a Shell's state is the name of one
+Shell.
+
+- **The directory's last component**, never its path: `web/src` is `src`. The
+  worktree root is the root's own folder name — `pockode`, or the worktree's
+  folder, as [Paths](#paths) names it. Outside the worktree it is the last
+  component of the absolute path; `/` is `/`. A Shell that has never started
+  has the `cwd` the server will start it in, which is the root.
+- **The command is written as it was typed**, never parsed for a "program
+  name": `sudo vim`, `FOO=1 npm test` and `cd web && make` are each their own
+  name, for the full-screen notice's reason
+  ([The running block](#the-running-block)).
+- **A busy Shell takes its command's name only after it has been busy for a
+  second**, and gives it back as soon as the command ends. Every `ls` makes its
+  Shell busy for a few milliseconds; a name that followed it would flash in the sidebar
+  and the header on every command, and would put a quick `export TOKEN=…` on
+  screen in the largest text the page has. A second is the running block's own
+  grace ([Before S](#the-running-block)). The second is counted once per
+  Shell, not per element: `shellStore` notes when this client saw the list
+  item turn `busy` with a command (a `shell.list.changed` `update`), so the
+  row and the header — mounted at different moments — switch together. A
+  Shell already busy when the list first reports it (the subscribe's answer,
+  a resubscribe) takes the command at once: it has been running for at least
+  as long. An `update` with a different command starts the count again. The
+  accent dot is not delayed: it says a command is in the foreground, which it
+  is.
+- **Long names are cut by the element, at the end** (`truncate`), never in the
+  string: the start of a command says what it is, unlike a path, whose end
+  does. The whole name is the element's `title` and its accessible text.
+- **Several Shells may have the same name** — two in the root, both called
+  `pockode`. Nothing is added to tell them apart: a counter says nothing
+  about what is in a Shell, and it would renumber as Shells come and go. What
+  tells them apart is what tells two sessions with the same title apart: their
+  place in the list, which is creation order and never moves
+  ([The Shells group](#the-shells-group)), and the lit row. Once one runs
+  something, its name is its command.
+- **No sentence carries the name.** A dialog's title, a menu's heading, a
+  region's accessible name say "this shell", "Shell" or nothing: each is
+  reached from the Shell it is about, and a name that may be a 16 KiB command
+  does not fit in a sentence. Accessible
+  names that must tell one row's control from another's (the row's delete
+  button) carry the name whole.
+
+One helper, `shellName(item, showCommand)` in
+`components/Shell/shellName.ts`, gives the name and whether it is a command; a
+hook beside it, `useShellName(item)`, reads the store's busy-since for the
+Shell, ticks once at the second, and calls it. The row and the header both
+use the hook, so they never disagree, and draw its answer with
+`ShellNameText` (the `font-mono` for a command, the whole name as `title`).
+A Shell the list has no busy-since for — one known only from the page's
+snapshot, busy before the list said so — is named after its command at once.
+
+| Where | Shows |
+|---|---|
+| Sidebar row title | the name ([The row](#the-row)) |
+| Page header title | the name ([The header](#the-header)) |
+| Header `⋯` button | "Shell actions" |
+| Header `⋯` panel heading | `Shell` |
+| Row delete button | "Delete shell *name*" |
+| Delete dialog title | "Delete this shell?" ([Deleting a Shell](#deleting-a-shell)) |
+| Clear dialog title | "Clear this shell's history?" ([Clear history](#clear-history)) |
+| Full-screen viewer title | `Shell · npm test` — the block's command, not the Shell's current name, which may be another command by now; `Shell` for a block without a command ([Long output](#long-output)) |
+| Empty Shell heading | `>_ New shell` ([Loading, paging and the empty Shell](#loading-paging-and-the-empty-shell)) |
+| History region | "Shell history" |
+
+The document title is the project's and stays so; no Shell name reaches it.
+
+### What the UI reads from the server
+
+The name and the [ended notice](#shell-ended) are drawn from these parts of
+the contract ([shell.md](shell.md#rpc-contract)):
+
+| Field | Where | Used for |
+|---|---|---|
+| `command`, `process` | `ShellListItem` | the name while busy |
+| `cwd` | `ShellListItem` (as `ShellLive.cwd`; a change is a `shell.list.changed` `update`) | the name otherwise — the list item's, so the sidebar can name a Shell nobody is subscribed to |
+| `ended` | `ShellLive` and `ShellListItem` | the [ended notice](#shell-ended), from `live.ended`. The list item carries the same value so the two never disagree; the sidebar does not draw it |
+
+What `ended` means, and what sets it, is in
+[shell.md](shell.md#when-the-process-ends); the server stores and sends no name
+([shell.md](shell.md#what-a-shell-is)).
+
+`cwd` and `ended` are live state, owned by the Store, and neither is read out of
+a record — whether a `restart` record exists says nothing once the history is
+cleared or capped, and `cwd` on a block is where that block ran.
+
 ## In the sidebar
 
 Shells belong to a worktree, and so does the Sessions tab's live list, so they
@@ -64,9 +162,9 @@ share the tab: Shells first, then the sessions.
 │ Sessions   Files   Git       │  tab bar
 │ [   + New Chat    ] >_   ⚲   │  New Chat · New shell · filter
 │ SHELLS                       │  L3 group header, only while a Shell exists or the list failed
-│ >_ Shell 1             ●     │  busy: the command, an accent dot
-│    npm run dev               │
-│▌>_ Shell 2                   │  the one open, lit
+│ >_ npm run dev         ●     │  busy: the command, an accent dot
+│    pockode/web               │
+│▌>_ pockode                   │  idle: its directory; the one open, lit
 │ SESSIONS                     │  L3 header, only while the Shells group shows
 │ Fix the login redirect     … │
 │ …                            │
@@ -95,8 +193,9 @@ a failure has to be shown where the press was made. A failure shows as an
 dismiss it: `worktree_deleting` reads "This worktree is being deleted.", and
 anything else the server's message.
 
-The name is the server's ("Shell N", the smallest free N). There is no rename
-in v1, so the name is never an input.
+A new Shell has no process and no history, and is named after the worktree
+root it will start in ([A Shell's name](#a-shells-name)). There is no rename,
+so a name is never an input.
 
 It is disabled while the list is stale (`isStale`: a worktree switch, a
 reload), for New Chat's reason — a Shell created then lands in whichever
@@ -118,8 +217,9 @@ worktree-scoped watcher, dropped by `ws.Subscriptions` with the rest).
   A worktree rarely has more than three Shells; pinning them would take rows
   from the sessions in every state for the one moment they are wanted.
 - **Oldest first**, as the server lists them, not by recency: a Shell is a
-  place the user returns to ("the dev server is in Shell 1"), and a list that
-  reorders whenever a command runs would move it from under the thumb.
+  place the user returns to ("the dev server is the top one"), and a list that
+  reorders whenever a command runs would move it from under the thumb. That
+  order is also what tells two Shells of the same name apart.
 - **Only the current worktree's.** When the session filter shows another
   worktree's sessions, or all worktrees, the group is not drawn: Shells are
   reached over the connection's worktree only, and there is no read-only Shell
@@ -138,9 +238,9 @@ A `SidebarListItem`, as a session row is:
 
 | Part | Content |
 |---|---|
-| Left slot | `SquareTerminal`, `size-3 text-th-text-muted` — what tells a Shell from a chat titled "Shell 2" |
-| Title | `Shell 2` |
-| Subtitle | while `busy`: the running command, `font-mono`, truncated; while `starting`: "Starting…"; otherwise none |
+| Left slot | `SquareTerminal`, `size-3 text-th-text-muted` — what tells a Shell from a chat titled `npm run dev` |
+| Title | the Shell's [name](#a-shells-name): its command in `font-mono` while it has been busy for a second, otherwise its directory's name |
+| Subtitle | while the title is a command: the directory, [as a path is shown](#paths), with the root's name (`pockode/web`), cut from the left; while `starting`: "Starting…"; otherwise none — the title already says where the Shell is |
 | Indicator | while `busy`: `CircleDot` in `text-th-accent`, aria "Command running"; otherwise none |
 | Actions | `DeleteButton`, as a session row's ([Deleting a Shell](#deleting-a-shell)) |
 | Lit | while its page is open: the 2px accent bar and `th-bg-tertiary`, as the open session's row. **On a Shell page no session row is lit** — the chat named by `session` is not on screen, and two lit rows would say two pages are open. `SessionsTab` gets `currentSessionId` null under a `shell` overlay (AppShell passes the route's session under every other overlay), so pressing that session's row is an ordinary push to it |
@@ -203,20 +303,28 @@ entry in `composerHiddenOverlays`, and `parentOf` naming the chat as its parent
 ```
 375px
 ┌───────────────────────────────────────────┐
-│ ☰  ←  Shell 2                          ⋯  │
+│ ☰  ←  src                              ⋯  │  idle: its directory's name
+│       pockode/web/src · zsh               │
+└───────────────────────────────────────────┘
+┌───────────────────────────────────────────┐
+│ ☰  ←  npm run dev                      ⋯  │  busy: its command, mono
 │       pockode/web/src · zsh               │
 └───────────────────────────────────────────┘
 ```
 
 `PageHeader`, with `back: { to: "chat" }`:
 
-- **Title**: the Shell's name.
+- **Title**: the Shell's [name](#a-shells-name), from its `ShellListItem`, as
+  the row's: the command in `font-mono` while busy, otherwise the directory's
+  name. Before the list or the snapshot has given an item there is no title
+  yet (the skeleton's), and after a failure it is `Shell`.
 - **Subtitle**: the live `cwd`, [as a path is shown](#paths), then `· zsh` or
   `· bash` while a process exists (`live.shell`) — the fallback from an
   unsupported `$SHELL` is visible rather than silent
   ([shell.md](shell.md#which-shell)). No process: the cwd alone.
 - **`⋯`** (`headerIconButtonClass`) opens a `ResponsivePanel` menu with
-  `Clear history…` and `Delete shell…`, the latter in `text-th-error`. Both open
+  `Clear history…` and `Delete shell…`, the latter in `text-th-error`, under
+  the heading `Shell`; the button's accessible name is "Shell actions". Both open
   a `ConfirmDialog` ([Clear history](#clear-history),
   [Deleting a Shell](#deleting-a-shell)). The panel is a layer, so Back closes it
   ([project-ui.md §5.2](project-ui.md#52-back-closes-the-topmost-layer)).
@@ -242,11 +350,11 @@ whole to a screen reader.
 ```
 375 × 667, keyboard down                      while a command runs
 ┌───────────────────────────────────────┐    ┌───────────────────────────────────────┐
-│ ☰ ←  Shell 2                       ⋯  │    │ ☰ ←  Shell 2                       ⋯  │
+│ ☰ ←  web                           ⋯  │    │ ☰ ←  npm run dev                   ⋯  │
 │      pockode/web · zsh                │    │      pockode/web · zsh                │
 ├───────────────────────────────────────┤    ├───────────────────────────────────────┤
 │ ░░░░░░░░ older records load ░░░░░░░░░ │    │ $ npm test                         ⋯  │
-│ ─ Shell restarted · env vars reset ─  │    │ web · 09:01 · 7.0s · ✗ exit 1         │
+│ ─────── New shell · 08:52 ─────────── │    │ web · 09:01 · 7.0s · ✗ exit 1         │
 │ $ git status                       ⋯  │    │  FAIL src/auth.test.ts                │
 │ web · 09:00 · 0.1s                    │    │ ✓ 12 passed  ✗ 1 failed               │
 │ On branch main                        │    │                                       │
@@ -366,12 +474,21 @@ It is text, not a control: those lines no longer exist anywhere.
 ### Other records
 
 - **`restart`** — a divider: a hairline with the words centred on it,
-  `text-xs text-th-text-muted`: **"Shell restarted · environment variables
-  reset"**. With `cwd_missing`, a second line under it: "Started in `pockode` —
+  `text-xs text-th-text-muted`: **"New shell · `formatCompactDateTime(at)`"**
+  (`New shell · 14:02`, a date in front on another day, as the `cleared`
+  divider). With `cwd_missing`, a second line under it: "Started in `pockode` —
   the previous directory no longer exists." (`pockode` is the record's `cwd`;
   the missing path is not in the record, and is not dug out of an older one.)
-  The divider is the only place the lost
-  environment is mentioned, so it is never folded away or clamped.
+
+  The words are vague on purpose. What a new shell loses is everything the
+  old process held — exported variables, an activated virtualenv, functions,
+  aliases defined by hand, background jobs, `set` options, the directory
+  stack — and naming one of them would read as if the rest had carried
+  over. "New shell" says the one true thing: what follows
+  ran in a different process from what came before. The divider marks *where*
+  in the history the process changed; *that* it ended was already said, before
+  the command, by [the ended notice](#shell-ended). It is never folded away or
+  clamped.
 - **`start_failed`** — a block in error tone, `border-l-2 border-th-error pl-3`:
 
   > **The shell didn't start.** No prompt after 20 seconds.
@@ -463,7 +580,7 @@ kept, and the marker says the rest.
 
 A block that is cut, or huge, offers **⤢ Full screen** in its clamp's row, as a
 `HeaderlessMainBlock` does: the full-screen viewer, a `Sheet` in its
-`fullScreen` form, with its title `Shell 2 · npm test`, the command as its
+`fullScreen` form, with its title `Shell · npm test` ([A Shell's name](#a-shells-name)), the command as its
 subject, wrap / copy / find, and the output drawn by `VirtualLines` and colour
 parsed by `parseOutput` ([tool-call-ui.md](tool-call-ui.md#full-screen)). The
 history owns one `FullScreenHost`, as each transcript does — with no
@@ -542,7 +659,7 @@ both:
 - **An empty Shell** (no records, no queue, nothing running) shows, centred in
   the history:
 
-  > `>_` **Shell 2**
+  > `>_` **New shell**
   >
   > Commands run in `pockode`. `cd`, `export` and an activated virtualenv carry
   > over to the next command.
@@ -746,9 +863,8 @@ that is who reaches for them.
   button's `title` reaches neither a finger nor a keyboard.
 - **Kill of the shell itself.** When the foreground group is the shell's own (a
   `read`, a loop), Kill ends the shell; the block ends `shell_exited` and the
-  next command comes after a restart divider, which says what was lost. That is
-  the user's to learn from the divider, not something to warn about on every
-  Kill.
+  box shows [Shell ended](#shell-ended) at once. That is the user's to learn
+  from the notice, not something to warn about on every Kill.
 - **Any other failure** is a line under the controls row, `role="alert"`:
   "Couldn't send Ctrl-C: *message*", or, when the connection dropped, "The
   connection dropped before the server answered Ctrl-C." It goes with the
@@ -815,13 +931,84 @@ the history and the input area:
 
 with a `Back to chat` button. The Shell itself is not subscribed.
 
-### Shell exited
+### Shell ended
 
-The user's `exit`, or Kill of the shell: the block ends `shell_exited`, and
-`live.process` becomes `none`. The box stays in command mode with its ordinary
-placeholder: the next command starts a new shell, and the restart divider that
-comes with it says what that cost. The two together are the whole story; a
-standing "the shell has exited" banner would be a third copy of it.
+A Shell's process ends three ways, and to the user they are one case
+([shell.md](shell.md#when-the-process-ends)): their own `exit` (or Kill
+reaching the shell itself), Pockode stopping — a restart, a self-update, a
+shutdown — or a start that failed. Afterwards the Shell and its history are
+all there, and there is no process: `live.process` is `none`. The next command
+starts a new one.
+
+The user is told **before they send that command**, not after:
+
+```
+375px, a Shell whose process ended
+├───────────────────────────────────────┤
+│ $ npm run dev                      ⋯  │
+│ web · 09:14 · 2h 3m · Stopped         │
+│ … Stopped by Pockode — a restart, …   │
+├───────────────────────────────────────┤
+│ ⏻ Shell ended · the next command      │  text-xs, muted, a Power icon
+│   starts a new shell                  │
+│ ┌ $ Run a command ──────────────────┐ │
+│ └───────────────────────────────────┘➤│
+└───────────────────────────────────────┘
+```
+
+- **When**: `live.ended` — a Shell that has had a process and has none now ([What the UI reads](#what-the-ui-reads-from-the-server)).
+  Read from live state, never from the history: an idle Shell killed by a
+  Pockode restart leaves no record at all — no running block was there to end
+  `stopped` — and a cleared or capped history may hold nothing about the old
+  process. A Shell never started (`ended` false) shows nothing; its empty
+  history already says commands start here.
+- **Where**: in the input area, directly above the box, in the slot the masked
+  field's line uses (the two never meet: masked is `busy`, this is `none`).
+  It belongs to the box because it is about the next press of ➤, and it stays
+  in view whatever the history is scrolled to.
+- **What**: `Power` (lucide, `size-3`, `aria-hidden`) and "Shell ended · the
+  next command starts a new shell", `text-xs text-th-text-muted`. The two
+  halves are each `whitespace-nowrap` (the `·` with the first), so a narrow
+  box breaks the line between them rather than inside one; it never
+  truncates. **Muted, not warning**: it is not
+  a fault ([sidebar-ui.md](sidebar-ui.md#visual-weight)) — the user often
+  ended it themselves — and it must not shout every time the user opens a
+  Shell after a Pockode update. It is a state, not a message: no `✕`, it goes
+  when the state does.
+- **Why it says no more**: what was lost (variables, a venv, jobs, a running
+  dev server) depends on what the user did in it, and what the history shows
+  above — a `Stopped` or `shell_exited` block — already says what ended. The
+  notice's job is the one thing the history cannot say: the *next* command
+  runs somewhere new.
+- **The box is unchanged**: command mode, placeholder "Run a command", ➤
+  enabled as usual. Sending is how a new shell starts; nothing asks first.
+- **It goes when the process starts**: the `shell.run` that starts it makes
+  `live.process` `starting`, and the notice is replaced by the starting
+  state's own words (the placeholder, the `Ctrl-C` chip). While ➤'s spinner is
+  out, the notice stays — nothing has started yet; a refused run leaves it, as
+  it is still true. Queued commands only exist while `starting` or `busy`, so
+  they never stand beside it.
+- **After a failed start** it shows again, under the `start_failed` block,
+  whose "The next command tries again." it agrees with. Hiding it there would
+  mean reading the history to decide what the box says, which rule 2 forbids.
+- **Disconnected**: the held live state stands, notice and all, under the
+  `ReconnectBanner`; the resubscribe's snapshot decides again. **Deleted on
+  another device**: the input area, notice with it, is replaced by
+  [that notice](#the-shell-or-its-worktree-was-deleted).
+- **Accessibility**: the line has an id and is in the field's
+  `aria-describedby`, so it is read with the field on focus — not announced on
+  opening the page, where it is simply how the page is. When it *appears*
+  while the page is open — the user's `exit`, a Kill reaching the shell, or the
+  snapshot after a Pockode restart replacing a live process — the box's live
+  region says once, politely: "The shell ended. The next command starts a new
+  shell." The first snapshot of a page does not.
+- **The sidebar** says nothing of it: the row is the [name](#a-shells-name)
+  and, while it runs, its command. An ended Shell's row is an idle one.
+
+The [divider](#other-records) alone is not enough: it arrives only after the
+next command is sent, and an idle Shell killed by a
+restart had nothing to show at all until then — the user learnt their shell
+was new only once it had cost them a command run without their venv.
 
 ### The Shell or its worktree was deleted
 
@@ -881,8 +1068,13 @@ standing "the shell has exited" banner would be a third copy of it.
 
 `ConfirmDialog`, `danger`, confirm label **Delete**:
 
-> **Delete Shell 2?**
+> **Delete this shell?**
 > Its history is deleted. `npm run dev` is running and will be stopped.
+
+The title names no Shell: the dialog is opened from the Shell's own row or
+page, and its [name](#a-shells-name) may be a command too long for a title
+(the row's delete button, which has to be told from the other rows', is
+"Delete shell *name*").
 
 The second sentence only while the Shell is busy, naming the command ("The
 running command" when the list item has none) — both
@@ -898,7 +1090,7 @@ every `ConfirmDialog` does.
 
 `ConfirmDialog`, `danger`, confirm label **Clear**:
 
-> **Clear the history of Shell 2?**
+> **Clear this shell's history?**
 > Every command and its output shown here is deleted from the server. Your
 > shell's own history file (such as `~/.zsh_history`) is not touched. What is
 > running now is kept, and is added when it finishes.
@@ -963,8 +1155,9 @@ whether the program got your input."
 
 **A Pockode restart** — including one for a self-update — reconnects like any
 drop. The snapshot then shows what it did: a running block ended `stopped`
-("Stopped by Pockode — a restart, a shutdown, or this Shell being deleted."), `live.process` `none`, and the
-next command will come after a restart divider.
+("Stopped by Pockode — a restart, a shutdown, or this Shell being deleted."), `live.process` `none`, and
+[Shell ended](#shell-ended) above the box — for an idle Shell too, which has
+no block to show it.
 
 ## Elsewhere in the app
 
@@ -1008,7 +1201,7 @@ decides to stop Pockode:
 
 ## Accessibility
 
-- The history is a `role="log"` region named "Shell 2 history", with
+- The history is a `role="log"` region named "Shell history", with
   `aria-live="off"`: a dev server's output read aloud as it arrives would drown
   the user. Each block that finishes while the page is open is announced once
   through a visually hidden `aria-live="polite"` line, in words of its own:
@@ -1055,7 +1248,8 @@ decides to stop Pockode:
 
 ## Deliberately not done
 
-- **Renaming a Shell**, multi-line commands, sending output to a chat — out of
+- **Renaming a Shell** — a name read from what it is doing needs none, and a
+  stored one would go stale the moment the user `cd`s. Multi-line commands, sending output to a chat — out of
   scope for v1 ([shell.md](shell.md#out-of-scope-for-v1)). Copying output is the
   way to hand it to an agent.
 - **Cancelling a queued command.** There is no RPC for it; Ctrl-C while

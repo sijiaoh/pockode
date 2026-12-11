@@ -7,14 +7,20 @@
 
 export type ShellProcess = "none" | "starting" | "ready" | "busy";
 
+/**
+ * A Shell has no name of its own: it is named by `command` while `busy`, and
+ * otherwise by the last element of `cwd` (docs/shell.md, "What a Shell is").
+ */
 export interface ShellListItem {
 	id: string;
-	/** "Shell 3": the server's, the smallest free number. */
-	name: string;
 	created_at: string;
 	process: ShellProcess;
+	/** As `ShellLive.ended`. */
+	ended: boolean;
 	/** The running block's command, while `busy`. */
 	command?: string;
+	/** The Shell's last known directory, as `ShellLive.cwd`. */
+	cwd: string;
 }
 
 export interface QueuedCommand {
@@ -36,6 +42,12 @@ export interface RunningBlockHead {
 /** What a Shell is doing now: live state, never in a record. */
 export interface ShellLive {
 	process: ShellProcess;
+	/**
+	 * `process` is `none` because the Shell's process ended — `exit`, Kill
+	 * reaching the shell, a Pockode stop or restart, a failed start — rather
+	 * than because it never had one. The next command starts a new shell.
+	 */
+	ended: boolean;
 	/** What actually runs, while a process exists. */
 	shell?: "zsh" | "bash";
 	cwd: string;

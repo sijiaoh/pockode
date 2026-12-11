@@ -14,6 +14,7 @@ import { useWSStore } from "../../lib/wsStore";
 import type { ShellLive } from "../../types/shell";
 import MenuRow from "../common/MenuRow";
 import PageHeader from "../Layout/PageHeader";
+import { headerTitleTextClass } from "../ui/HeaderTitle";
 import { headerIconButtonClass } from "../ui/headerIconButtonClass";
 import PageBody from "../ui/PageBody";
 import ResponsivePanel from "../ui/ResponsivePanel";
@@ -21,8 +22,10 @@ import Skeleton from "../ui/Skeleton";
 import type { CommandActions } from "./ShellBlock";
 import ShellHistory, { type ShellHistoryHandle } from "./ShellHistory";
 import ShellInput, { type ShellInputHandle } from "./ShellInput";
+import ShellNameText from "./ShellNameText";
 import ShellPathText from "./ShellPathText";
-import { deleteShellMessage, deleteShellTitle } from "./shellCopy";
+import { DELETE_SHELL_TITLE, deleteShellMessage } from "./shellCopy";
+import { useShellName } from "./shellName";
 
 interface Props {
 	shellId: string;
@@ -103,7 +106,12 @@ export default function ShellPage({ shellId, onBack }: Props) {
 	const shell = listItem ?? view?.shell ?? null;
 	// A skeleton says the name is on its way; after a failure it is not.
 	const failed = unsupported || view?.status === "error";
-	const title = shell?.name ?? (failed ? "Shell" : null);
+	const name = useShellName(shell);
+	const title = name ? (
+		<ShellNameText name={name} className={headerTitleTextClass} />
+	) : failed ? (
+		"Shell"
+	) : null;
 	const isExpanded = useIsExpanded();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [dialog, setDialog] = useState<Dialog>(null);
@@ -161,7 +169,7 @@ export default function ShellPage({ shellId, onBack }: Props) {
 					ref={menuTriggerRef}
 					type="button"
 					onClick={() => setMenuOpen((open) => !open)}
-					aria-label={`Actions for ${shell.name}`}
+					aria-label="Shell actions"
 					aria-expanded={menuOpen}
 					className={headerIconButtonClass}
 				>
@@ -170,7 +178,7 @@ export default function ShellPage({ shellId, onBack }: Props) {
 				<ResponsivePanel
 					isOpen={menuOpen}
 					onClose={() => setMenuOpen(false)}
-					title={shell.name}
+					title="Shell"
 					triggerRef={menuTriggerRef}
 					isExpanded={isExpanded}
 					desktopPosition="right"
@@ -218,7 +226,6 @@ export default function ShellPage({ shellId, onBack }: Props) {
 						<ShellHistory
 							ref={historyRef}
 							view={view}
-							shellName={shell?.name ?? "Shell"}
 							root={workDir}
 							commandActions={commandActions}
 						/>
@@ -248,7 +255,7 @@ export default function ShellPage({ shellId, onBack }: Props) {
 			)}
 			{dialog === "clear" && shell && (
 				<ConfirmDialog
-					title={`Clear the history of ${shell.name}?`}
+					title="Clear this shell's history?"
 					message={
 						"Every command and its output shown here is deleted from the server. Your shell's own history file (such as ~/.zsh_history) is not touched. What is running now is kept, and is added when it finishes."
 					}
@@ -264,7 +271,7 @@ export default function ShellPage({ shellId, onBack }: Props) {
 			)}
 			{dialog === "delete" && shell && (
 				<ConfirmDialog
-					title={deleteShellTitle(shell)}
+					title={DELETE_SHELL_TITLE}
 					message={deleteShellMessage(shell)}
 					confirmLabel="Delete"
 					variant="danger"

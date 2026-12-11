@@ -52,7 +52,6 @@ export interface CommandActions {
 export interface BlockContext {
 	/** The worktree's root, which a block's directory is shown relative to. */
 	root: string;
-	shellName: string;
 	view: ClampView | null;
 	commandActions: CommandActions | null;
 }
@@ -269,9 +268,9 @@ function BlockOutput({
 			output.lines.length === 0
 				? undefined
 				: {
-						title: command
-							? `${context.shellName} · ${command}`
-							: context.shellName,
+						// The block's own command: the Shell's name may be another
+						// command by now (docs/shell-ui.md#a-shells-name).
+						title: command ? `Shell · ${command}` : "Shell",
 						subject: command ? { kind: "text", text: command } : undefined,
 						label: "Output",
 						noun: "output",
@@ -283,7 +282,7 @@ function BlockOutput({
 							failedTail: failed,
 						},
 					},
-		[output, failed, command, context.shellName],
+		[output, failed, command],
 	);
 	const open = useFullScreen(key, source);
 	const { pending, huge } = useHugeContent({

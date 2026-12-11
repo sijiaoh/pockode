@@ -1,9 +1,14 @@
 import { CircleDot, SquareTerminal } from "lucide-react";
 import { memo } from "react";
+import { shellDir } from "../../lib/shellPath";
+import { useWSStore } from "../../lib/wsStore";
 import type { ShellListItem } from "../../types/shell";
 import DeleteButton from "../common/DeleteButton";
 import SidebarListItem from "../common/SidebarListItem";
-import { deleteShellMessage, deleteShellTitle } from "./shellCopy";
+import ShellNameText from "./ShellNameText";
+import ShellPathText from "./ShellPathText";
+import { DELETE_SHELL_TITLE, deleteShellMessage } from "./shellCopy";
+import { useShellName } from "./shellName";
 
 interface Props {
 	shell: ShellListItem;
@@ -25,9 +30,11 @@ const ShellItem = memo(function ShellItem({
 	onDelete,
 }: Props) {
 	const busy = shell.process === "busy";
+	const name = useShellName(shell);
+	const root = useWSStore((s) => s.workDir);
 	return (
 		<SidebarListItem
-			title={shell.name}
+			title={<ShellNameText name={name} />}
 			leftSlot={
 				<SquareTerminal
 					className="size-3 shrink-0 text-th-text-muted"
@@ -35,8 +42,12 @@ const ShellItem = memo(function ShellItem({
 				/>
 			}
 			subtitle={
-				busy && shell.command ? (
-					<span className="font-mono">{shell.command}</span>
+				// The title says where the Shell is, until it is a command.
+				name.command ? (
+					<ShellPathText
+						shown={shellDir(shell.cwd, root, { withRoot: true })}
+						full={shell.cwd}
+					/>
 				) : shell.process === "starting" ? (
 					"Starting…"
 				) : undefined
@@ -54,9 +65,10 @@ const ShellItem = memo(function ShellItem({
 			}
 			actions={
 				<DeleteButton
-					itemName={shell.name}
+					itemName={name.text}
 					itemType="shell"
-					confirmTitle={deleteShellTitle(shell)}
+					ariaLabel={`Delete shell ${name.text}`}
+					confirmTitle={DELETE_SHELL_TITLE}
 					confirmMessage={deleteShellMessage(shell)}
 					onDeleteAwaited={() => onDelete(shell.id)}
 				/>

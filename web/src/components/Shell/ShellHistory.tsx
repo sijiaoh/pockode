@@ -49,7 +49,6 @@ export interface ShellHistoryHandle {
 
 interface Props {
 	view: ShellView;
-	shellName: string;
 	/** The worktree's root, which directories are shown relative to. */
 	root: string;
 	/** See `CommandActions`; null while the box is not in command mode. */
@@ -77,7 +76,7 @@ function RestartDivider({
 }) {
 	return (
 		<div className="space-y-1">
-			<Divider>Shell restarted · environment variables reset</Divider>
+			<Divider>New shell · {formatCompactDateTime(record.at)}</Divider>
 			{record.cwd_missing && (
 				<p className="text-center text-xs text-th-text-muted">
 					Started in{" "}
@@ -145,13 +144,13 @@ const OtherRecord = memo(function OtherRecord({
 });
 
 /** A history with nothing in it (docs/shell-ui.md#loading-paging-and-the-empty-shell). */
-function EmptyShell({ name, dir }: { name: string; dir: string }) {
+function EmptyShell({ dir }: { dir: string }) {
 	return (
 		<div className="flex min-h-0 flex-1 overflow-y-auto">
 			<div className="m-auto flex max-w-md flex-col items-center gap-3 px-6 py-8 text-center text-sm text-th-text-secondary">
 				<p className="flex items-center gap-2 font-semibold text-th-text-primary">
 					<SquareTerminal className="size-4" aria-hidden="true" />
-					{name}
+					New shell
 				</p>
 				<p>
 					Commands run in <span className="font-mono">{dir}</span>.{" "}
@@ -242,7 +241,6 @@ function endedRuns(records: ShellRecord[]): Set<string> {
  */
 export default function ShellHistory({
 	view,
-	shellName,
 	root,
 	commandActions = null,
 	ref,
@@ -351,17 +349,14 @@ export default function ShellHistory({
 	const announcement = useFinishAnnouncement(records, view.snapshots);
 
 	const context = useMemo<BlockContext>(
-		() => ({ root, shellName, view: clampView, commandActions }),
-		[root, shellName, clampView, commandActions],
+		() => ({ root, view: clampView, commandActions }),
+		[root, clampView, commandActions],
 	);
 	const newest = newestBlockSeq(records);
 
 	if (empty) {
 		return (
-			<EmptyShell
-				name={shellName}
-				dir={shellDir(live?.cwd ?? root, root, { withRoot: true })}
-			/>
+			<EmptyShell dir={shellDir(live?.cwd ?? root, root, { withRoot: true })} />
 		);
 	}
 
@@ -373,7 +368,7 @@ export default function ShellHistory({
 				<div
 					ref={scrollRef}
 					role="log"
-					aria-label={`${shellName} history`}
+					aria-label="Shell history"
 					aria-live="off"
 					className="h-full overflow-x-hidden overflow-y-auto overscroll-y-contain [overflow-anchor:none]"
 				>

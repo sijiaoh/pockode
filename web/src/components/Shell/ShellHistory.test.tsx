@@ -8,6 +8,7 @@ const ROOT = "/Users/me/pockode";
 
 const live = (extra: Partial<ShellLive> = {}): ShellLive => ({
 	process: "ready",
+	ended: false,
 	shell: "zsh",
 	cwd: ROOT,
 	queued: [],
@@ -51,7 +52,7 @@ const view = (extra: Partial<ShellView> = {}): ShellView => ({
 });
 
 function draw(v: ShellView) {
-	return render(<ShellHistory view={v} shellName="Shell 2" root={ROOT} />);
+	return render(<ShellHistory view={v} root={ROOT} />);
 }
 
 describe("ShellHistory", () => {
@@ -191,9 +192,8 @@ describe("ShellHistory", () => {
 		];
 		draw(view({ records }));
 		expect(screen.getByText(/History cleared/)).toBeInTheDocument();
-		expect(
-			screen.getByText("Shell restarted · environment variables reset"),
-		).toBeInTheDocument();
+		expect(screen.getByText(/^New shell · /)).toBeInTheDocument();
+		expect(screen.queryByText(/environment variables/)).toBeNull();
 		expect(
 			screen.getByText(/the previous directory no longer exists/),
 		).toBeInTheDocument();
@@ -240,16 +240,11 @@ describe("ShellHistory", () => {
 		const line = screen.getByText("ok");
 		// The record arrives before the live state that drops the run.
 		rerender(
-			<ShellHistory
-				view={{ ...running, records: [block()] }}
-				shellName="Shell 2"
-				root={ROOT}
-			/>,
+			<ShellHistory view={{ ...running, records: [block()] }} root={ROOT} />,
 		);
 		rerender(
 			<ShellHistory
 				view={{ ...running, records: [block()], live: live(), output: null }}
-				shellName="Shell 2"
 				root={ROOT}
 			/>,
 		);
@@ -261,7 +256,7 @@ describe("ShellHistory", () => {
 	it("announces each block that finishes while it is on screen", async () => {
 		const { rerender } = draw(view({ records: [block({ seq: 1 })] }));
 		const redraw = (v: ShellView) =>
-			rerender(<ShellHistory view={v} shellName="Shell 2" root={ROOT} />);
+			rerender(<ShellHistory view={v} root={ROOT} />);
 
 		// A quick command this client never saw running.
 		redraw(
@@ -313,7 +308,7 @@ describe("ShellHistory", () => {
 
 	it("is a log named by the Shell, which is not read aloud as it arrives", () => {
 		draw(view({ records: [block()] }));
-		const log = screen.getByRole("log", { name: "Shell 2 history" });
+		const log = screen.getByRole("log", { name: "Shell history" });
 		expect(log).toHaveAttribute("aria-live", "off");
 	});
 });

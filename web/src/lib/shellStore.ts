@@ -135,6 +135,18 @@ interface ShellState {
 	 * nowhere else, and one refused after the page was left is said on return.
 	 */
 	notices: Readonly<Record<string, readonly InputNotice[]>>;
+	/**
+	 * When this client saw each busy Shell's list item take its command
+	 * (docs/shell-ui.md#a-shells-name): counted once per Shell, so every place
+	 * that names it switches to the command at the same moment.
+	 */
+	busySince: Readonly<Record<string, BusySince>>;
+}
+
+export interface BusySince {
+	command: string;
+	/** On this client's clock; 0 for a Shell already busy when first listed. */
+	at: number;
 }
 
 const INITIAL_LIST: ShellListState = {
@@ -154,6 +166,7 @@ export const useShellStore = create<ShellState>(() => ({
 	drafts: {},
 	submitting: new Set(),
 	notices: {},
+	busySince: {},
 }));
 
 /** Where `item` goes: in place when it is held, else at the end (oldest first). */
@@ -178,6 +191,27 @@ export function applyListChange(
 		case "sync":
 			return change.shells ?? [];
 	}
+}
+
+/**
+ * `busySince` following `shells`. An item busy with a command keeps its entry
+ * while the command is the same, else starts one at `at`; any other drops it.
+ */
+function followBusy(
+	held: Readonly<Record<string, BusySince>>,
+	shells: ShellListItem[],
+	at: number,
+): Readonly<Record<string, BusySince>> {
+	const next: Record<string, BusySince> = {};
+	for (const shell of shells) {
+		if (shell.process !== "busy" || shell.command === undefined) continue;
+		const before = held[shell.id];
+		next[shell.id] =
+			before?.command === shell.command
+				? before
+				: { command: shell.command, at };
+	}
+	return next;
 }
 
 /**
@@ -413,20 +447,27 @@ export const shellActions = {
 				shells: result.shells,
 				error: null,
 			};
+			// Already busy when the list answered, a resubscribe's too: running
+			// for at least as long.
+			const busySince = followBusy({}, result.shells, 0);
 			const survived = result.shells.filter((shell) =>
 				s.deletedHere.has(shell.id),
 			);
-			if (survived.length === 0) return { list };
+			if (survived.length === 0) return { list, busySince };
 			const deletedHere = new Set(s.deletedHere);
 			for (const shell of survived) deletedHere.delete(shell.id);
-			return { list, deletedHere };
+			return { list, busySince, deletedHere };
 		});
 	},
 
 	listChanged(change: ShellListChangedNotification) {
-		useShellStore.setState((s) => ({
-			list: { ...s.list, shells: applyListChange(s.list.shells, change) },
-		}));
+		useShellStore.setState((s) => {
+			const shells = applyListChange(s.list.shells, change);
+			return {
+				list: { ...s.list, shells },
+				busySince: followBusy(s.busySince, shells, Date.now()),
+			};
+		});
 	},
 
 	listFailed(error: unknown, worktree: string | null) {
@@ -446,7 +487,7 @@ export const shellActions = {
 	},
 
 	listReset() {
-		useShellStore.setState({ list: INITIAL_LIST });
+		useShellStore.setState({ list: INITIAL_LIST, busySince: {} });
 	},
 
 	/**
@@ -740,5 +781,6 @@ export function resetShellStore() {
 		drafts: {},
 		submitting: new Set(),
 		notices: {},
+		busySince: {},
 	});
 }
