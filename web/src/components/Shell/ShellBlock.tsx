@@ -1,5 +1,16 @@
 import { canWriteClipboard, useIsExpanded } from "@pockode/shared";
-import { Ellipsis, Pencil, RotateCw } from "lucide-react";
+import {
+	Ban,
+	Check,
+	CircleDot,
+	CircleMinus,
+	Clock,
+	Ellipsis,
+	type LucideIcon,
+	Pencil,
+	RotateCw,
+	X,
+} from "lucide-react";
 import {
 	memo,
 	type ReactNode,
@@ -32,6 +43,7 @@ import ShellPathText from "./ShellPathText";
 import {
 	type KeptOutput,
 	lineNumber,
+	type OutcomeKind,
 	outcomeMeta,
 	outcomeNote,
 	outputText,
@@ -60,7 +72,101 @@ export interface BlockContext {
 /** How long a block waits for its S before it says it is waiting. */
 const WAITING_NOTE_MS = 1000;
 
-const metaClass = "flex min-w-0 items-baseline text-xs text-th-text-muted";
+const metaClass =
+	"mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-th-text-muted";
+
+/**
+ * The block's output panel: the chat's body box (docs/tool-call-ui.md), so a
+ * Shell command and an agent's Bash call read alike.
+ */
+export const outputPanelClass = "mt-2 rounded-md bg-th-bg-secondary px-3 py-2";
+
+type StatusKind = "waiting" | "queued" | OutcomeKind;
+
+/** Every badge but the running one, which is drawn on an accent tint. */
+const STATUS: Record<StatusKind, { icon: LucideIcon; className: string }> = {
+	waiting: {
+		icon: Clock,
+		className: "rounded px-1.5 bg-th-bg-tertiary text-th-text-muted",
+	},
+	queued: {
+		icon: Clock,
+		className: "rounded px-1.5 bg-th-bg-tertiary text-th-text-muted",
+	},
+	failed: {
+		icon: X,
+		className: "rounded px-1.5 bg-th-error/10 text-th-error",
+	},
+	// A signal is not a failure (docs/shell-ui.md#outcomes): neutral, not red.
+	signal: {
+		icon: Ban,
+		className: "rounded px-1.5 bg-th-bg-tertiary text-th-text-secondary",
+	},
+	other: {
+		icon: CircleMinus,
+		className: "rounded px-1.5 bg-th-bg-tertiary text-th-text-secondary",
+	},
+	// Muted, not green: green is kept off what is merely fine, and a quiet
+	// check is still more than the nothing that made success unreadable.
+	succeeded: { icon: Check, className: "text-th-text-muted" },
+};
+
+function StatusBadge({
+	icon: Icon,
+	className,
+	iconClassName = "",
+	children,
+}: {
+	icon: LucideIcon;
+	className: string;
+	iconClassName?: string;
+	children: ReactNode;
+}) {
+	return (
+		<span
+			className={`inline-flex shrink-0 items-center gap-1 text-xs leading-4 tabular-nums whitespace-nowrap ${className}`}
+		>
+			<Icon className={`size-3 shrink-0 ${iconClassName}`} aria-hidden="true" />
+			{children}
+		</span>
+	);
+}
+
+/** A block's state at a glance, the last item of its meta line. */
+function ShellStatus({
+	kind,
+	children,
+}: {
+	kind: StatusKind;
+	children: ReactNode;
+}) {
+	return (
+		<StatusBadge icon={STATUS[kind].icon} className={STATUS[kind].className}>
+			{kind === "succeeded" ? (
+				<span className="sr-only">{children}</span>
+			) : (
+				children
+			)}
+		</StatusBadge>
+	);
+}
+
+/**
+ * The running block's badge: the one accent in the history, so the running
+ * command finds the eye by itself. Its words are the body colour and the hue
+ * is the icon's, as on every accent tint (tests/tint.ts).
+ */
+function RunningStatus({ since }: { since: number }) {
+	return (
+		<StatusBadge
+			icon={CircleDot}
+			className="rounded px-1.5 bg-th-accent/15 text-th-text-primary"
+			iconClassName="text-th-accent"
+		>
+			<Elapsed since={since} />
+		</StatusBadge>
+	);
+}
 
 function Dir({
 	cwd,
@@ -107,7 +213,7 @@ function MetaParts({ parts }: { parts: ReactNode[] }) {
 function CommandLine({ command, muted }: { command?: string; muted: boolean }) {
 	return (
 		<p
-			className={`min-w-0 flex-1 font-mono text-sm whitespace-pre-wrap break-all ${muted ? "text-th-text-muted" : "text-th-text-primary"}`}
+			className={`min-w-0 flex-1 font-mono text-sm font-medium whitespace-pre-wrap break-all ${muted ? "text-th-text-muted" : "text-th-text-primary"}`}
 		>
 			<span className="text-th-text-muted" aria-hidden="true">
 				${" "}
@@ -138,7 +244,7 @@ function Frame({
 	children?: ReactNode;
 }) {
 	return (
-		<article aria-label={label} className="group flex flex-col gap-0.5">
+		<article aria-label={label} className="group flex flex-col">
 			<div className="flex items-start gap-2">
 				<CommandLine command={command} muted={muted} />
 				{menu}
@@ -316,7 +422,7 @@ function BlockOutput({
 	if (ends && opener) {
 		const tail = ends.tail === "" ? null : ends.tail.split("\n");
 		return (
-			<div ref={rootRef} className="pt-1">
+			<div ref={rootRef} className={outputPanelClass}>
 				{/* A failure's last lines are the tail's, unless the head holds all. */}
 				<ShellOutput
 					output={{ lines: ends.head.split("\n") }}
@@ -339,7 +445,7 @@ function BlockOutput({
 			: null;
 
 	return (
-		<div ref={rootRef} className="pt-1">
+		<div ref={rootRef} className={outputPanelClass}>
 			{pending ? null : whole && !huge ? (
 				<ShellOutput output={output} failed={failed} />
 			) : (
@@ -361,13 +467,13 @@ function BlockOutput({
 }
 
 function Note({ children }: { children: ReactNode }) {
-	return <p className="pt-1 text-xs text-th-text-muted">{children}</p>;
+	return <p className="mt-1.5 text-xs text-th-text-muted">{children}</p>;
 }
 
 /** The running block's clock: counted on this client's clock only. */
 function Elapsed({ since }: { since: number }) {
 	const ms = Math.max(0, useElapsedMs(since));
-	return <span className="tabular-nums">running {formatElapsed(ms)}</span>;
+	return <>Running {formatElapsed(ms)}</>;
 }
 
 /** Whether `WAITING_NOTE_MS` has passed since `runId` was first drawn. */
@@ -450,21 +556,14 @@ export const RunBlock = memo(function RunBlock({
 				),
 			);
 		}
-		if (outcome) {
-			parts.push(
-				<span
-					key="outcome"
-					className={outcome.failed ? "text-th-error" : undefined}
-				>
-					{outcome.text}
-				</span>,
-			);
-		}
-	} else if (started && running.seenAt !== null) {
-		parts.push(<Elapsed key="elapsed" since={running.seenAt} />);
-	} else {
-		parts.push("waiting");
 	}
+	const status = outcome ? (
+		<ShellStatus kind={outcome.kind}>{outcome.text}</ShellStatus>
+	) : record ? null : started && running.seenAt !== null ? (
+		<RunningStatus since={running.seenAt} />
+	) : (
+		<ShellStatus kind="waiting">Waiting</ShellStatus>
+	);
 	const note = record ? outcomeNote(record) : null;
 
 	return (
@@ -472,14 +571,19 @@ export const RunBlock = memo(function RunBlock({
 			command={command}
 			label={command ?? "A line typed into the previous command"}
 			meta={
-				<p className={metaClass}>
-					<Dir
-						cwd={record ? record.cwd : running.head.cwd}
-						endCwd={record?.end_cwd}
-						root={context.root}
-					/>
-					<MetaParts parts={parts} />
-				</p>
+				<div className={metaClass}>
+					{/* One item, so a narrow line wraps the badge rather than
+					    squeezing the directory. */}
+					<span className="flex min-w-0 items-baseline">
+						<Dir
+							cwd={record ? record.cwd : running.head.cwd}
+							endCwd={record?.end_cwd}
+							root={context.root}
+						/>
+						<MetaParts parts={parts} />
+					</span>
+					{status}
+				</div>
 			}
 			menu={
 				// The running block has the controls instead.
@@ -499,7 +603,7 @@ export const RunBlock = memo(function RunBlock({
 				runId={runId}
 				command={command}
 				output={output}
-				failed={outcome?.failed ?? false}
+				failed={outcome?.kind === "failed"}
 				whole={running !== undefined || newest === true}
 				context={context}
 			/>
@@ -526,7 +630,11 @@ export function QueuedBlock({ command }: { command: string }) {
 			command={command}
 			label={command}
 			muted
-			meta={<p className={metaClass}>Queued</p>}
+			meta={
+				<div className={metaClass}>
+					<ShellStatus kind="queued">Queued</ShellStatus>
+				</div>
+			}
 		/>
 	);
 }

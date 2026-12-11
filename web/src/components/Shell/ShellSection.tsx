@@ -1,5 +1,5 @@
-import { ChevronRight, CircleDot } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef } from "react";
+import { ChevronRight, CircleDot, SquareTerminal } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
 import {
 	isSectionOpen,
 	shellActions,
@@ -46,6 +46,17 @@ export default function ShellSection({
 	const toggleRef = useRef<HTMLButtonElement>(null);
 	const hasShells = shells.length > 0;
 	const running = shells.filter((shell) => shell.process === "busy").length;
+	// Parsed, not compared as strings: the server's RFC3339Nano trims trailing
+	// zeros, so the strings vary in length and would misorder.
+	const ordered = useMemo(
+		() =>
+			[...shells].sort(
+				(a, b) =>
+					Date.parse(b.created_at) - Date.parse(a.created_at) ||
+					b.id.localeCompare(a.id),
+			),
+		[shells],
+	);
 
 	// On the page's arrival and whenever the body is drawn open — by its toggle,
 	// or by the drawer or the tab it is in being shown — never on a list
@@ -91,37 +102,40 @@ export default function ShellSection({
 							aria-expanded={open}
 							aria-controls={bodyId}
 							onClick={() => shellActions.toggleSection(currentShellId)}
+							title="Shells"
 							className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left text-th-text-muted pointer-coarse:min-h-11 hover:text-th-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-th-accent"
 						>
 							<ChevronRight
 								className={`size-3.5 shrink-0 ${open ? "rotate-90" : ""}`}
 								aria-hidden="true"
 							/>
-							<span className="uppercase tracking-wide">Shells</span>
-							{error === null && (
-								<>
-									<span
-										className="tabular-nums text-th-text-muted"
-										aria-hidden="true"
-									>
-										{shells.length}
-									</span>
-									<span className="sr-only">, {shells.length}</span>
-								</>
-							)}
+							<SquareTerminal
+								className="size-3.5 shrink-0"
+								aria-hidden="true"
+							/>
+							<span className="sr-only">Shells</span>
 							{running > 0 && (
 								<>
-									<CircleDot
-										className="size-3 shrink-0 text-th-accent"
+									<span
+										className="flex items-center gap-1 text-th-accent"
 										aria-hidden="true"
-									/>
+									>
+										<CircleDot className="size-3 shrink-0" />
+										<span className="text-xs tabular-nums">{running}</span>
+									</span>
 									<span className="sr-only">, {running} running</span>
 								</>
 							)}
 						</button>
 					) : (
-						<span className="px-1 uppercase tracking-wide text-th-text-muted">
-							Shells
+						// pl-6 is the toggle's px-1, the chevron and gap-1.5: the icon
+						// stays put when a first Shell makes the toggle appear.
+						<span
+							className="flex items-center pl-6 text-th-text-muted"
+							title="Shells"
+						>
+							<SquareTerminal className="size-3.5" aria-hidden="true" />
+							<span className="sr-only">Shells</span>
 						</span>
 					)}
 				</h2>
@@ -162,7 +176,7 @@ export default function ShellSection({
 				className="max-h-[min(10.5rem,30dvh)] overflow-y-auto px-2 pb-2"
 			>
 				<div className="flex flex-col gap-1">
-					{shells.map((shell) => (
+					{ordered.map((shell) => (
 						<div key={shell.id} data-shell-id={shell.id}>
 							<ShellItem
 								shell={shell}

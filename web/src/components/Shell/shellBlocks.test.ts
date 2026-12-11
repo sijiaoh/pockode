@@ -9,35 +9,42 @@ import {
 } from "./shellBlocks";
 
 describe("outcomeMeta", () => {
-	it("says nothing of a success", () => {
-		expect(outcomeMeta({ outcome: "exited", exit_code: 0 })).toBeNull();
+	it("marks a success quietly, and says nothing of an exit with no code", () => {
+		expect(outcomeMeta({ outcome: "exited", exit_code: 0 })).toEqual({
+			kind: "succeeded",
+			text: "Succeeded",
+		});
+		expect(outcomeMeta({ outcome: "exited" })).toBeNull();
 	});
 
 	it("calls an ordinary non-zero exit a failure", () => {
 		expect(outcomeMeta({ outcome: "exited", exit_code: 1 })).toEqual({
-			text: "✗ exit 1",
-			failed: true,
+			kind: "failed",
+			text: "Exit 1",
 		});
-		expect(outcomeMeta({ outcome: "exited", exit_code: 255 })?.failed).toBe(
-			true,
+		expect(outcomeMeta({ outcome: "exited", exit_code: 255 })?.kind).toBe(
+			"failed",
 		);
 	});
 
 	it("names a death by signal without calling it a failure", () => {
 		expect(outcomeMeta({ outcome: "exited", exit_code: 130 })).toEqual({
-			text: "exit 130 · interrupted",
-			failed: false,
+			kind: "signal",
+			text: "Exit 130 · interrupted",
 		});
 		expect(outcomeMeta({ outcome: "exited", exit_code: 137 })?.text).toBe(
-			"exit 137 · killed",
+			"Exit 137 · killed",
 		);
 		expect(outcomeMeta({ outcome: "exited", exit_code: 134 })?.text).toBe(
-			"exit 134 · signal 6",
+			"Exit 134 · signal 6",
 		);
 	});
 
 	it("says what happened to a block that did not exit", () => {
-		expect(outcomeMeta({ outcome: "dropped" })?.text).toBe("Not run");
+		expect(outcomeMeta({ outcome: "dropped" })).toEqual({
+			kind: "other",
+			text: "Not run",
+		});
 		expect(outcomeMeta({ outcome: "stopped" })?.text).toBe("Stopped");
 	});
 });

@@ -1,4 +1,9 @@
-import { SquareTerminal } from "lucide-react";
+import {
+	Eraser,
+	type LucideIcon,
+	RotateCcw,
+	SquareTerminal,
+} from "lucide-react";
 import {
 	memo,
 	type ReactNode,
@@ -30,6 +35,7 @@ import { TRANSCRIPT_HEIGHT_VAR } from "../ui";
 import {
 	type BlockContext,
 	type CommandActions,
+	outputPanelClass,
 	QueuedBlock,
 	RunBlock,
 } from "./ShellBlock";
@@ -69,11 +75,20 @@ interface Props {
 }
 
 /** A hairline with words centred on it: the restart and cleared records. */
-function Divider({ children }: { children: ReactNode }) {
+function Divider({
+	icon: Icon,
+	children,
+}: {
+	icon: LucideIcon;
+	children: ReactNode;
+}) {
 	return (
 		<div className="flex items-center gap-3 text-xs text-th-text-muted">
 			<span className="h-px flex-1 bg-th-border" aria-hidden="true" />
-			<span className="text-center">{children}</span>
+			<span className="inline-flex items-center gap-1 text-center">
+				<Icon className="size-3 shrink-0" aria-hidden="true" />
+				{children}
+			</span>
 			<span className="h-px flex-1 bg-th-border" aria-hidden="true" />
 		</div>
 	);
@@ -88,7 +103,9 @@ function RestartDivider({
 }) {
 	return (
 		<div className="space-y-1">
-			<Divider>New shell · {formatCompactDateTime(record.at)}</Divider>
+			<Divider icon={RotateCcw}>
+				New shell · {formatCompactDateTime(record.at)}
+			</Divider>
 			{record.cwd_missing && (
 				<p className="text-center text-xs text-th-text-muted">
 					Started in{" "}
@@ -105,7 +122,9 @@ function RestartDivider({
 function ClearedDivider({ record }: { record: ClearedRecord }) {
 	return (
 		<div>
-			<Divider>History cleared · {formatCompactDateTime(record.at)}</Divider>
+			<Divider icon={Eraser}>
+				History cleared · {formatCompactDateTime(record.at)}
+			</Divider>
 		</div>
 	);
 }
@@ -124,7 +143,11 @@ function StartFailed({ record }: { record: StartFailedRecord }) {
 				</span>{" "}
 				{why}
 			</p>
-			{output.lines.length > 0 && <ShellOutput output={output} />}
+			{output.lines.length > 0 && (
+				<div className={outputPanelClass}>
+					<ShellOutput output={output} />
+				</div>
+			)}
 			<p>
 				A startup file — <code>.zshrc</code>, <code>.zprofile</code>,{" "}
 				<code>.bash_profile</code> — may be waiting for input or exiting. The
@@ -456,7 +479,6 @@ export default function ShellHistory({
 												? `run:${record.run_id}`
 												: `seq:${record.seq}`
 										}
-										block={record.type === "block"}
 									>
 										{record.type === "block" ? (
 											// The same component as the running block, so the
@@ -472,11 +494,7 @@ export default function ShellHistory({
 									</HistoryRow>
 								)),
 								running && live && (
-									<HistoryRow
-										key={`run:${running.run_id}`}
-										ref={currentRowRef}
-										block
-									>
+									<HistoryRow key={`run:${running.run_id}`} ref={currentRowRef}>
 										<RunBlock
 											running={{
 												head: running,
@@ -489,7 +507,7 @@ export default function ShellHistory({
 									</HistoryRow>
 								),
 								...queued.map((q) => (
-									<HistoryRow key={`run:${q.run_id}`} block>
+									<HistoryRow key={`run:${q.run_id}`}>
 										<QueuedBlock command={q.command} />
 									</HistoryRow>
 								)),
@@ -516,14 +534,13 @@ export default function ShellHistory({
 /**
  * One row: something the view can be held still over, laid out on its own so
  * a growing running block does not send layout through the whole history.
- * Blocks are separated by a hairline, not cards.
+ * Rows are separated by space: the restart and cleared dividers are the only
+ * hairlines, so they read as events between runs.
  */
 function HistoryRow({
-	block,
 	children,
 	ref,
 }: {
-	block: boolean;
 	children: ReactNode;
 	ref?: Ref<HTMLDivElement>;
 }) {
@@ -534,7 +551,7 @@ function HistoryRow({
 			// Layout containment makes each row a stacking context, so a block's
 			// `⋯` menu, drawn in place at wide widths, would go under the next
 			// row: the row is lifted while its menu is open.
-			className={`[contain:layout_style] not-first:mt-3 has-data-menu-open:z-10 ${block ? "not-first:border-t not-first:border-th-border not-first:pt-3" : ""}`}
+			className="[contain:layout_style] not-first:mt-5 has-data-menu-open:z-10"
 		>
 			{children}
 		</div>

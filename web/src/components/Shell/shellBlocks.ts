@@ -10,34 +10,39 @@ const SIGNALS: Record<number, string> = {
 	15: "terminated",
 };
 
+/** How a finished block's status badge is drawn (docs/shell-ui.md#outcomes). */
+export type OutcomeKind = "succeeded" | "failed" | "signal" | "other";
+
 /**
- * The outcome as the meta line words it (docs/shell-ui.md#outcomes), or null
- * for a success, which says nothing. `failed` is what is drawn in the error
- * colour, with the output's last lines: a death by signal is not one.
+ * The outcome as the status badge words it (docs/shell-ui.md#outcomes), or
+ * null for an exit with no code, which has nothing to say. `failed` is what is
+ * drawn in the error colour, with the output's last lines: a death by signal
+ * is not one.
  */
 export function outcomeMeta(
 	record: Pick<BlockRecord, "outcome" | "exit_code">,
-): { text: string; failed: boolean } | null {
+): { kind: OutcomeKind; text: string } | null {
 	switch (record.outcome) {
 		case "exited": {
 			const code = record.exit_code;
-			if (code === undefined || code === 0) return null;
+			if (code === undefined) return null;
+			if (code === 0) return { kind: "succeeded", text: "Succeeded" };
 			if (code >= 129 && code <= 159) {
 				const signal = code - 128;
 				return {
-					text: `exit ${code} · ${SIGNALS[signal] ?? `signal ${signal}`}`,
-					failed: false,
+					kind: "signal",
+					text: `Exit ${code} · ${SIGNALS[signal] ?? `signal ${signal}`}`,
 				};
 			}
-			return { text: `✗ exit ${code}`, failed: true };
+			return { kind: "failed", text: `Exit ${code}` };
 		}
 		case "not_run":
 		case "dropped":
-			return { text: "Not run", failed: false };
+			return { kind: "other", text: "Not run" };
 		case "shell_exited":
-			return { text: "Shell exited", failed: false };
+			return { kind: "other", text: "Shell exited" };
 		case "stopped":
-			return { text: "Stopped", failed: false };
+			return { kind: "other", text: "Stopped" };
 	}
 }
 
@@ -57,7 +62,7 @@ export function outcomeNote(record: BlockRecord): string | null {
 
 /**
  * What a screen reader is told once when a block finishes: its own words, not
- * the meta line's, whose `·` and `✗` read badly aloud.
+ * the badge's, whose `·` reads badly aloud.
  */
 export function spokenFinish(record: BlockRecord): string {
 	const what = record.command ?? "A line typed into the previous command";

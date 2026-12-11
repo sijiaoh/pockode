@@ -1084,13 +1084,22 @@ since that can now leave the tail at the stop. The row is **released** when
 the reader enters the tail themselves — the button, or scrolling down to the
 end — while the end already puts its top above the view: they chose to go past
 it, and it is followed to its end. One the end still shows is not released, so
-it can still stop the view later. Anchored, the view can come back to the end
-with the row fitting again without the reader moving it — the view grown back
-after a soft keyboard made the row overflow — so C, finding the view at the end
-with the current, unreleased row's top in view, returns to the tail: left
-anchored, the end would be on screen and not followed, with no button to say
-so. Following there costs a reader nothing, since the whole row and the end are
-already what they see. A history replaced (`returnsToTail`) clears
+it can still stop the view later. Anchored by the stop, the row can come to fit
+again without the reader moving the view — the view grown back after a soft
+keyboard made it overflow, or a view short for a moment when it was first
+placed — so the stop is remembered (`stoppedAtRef`) until the reader moves the
+view themselves, and every look that finds that row no longer overflowing, or
+no longer laid out, returns to the tail, wherever the view was left. Waiting
+for the view to be at the end is not enough there: held on its anchor while the view grew, it can
+come to rest a few lines short of it, under the button's 50px, with the last
+lines off screen and nothing to say so. A scroll event counts as the reader's
+unless it lands on the end, which is the browser clamping the view as the end
+came up. Anchored by the reader, the view can still come back to the end with
+the row fitting again, so C, finding the view at the end with the current,
+unreleased row's top in view, returns to the tail too: left anchored, the end
+would be on screen and not followed, with no button to say so. Following there
+costs a reader nothing, since the whole row and the end are already what they
+see. A history replaced (`returnsToTail`) clears
 the release, and a new row is a new element, so it is never released.
 
 The button is a pill, `h-8 w-11` with a `touch-target` hit area (44px on a

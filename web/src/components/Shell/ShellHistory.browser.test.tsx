@@ -135,6 +135,54 @@ describe("ShellHistory following in a real layout", () => {
 		expectAtEnd();
 	});
 
+	// The view is short for a moment when it is first placed — a soft keyboard
+	// going away, the page settling around it — so the last row overflows it
+	// and following stops at its top. Grown back, the row fits: there was
+	// never a reason to stop there.
+	it("lands at the end once the view grows back around a last row that fits", async () => {
+		const { container } = render(
+			<div className="flex flex-col" style={{ height: 100 }}>
+				<ShellHistory
+					view={view({ records: [block(1, 30), block(2, 10)] })}
+					root={ROOT}
+				/>
+			</div>,
+		);
+		await screen.findByText("out2 10");
+		await settle();
+		expectAtTopOf("cmd2");
+
+		const box = container.firstElementChild;
+		if (!(box instanceof HTMLElement)) throw new Error("no box");
+		box.style.height = `${HEIGHT}px`;
+		await settle();
+		await rest();
+		expectAtEnd();
+	});
+
+	it("stays where the reader scrolled to though the row fits again", async () => {
+		const { container } = render(
+			<div className="flex flex-col" style={{ height: 100 }}>
+				<ShellHistory
+					view={view({ records: [block(1, 30), block(2, 10)] })}
+					root={ROOT}
+				/>
+			</div>,
+		);
+		await screen.findByText("out2 10");
+		await settle();
+		scroller().scrollTop = 0;
+		await rest();
+		const before = viewTopOf("cmd1");
+
+		const box = container.firstElementChild;
+		if (!(box instanceof HTMLElement)) throw new Error("no box");
+		box.style.height = `${HEIGHT}px`;
+		await settle();
+		await rest();
+		expect(Math.abs(viewTopOf("cmd1") - before)).toBeLessThanOrEqual(1);
+	});
+
 	it("stops at the running block rather than the last record", async () => {
 		const update = await draw(
 			view({ records: [block(1, 60)], ...running("dev", 2) }),
