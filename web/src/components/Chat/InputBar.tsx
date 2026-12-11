@@ -20,8 +20,9 @@ import {
 import TextareaAutosize from "react-textarea-autosize";
 import getCaretCoordinates from "textarea-caret";
 import { type DroppedFiles, readPasted } from "../../hooks/useFileDragZone";
-import { useInputHistory } from "../../hooks/useInputHistory";
+import { useHistoryKeys, useInputHistory } from "../../hooks/useInputHistory";
 import type { ChatAttachment } from "../../lib/chatAttachments";
+import { chatInputHistory } from "../../lib/inputHistory";
 import {
 	attachmentActions,
 	type ComposerReveal,
@@ -111,7 +112,7 @@ function InputBar({
 	const photoInputRef = useRef<HTMLInputElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const { saveToHistory, getPrevious, getNext, resetNavigation } =
-		useInputHistory();
+		useInputHistory(chatInputHistory);
 
 	const [commands, setCommands] = useState<Command[]>([]);
 	const [selectedIndex, setSelectedIndex] = useState(0);
@@ -450,61 +451,19 @@ function InputBar({
 		setMenu("closed");
 	}, [sendable, input, onSend, sessionId, saveToHistory, resetNavigation]);
 
-	// Track pending history navigation to check cursor Y position on keyup
-	const pendingHistoryNav = useRef<{
-		direction: "up" | "down";
-		key: string;
-		caretYBefore: number;
-	} | null>(null);
 	const inputRef = useRef(input);
 	inputRef.current = input;
-
-	const moveCursorToEnd = useCallback(() => {
-		const textarea = textareaRef.current;
-		if (textarea) {
-			const len = textarea.value.length;
-			textarea.setSelectionRange(len, len);
-		}
-	}, []);
-
-	// Handle keyup to check if cursor Y position didn't change after arrow key
-	const handleKeyUp = useCallback(
-		(e: KeyboardEvent<HTMLTextAreaElement>) => {
-			const pending = pendingHistoryNav.current;
-			if (!pending) return;
-
-			// Only process if the released key matches the key that started navigation
-			if (e.key !== pending.key) return;
-
-			pendingHistoryNav.current = null;
-
-			const textarea = e.currentTarget;
-			const caretYAfter = getCaretCoordinates(
-				textarea,
-				textarea.selectionStart,
-			).top;
-
-			// Navigate history only if caret Y didn't change (already at visual boundary)
-			if (caretYAfter !== pending.caretYBefore) return;
-
-			if (pending.direction === "up") {
-				const previous = getPrevious(inputRef.current);
-				if (previous !== null) {
-					setPaletteDismissed(true); // Don't open palette for history items
-					setInput(previous);
-					requestAnimationFrame(moveCursorToEnd);
-				}
-			} else {
-				const next = getNext();
-				if (next !== null) {
-					setPaletteDismissed(true); // Don't open palette for history items
-					setInput(next);
-					requestAnimationFrame(moveCursorToEnd);
-				}
-			}
-		},
-		[getPrevious, getNext, setInput, moveCursorToEnd],
-	);
+	const historyKeys = useHistoryKeys({
+		history: { getPrevious, getNext },
+		read: useCallback(() => inputRef.current, []),
+		write: useCallback(
+			(text: string) => {
+				setPaletteDismissed(true); // Don't open palette for history items
+				setInput(text);
+			},
+			[setInput],
+		),
+	});
 
 	const handleKeyDown = useCallback(
 		(e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -567,23 +526,7 @@ function InputBar({
 				return;
 			}
 
-			// History navigation: record caret Y position, check on keyup if it changed
-			const ctrlNav = e.ctrlKey && isMac;
-			const isUp = e.key === "ArrowUp" || (ctrlNav && e.key === "p");
-			const isDown = e.key === "ArrowDown" || (ctrlNav && e.key === "n");
-
-			if (isUp || isDown) {
-				const textarea = e.currentTarget;
-				const caretY = getCaretCoordinates(
-					textarea,
-					textarea.selectionStart,
-				).top;
-				pendingHistoryNav.current = {
-					direction: isUp ? "up" : "down",
-					key: e.key,
-					caretYBefore: caretY,
-				};
-			}
+			historyKeys.onKeyDown(e);
 		},
 		[
 			isMenuOpen,
@@ -593,6 +536,7 @@ function InputBar({
 			closePalette,
 			handleCommandSelect,
 			handleSend,
+			historyKeys.onKeyDown,
 		],
 	);
 
@@ -727,7 +671,7 @@ function InputBar({
 						value={input}
 						onChange={(e) => setInput(e.target.value)}
 						onKeyDown={handleKeyDown}
-						onKeyUp={handleKeyUp}
+						onKeyUp={historyKeys.onKeyUp}
 						onPaste={handlePaste}
 						onFocus={() => {
 							caretPlaced.current = true;

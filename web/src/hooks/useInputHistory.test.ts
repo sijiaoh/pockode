@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { chatInputHistory } from "../lib/inputHistory";
 import { useInputHistory } from "./useInputHistory";
 
 const STORAGE_KEY = "input_history";
@@ -15,7 +16,7 @@ describe("useInputHistory", () => {
 
 	describe("saveToHistory", () => {
 		it("saves message to localStorage", () => {
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			act(() => {
 				result.current.saveToHistory("hello");
@@ -26,7 +27,7 @@ describe("useInputHistory", () => {
 		});
 
 		it("adds new messages to the front", () => {
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			act(() => {
 				result.current.saveToHistory("first");
@@ -38,7 +39,7 @@ describe("useInputHistory", () => {
 		});
 
 		it("does not save duplicate consecutive messages", () => {
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			act(() => {
 				result.current.saveToHistory("same");
@@ -50,7 +51,7 @@ describe("useInputHistory", () => {
 		});
 
 		it("trims whitespace before saving", () => {
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			act(() => {
 				result.current.saveToHistory("  hello  ");
@@ -61,7 +62,7 @@ describe("useInputHistory", () => {
 		});
 
 		it("does not save empty messages", () => {
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			act(() => {
 				result.current.saveToHistory("");
@@ -73,7 +74,7 @@ describe("useInputHistory", () => {
 		});
 
 		it("limits history to 100 entries", () => {
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			act(() => {
 				for (let i = 0; i < 110; i++) {
@@ -89,7 +90,7 @@ describe("useInputHistory", () => {
 
 	describe("navigation", () => {
 		it("returns null when history is empty", () => {
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			let previous: string | null = null;
 			act(() => {
@@ -104,7 +105,7 @@ describe("useInputHistory", () => {
 				STORAGE_KEY,
 				JSON.stringify(["third", "second", "first"]),
 			);
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			let value: string | null = null;
 
@@ -134,7 +135,7 @@ describe("useInputHistory", () => {
 				STORAGE_KEY,
 				JSON.stringify(["third", "second", "first"]),
 			);
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			act(() => {
 				result.current.getPrevious("");
@@ -150,7 +151,7 @@ describe("useInputHistory", () => {
 
 		it("preserves draft when navigating", () => {
 			localStorage.setItem(STORAGE_KEY, JSON.stringify(["history"]));
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			let value: string | null = null;
 
@@ -167,7 +168,7 @@ describe("useInputHistory", () => {
 
 		it("returns null for getNext when already at draft", () => {
 			localStorage.setItem(STORAGE_KEY, JSON.stringify(["history"]));
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			let value: string | null = null;
 			act(() => {
@@ -182,7 +183,7 @@ describe("useInputHistory", () => {
 				STORAGE_KEY,
 				JSON.stringify(["third", "second", "first"]),
 			);
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			act(() => {
 				result.current.getPrevious("");
@@ -202,7 +203,7 @@ describe("useInputHistory", () => {
 	describe("error handling", () => {
 		it("handles corrupted localStorage data", () => {
 			localStorage.setItem(STORAGE_KEY, "not valid json");
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			let value: string | null = null;
 			act(() => {
@@ -214,7 +215,7 @@ describe("useInputHistory", () => {
 
 		it("handles non-array localStorage data", () => {
 			localStorage.setItem(STORAGE_KEY, JSON.stringify({ foo: "bar" }));
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			let value: string | null = null;
 			act(() => {
@@ -230,7 +231,7 @@ describe("useInputHistory", () => {
 				throw new Error("QuotaExceeded");
 			});
 
-			const { result } = renderHook(() => useInputHistory());
+			const { result } = renderHook(() => useInputHistory(chatInputHistory));
 
 			expect(() => {
 				act(() => {
