@@ -707,7 +707,13 @@ version. A lock-free read of a file something rewrites with `WriteFileAtomic`
 `filestore.ReadFile` / `filestore.Open`, which wait that out; a bare
 `os.ReadFile` is the bug, in the code or in the test, not the timing.
 `TestReadFile_NeverFailsWhileTheFileIsReplaced` in `server/filestore` is the
-reproduction, and it can only go red on the Windows runner.
+reproduction, and it can only go red on the Windows runner. A test that makes
+the sharing violation itself by holding the file has to hold it with write
+access too: CI runs `go test` from Git Bash, which enables the backup
+privilege the test binary inherits, and with it `os.Open` (always opened with
+backup semantics) reads straight past a hold that has read access alone —
+under PowerShell a read-only hold is enough, so the mistake hides there. `TestReadFile_WaitsOutASharingViolation`
+holds it that way.
 
 **An identity check across a rename: `os.Stat` remembers a path, not a file.**
 On Windows, `os.Stat` of a regular file records only the path; `os.SameFile`
