@@ -432,16 +432,27 @@ export function useTranscriptScroll({
 	);
 
 	/**
-	 * The track's height as last written, read off its own style rather than the
-	 * layout — and never shorter than the view, which `min-h-full` holds it to
-	 * before the first write: a short transcript sits on the bottom.
+	 * The track's height as last written, read off its own style once there is
+	 * one rather than the layout — and never shorter than the view, which
+	 * `min-h-full` holds it to: a short transcript sits on the bottom.
+	 *
+	 * Before the first write there is no style to read, and `min-h-full` is only
+	 * a floor: rows taller than the view have already grown the track to their
+	 * height, so the layout is what it is. Taken as the view's height instead,
+	 * the first `fitTrack` would count all of that as growth and `settle` would
+	 * carry an anchored view down by it — to the end, on opening at a stop row,
+	 * where the scroll event for that move read as the reader going there and let
+	 * the stop go.
 	 */
 	const trackHeight = useCallback(
-		(el: HTMLElement) =>
-			Math.max(
-				Number.parseFloat(trackRef.current?.style.height ?? "") || 0,
+		(el: HTMLElement) => {
+			const track = trackRef.current;
+			const written = Number.parseFloat(track?.style.height ?? "");
+			return Math.max(
+				written || track?.getBoundingClientRect().height || 0,
 				el.clientHeight,
-			),
+			);
+		},
 		[trackRef],
 	);
 	const writeTrackHeight = useCallback(
