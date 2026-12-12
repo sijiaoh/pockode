@@ -48,6 +48,15 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 
 func shellProcess(s *shell.Shell) shell.State { return s.Item().Process }
 
+// outputHas reports whether the running block has printed line.
+func outputHas(s *shell.Shell, line string) bool {
+	var has bool
+	s.Snapshot(0, func(sn shell.Snapshot) {
+		has = sn.Output != nil && slices.Contains(sn.Output.Lines, line)
+	})
+	return has
+}
+
 // A Shell's process keeps its worktree loaded with nobody bound to it, and
 // its end lets the worktree go.
 func TestShellProcessKeepsTheWorktreeLoaded(t *testing.T) {
@@ -60,10 +69,14 @@ func TestShellProcessKeepsTheWorktreeLoaded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Run("sleep 30"); err != nil {
+	// Busy comes as the command is written, and its S before the shell has
+	// handed the terminal to the command's group: a Kill before then is
+	// refused, or ends the shell (docs/shell.md, "Kill"). So the command
+	// says once it holds the terminal.
+	if _, _, err := s.Run(`sh -c 'echo started; exec sleep 30'`); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "busy", func() bool { return shellProcess(s) == shell.Busy })
+	waitUntil(t, "the command to start", func() bool { return outputHas(s, "started") })
 	if n := m.RunningShellCommands(); n != 1 {
 		t.Errorf("RunningShellCommands = %d, want 1", n)
 	}
@@ -166,13 +179,7 @@ func TestShutdownStopsEveryShellAtOnce(t *testing.T) {
 		shells = append(shells, s)
 	}
 	for _, s := range shells {
-		waitUntil(t, "the trap", func() bool {
-			var armed bool
-			s.Snapshot(0, func(sn shell.Snapshot) {
-				armed = sn.Output != nil && slices.Contains(sn.Output.Lines, "armed")
-			})
-			return armed
-		})
+		waitUntil(t, "the trap", func() bool { return outputHas(s, "armed") })
 	}
 
 	start := time.Now()

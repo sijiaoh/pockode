@@ -8,10 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // recorder is an Observer that keeps what it heard.
@@ -105,6 +108,15 @@ func (h *harness) waitFor(what string, cond func() bool) {
 	}
 }
 
+// waitOutput waits for the running block to print line.
+func (h *harness) waitOutput(line string) {
+	h.t.Helper()
+	h.waitFor("output "+line, func() bool {
+		out, ok := h.p.Output(0)
+		return ok && slices.Contains(out.Lines, line)
+	})
+}
+
 func (h *harness) waitReady() {
 	h.t.Helper()
 	h.waitFor("ready", func() bool { return h.p.state == Ready })
@@ -152,6 +164,30 @@ func (h *harness) ended(runID string, d time.Duration) bool {
 		time.Sleep(10 * time.Millisecond)
 	}
 	return false
+}
+
+// waitWritten waits until nothing waits to be written to the shell but a
+// Ctrl-C writeLoop holds, and the terminal's input queue is empty: what was
+// written has been read, and that Ctrl-C goes within an input poll.
+func (h *harness) waitWritten() {
+	h.t.Helper()
+	h.waitFor("the input to be read", func() bool {
+		h.p.writesMu.Lock()
+		pending := len(h.p.writes) > 0 || h.p.interrupt
+		h.p.writesMu.Unlock()
+		if pending {
+			return false
+		}
+		// An error is a terminal closed under the poll: the shell has
+		// ended, and nothing more will be read.
+		fd, err := h.p.pty.openSlave()
+		if err != nil {
+			return true
+		}
+		defer unix.Close(fd)
+		n, err := inputQueued(fd)
+		return err != nil || n == 0
+	})
 }
 
 func (h *harness) do(f func(p *Process) error) error {
@@ -302,9 +338,12 @@ func TestProcessInterruptAndKill(t *testing.T) {
 		if err := h.do(func(p *Process) error { return p.Kill() }); !errors.Is(err, ErrNotRunning) {
 			t.Fatalf("Kill at the prompt: %v", err)
 		}
-		id, _ := h.run("sleep 30")
-		h.waitFor("started", func() bool { return h.p.run != nil && h.p.run.out != nil })
-		time.Sleep(200 * time.Millisecond)
+		// The command's S comes before the shell hands the terminal to the
+		// command's group, and until then a Ctrl-C or a Kill reaches the
+		// shell: the command says once it holds the terminal.
+		started := `sh -c 'echo started; exec sleep 30'`
+		id, _ := h.run(started)
+		h.waitOutput("started")
 		if err := h.do(func(p *Process) error { return p.Control(Interrupt) }); err != nil {
 			t.Fatal(err)
 		}
@@ -313,9 +352,8 @@ func TestProcessInterruptAndKill(t *testing.T) {
 		}
 
 		h.waitReady()
-		id, _ = h.run("sleep 30")
-		h.waitFor("started", func() bool { return h.p.run != nil && h.p.run.out != nil })
-		time.Sleep(200 * time.Millisecond)
+		id, _ = h.run(started)
+		h.waitOutput("started")
 		if err := h.do(func(p *Process) error { return p.Kill() }); err != nil {
 			t.Fatal(err)
 		}
@@ -323,10 +361,12 @@ func TestProcessInterruptAndKill(t *testing.T) {
 			t.Fatalf("Kill: %+v", b)
 		}
 
-		// Ctrl-D ends a program reading the terminal.
+		// Ctrl-D ends a program reading the terminal. Before the command
+		// holds the terminal, it may still be in the line editor's modes,
+		// which echo the Ctrl-D.
 		h.waitReady()
-		id, _ = h.run("cat")
-		h.waitFor("started", func() bool { return h.p.run != nil && h.p.run.out != nil })
+		id, _ = h.run(`sh -c 'echo started; exec cat'`)
+		h.waitOutput("started")
 		if err := h.do(func(p *Process) error {
 			if err := p.Input("hello"); err != nil {
 				return err
@@ -335,7 +375,7 @@ func TestProcessInterruptAndKill(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if b := h.block(id); b.ExitCode == nil || *b.ExitCode != 0 || !reflect.DeepEqual(b.Output, []string{"hello", "hello"}) {
+		if b := h.block(id); b.ExitCode == nil || *b.ExitCode != 0 || !reflect.DeepEqual(b.Output, []string{"started", "hello", "hello"}) {
 			t.Fatalf("cat: %+v", b)
 		}
 	})
@@ -702,23 +742,34 @@ func TestProcessInterruptWhileACommandIsWritten(t *testing.T) {
 	// the Ctrl-C does not race the next prompt. How a line interrupted as it
 	// starts ends is the shell's: zsh says 1, or runs no precmd at all, and
 	// then draws its prompt once more — so the next command waits for that.
+	//
+	// Both editors take time quadratic in the line's length to read it —
+	// zsh about 2 s for MaxCommandBytes on an idle machine, many times that
+	// on a loaded one — so the line is long enough to be still unread when
+	// the Ctrl-C comes, and no longer.
 	eachShell(t, func(t *testing.T, kind Kind) {
 		h := startShell(t, kind, nil)
-		long := "sleep 5 #" + strings.Repeat("x", MaxCommandBytes-10)
+		long := "sleep 5 #" + strings.Repeat("x", 4096)
 		for delay := range 6 {
 			h.waitReady()
 			id, _ := h.run(long)
 			time.Sleep(time.Duration(delay*2) * time.Millisecond)
-			start := time.Now()
 			if err := h.do(func(p *Process) error { return p.Control(Interrupt) }); err != nil {
 				t.Fatal(err)
 			}
 			// zsh interrupted while still working through the line it read
 			// drops it but waits for another key before drawing its prompt,
 			// which a loaded machine can bring about however long the
-			// Ctrl-C waits: a second Ctrl-C is what ends it.
-			if !h.ended(id, 8*time.Second) {
-				if err := h.do(func(p *Process) error { return p.Control(Interrupt) }); err != nil {
+			// Ctrl-C waits: another Ctrl-C is what ends it. One sent while
+			// the last still waits for the editor arrives together with it
+			// and is lost the same way, so each goes only once the last has
+			// been written.
+			for range 2 {
+				h.waitWritten()
+				if h.ended(id, 8*time.Second) {
+					break
+				}
+				if err := h.do(func(p *Process) error { return p.Control(Interrupt) }); err != nil && !errors.Is(err, ErrNotRunning) {
 					t.Fatal(err)
 				}
 			}
@@ -726,7 +777,7 @@ func TestProcessInterruptWhileACommandIsWritten(t *testing.T) {
 			if b.Outcome != OutcomeNotRun && b.Outcome != OutcomeExited {
 				t.Fatalf("delay %d: %s", delay, b.Outcome)
 			}
-			if b.Outcome == OutcomeExited && time.Since(start) > 4*time.Second {
+			if b.Outcome == OutcomeExited && b.EndedAt.Sub(b.StartedAt) > 4*time.Second {
 				t.Fatalf("delay %d: the sleep ran out instead of being interrupted", delay)
 			}
 			h.waitReady()
