@@ -12,8 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// A file held without read sharing is what a rename in progress looks like to
-// an opener. ReadFile waits it out; os.ReadFile, the control, does not.
+// A file held without sharing is what a rename in progress looks like to an
+// opener. ReadFile waits it out; os.ReadFile, the control, does not.
 func TestReadFile_WaitsOutASharingViolation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "index.json")
 	if err := os.WriteFile(path, []byte("contents"), 0644); err != nil {
@@ -23,7 +23,12 @@ func TestReadFile_WaitsOutASharingViolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := windows.CreateFile(name, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	// The hold takes write access as well as read. os.Open opens with
+	// FILE_FLAG_BACKUP_SEMANTICS, and in a process whose token has the backup
+	// privilege enabled — one started from Git Bash, as CI's go test is — that
+	// open gets past a hold with read access alone, so the control would read
+	// the file and there would be nothing to wait out.
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		t.Fatalf("hold file: %v", err)
 	}
