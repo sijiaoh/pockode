@@ -341,6 +341,13 @@ Writes use the **write → fsync → rename** pattern to prevent corruption:
 
 A crash at any point leaves either the old file intact or the new file fully written — never a partial file.
 
+A reader that takes no lock (`session.DirReader`, `serverinfo.Read`, a session's
+history) opens the file with `filestore.ReadFile` / `filestore.Open` rather than
+`os.ReadFile`: on Windows a rename in progress makes the file briefly
+unopenable — the open fails with a sharing violation instead of landing on
+either version — and these wait it out the way `filestore.Rename` waits out a
+reader holding the file.
+
 The parent directory is deliberately *not* fsynced: a rename lost to a power
 failure rolls back to the previous valid file rather than a corrupt one, and the
 extra fsync adds a second full disk round-trip to every index write (measured on

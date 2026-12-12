@@ -5843,6 +5843,10 @@ as the aborted one it is about to become. What is left behind is at most a
 second of changes: `UpdatedAt`, `Unread`, and a turn's ending, which reads as
 aborted until it is written — the same trade a crash makes. `ReadUsages` and the startup reads of
 `Unanswered` read the file at any time, because they read only durable fields.
+These reads take no lock, so one made while a store is live can arrive just as
+its flush renames a new index into place; `readIndexFile`, which all of them go
+through, opens the file with `filestore.ReadFile` to wait out the moment Windows
+refuses the open ([why](../projects/data-model.md#atomic-writes)).
 
 **Readers never wait for a write.** A write may hold the store across an fsync,
 and nearly every RPC lists or gets a session, so `List` and `Get` take no lock:

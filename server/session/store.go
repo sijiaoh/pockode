@@ -987,8 +987,9 @@ func (s *FileStore) GetHistory(ctx context.Context, sessionID string) ([]json.Ra
 	// No lock: history lives in an independent per-session file reached via an
 	// immutable path, and appends reach it in one write each (filestore.AppendJSONL)
 	// while whole-file writes rename into place, so a reader never sees half of
-	// either. Taking a lock here would only hold up writers for the whole
-	// (potentially large) scan without protecting anything.
+	// either (and filestore.ReadJSONL waits out a rename it arrives during).
+	// Taking a lock here would only hold up writers for the whole (potentially
+	// large) scan without protecting anything.
 	return readHistory(s.dataDir, sessionID)
 }
 

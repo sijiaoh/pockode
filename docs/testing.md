@@ -699,6 +699,16 @@ gets a rule of its own. Linux checks out what Windows does in a clone made with
 `git clone -c core.autocrlf=true`: there `git ls-files --eol <file>` shows
 `w/crlf` for a file no rule pins, and its test fails as it does on Windows.
 
+**"Being used by another process" on Windows alone: a read racing a rename.**
+On Windows a file being renamed over cannot be opened for that moment; the open
+fails with a sharing violation where Unix would land on the old or the new
+version. A lock-free read of a file something rewrites with `WriteFileAtomic`
+— a test polling a store's index while its flush runs, say — goes through
+`filestore.ReadFile` / `filestore.Open`, which wait that out; a bare
+`os.ReadFile` is the bug, in the code or in the test, not the timing.
+`TestReadFile_NeverFailsWhileTheFileIsReplaced` in `server/filestore` is the
+reproduction, and it can only go red on the Windows runner.
+
 **An identity check across a rename: `os.Stat` remembers a path, not a file.**
 On Windows, `os.Stat` of a regular file records only the path; `os.SameFile`
 fetches the file id later, by reopening that path. A test that stats a file,

@@ -149,7 +149,7 @@ func ReadJSONL(path string, maxLineBytes int) ([]json.RawMessage, JSONLStats, er
 
 	var stats JSONLStats
 
-	f, err := os.Open(path)
+	f, err := Open(path)
 	if os.IsNotExist(err) {
 		return []json.RawMessage{}, stats, nil
 	}
@@ -247,7 +247,7 @@ func readLastJSONL(path string, maxLineBytes, readSize int) (json.RawMessage, er
 		maxLineBytes = DefaultMaxLineBytes
 	}
 
-	f, err := os.Open(path)
+	f, err := Open(path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}

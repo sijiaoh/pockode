@@ -9,6 +9,8 @@ import (
 	"os"
 	"sort"
 	"time"
+
+	"github.com/pockode/server/filestore"
 )
 
 // Reader is the half of a session store that only looks: the whole of what it
@@ -94,11 +96,12 @@ func (r DirReader) GetHistory(ctx context.Context, sessionID string) ([]json.Raw
 //
 // No lock, on purpose: locking cannot make the read see a newer version than it
 // happens to arrive at, and would create a .lock file in a directory this
-// caller only wants to look at (see server/AGENTS.md).
+// caller only wants to look at (see server/AGENTS.md). Without the lock it can
+// arrive in the middle of a store's rename, which filestore.ReadFile waits out.
 //
 // A directory with no index yet has no sessions, which is not an error.
 func readIndexFile(dataDir string) (indexData, error) {
-	data, err := os.ReadFile(indexPath(dataDir))
+	data, err := filestore.ReadFile(indexPath(dataDir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return indexData{Sessions: []SessionMeta{}}, nil
 	}
