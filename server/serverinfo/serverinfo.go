@@ -141,11 +141,12 @@ func (p *Publisher) writeLocked() error {
 // Read reads the server.json file from the given data directory.
 // Returns (nil, nil) if the file doesn't exist.
 func Read(dataDir string) (*Info, error) {
-	// A plain read is enough, and deliberately so: Write replaces this file by
-	// rename, so a reader always sees one whole version, and taking a lock here
-	// would make every reader create a lock file in a data dir it only wants to
-	// inspect.
-	data, err := os.ReadFile(filepath.Join(dataDir, filename))
+	// No lock, deliberately: Write replaces this file by rename, so a reader
+	// always sees one whole version, and taking a lock here would make every
+	// reader create a lock file in a data dir it only wants to inspect.
+	// filestore.ReadFile rather than os.ReadFile because, without the lock, the
+	// read can arrive in the middle of that rename.
+	data, err := filestore.ReadFile(filepath.Join(dataDir, filename))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil

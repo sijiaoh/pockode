@@ -16,6 +16,7 @@ import (
 
 	"github.com/pockode/server/agent"
 	"github.com/pockode/server/cliprofile"
+	"github.com/pockode/server/filestore"
 	"github.com/pockode/server/internal/pathutil"
 	"github.com/pockode/server/session"
 )
@@ -67,13 +68,13 @@ func (a *Agent) userMCPServers(ctx context.Context, profileID, workDir string, l
 	return userMCPServers(ctx, profileDir, workDir, log)
 }
 
-// readMCPServersFile reads path, a missing file being an empty one. A plain
-// read, no lock: Claude replaces its own files by rename, so this sees one
-// whole version or the other, and a lock would create a .lock beside a file
-// that is not Pockode's.
+// readMCPServersFile reads path, a missing file being an empty one. No lock:
+// Claude replaces its own files by rename, so this sees one whole version or
+// the other, and a lock would create a .lock beside a file that is not
+// Pockode's. filestore.ReadFile waits out a rename the read arrives during.
 func readMCPServersFile(path string) (mcpServersFile, error) {
 	var file mcpServersFile
-	data, err := os.ReadFile(path)
+	data, err := filestore.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return file, nil
 	}

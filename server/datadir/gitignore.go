@@ -67,8 +67,11 @@ func EnsureGitignore(dir string) error {
 	}
 	path := filepath.Join(dir, ".gitignore")
 	// The write replaces the file by rename, so an unlocked read sees either
-	// the old file or the new one, never part of one.
-	current, err := os.ReadFile(path)
+	// the old file or the new one, never part of one. filestore.ReadFile
+	// because this runs before the data dir lock: a second server starting
+	// over the same project can be mid-rename, and on Windows a bare open
+	// would fail then and stop this server from starting.
+	current, err := filestore.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read %s: %w", path, err)
 	}

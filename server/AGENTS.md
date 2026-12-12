@@ -110,6 +110,7 @@ Windows 与 darwin/linux 一样是发布目标（产物见 [docs/platforms.md](.
 |------|----------|
 | `filestore/lock.go` | `lock_{unix,windows}.go` — `flock(2)` / `LockFileEx` |
 | `filestore/rename.go` | `rename_{unix,windows}.go` — Windows 上替换目标可能被临时占用，需重试 |
+| `filestore/read.go` | `read_{unix,windows}.go` — 不加锁的读撞上别人的 rename 时，Windows 上打开会报 sharing violation，需重试 |
 | `internal/proctree/proctree.go` | `tree_{unix,windows}.go` — 进程树终止：进程组 / Job Object，Windows 另加 `CREATE_NO_WINDOW` |
 | `git/command.go` | `terminate_{unix,windows}.go` — 超时的 git 怎么停：SIGTERM（git 自己清锁文件）/ 杀进程树（Windows 没有可发的停止请求）|
 | `agent/command.go` | `command_{unix,windows}.go` — AI CLI 的平台通用兜底目录（Windows 的 npm 目录）、PATH 变量名的大小写、自带环境时补上 `PWD`（只有 unix 用它）+ `.cmd` 包装器的命令行构造 |
@@ -205,7 +206,7 @@ if err := json.Unmarshal(data, &parsed); err != nil {
 
 读这一侧记住一句话：**加锁是为「读-改-写」服务的，不是为「读到一个完整文件」服务的**——后者 rename 本身已经保证了。由此有两个容易踩的点：
 
-- **只是想读一眼某个数据目录（比如探测别的项目的 `server.json`），用 `os.ReadFile`，别加锁。** 锁挡不住「读到的是旧版还是新版」（那取决于时序），却会在一个你只想看一眼的目录里凭空建出 `.lock`。`serverinfo.Read` 正是因此从 `ReadFileLocked` 回退成了普通读。
+- **只是想读一眼某个数据目录（比如探测别的项目的 `server.json`），用 `filestore.ReadFile` / `filestore.Open`，别加锁。** 锁挡不住「读到的是旧版还是新版」（那取决于时序），却会在一个你只想看一眼的目录里凭空建出 `.lock`。`serverinfo.Read` 正是因此从 `ReadFileLocked` 回退成了不加锁的读。但别用裸的 `os.ReadFile`：不加锁的读可能正好撞上写入方的 rename，Windows 上这一刻打开文件会报 sharing violation（而不是读到某一版）；`filestore.ReadFile` / `Open` 像 `filestore.Rename` 一样短暂重试把它等过去。`session.DirReader` 读 `index.json`、`ReadJSONL` 读会被整文件重写的会话历史，都是这种读。
 - **`ReadFileLocked` 拿的是共享锁，不能让「读-改-写」变成原子的。** 需要那个语义就得整段持排他锁——`ReadJSONOrQuarantine` 就是这么做的：读和隔离在同一把排他锁内，否则会把两次上锁之间别人刚写好的完好文件给隔离掉。
 
 **故意不用的情况**：用户项目里的源码文件（rename 会断链接、改权限、换 inode，还在工作区留 `.tmp`/`.lock`）、追加型日志、每次运行换新名、只写一次且写完才被读的文件（Claude 会话的 `mcp-config-*.json`：锁保护不了什么，sidecar `.lock` 却会每次启动留下一个）、以及锁文件名会和外部工具撞车的文件（`.git-credentials`）。这类例外的理由都不直觉，**必须在调用点写注释**说明为什么不能改；完整清单见 [docs/projects/data-model.md](../docs/projects/data-model.md#atomic-writes)。

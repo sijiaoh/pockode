@@ -5,11 +5,11 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
 
 	"github.com/pockode/server/cliprofile"
 	"github.com/pockode/server/cliupdate"
+	"github.com/pockode/server/filestore"
 	"github.com/pockode/server/session"
 )
 
@@ -58,7 +58,8 @@ func updateChannel(dir string) string {
 	if dir == "" {
 		return fallback
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
+	// Claude replaces settings.json by rename; see readMCPServersFile.
+	data, err := filestore.ReadFile(filepath.Join(dir, "settings.json"))
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			slog.Warn("could not read Claude Code settings for its update channel", "error", err)
