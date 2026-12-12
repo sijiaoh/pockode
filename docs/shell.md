@@ -604,7 +604,7 @@ completes.
 
 | Control | Writes / does |
 |---|---|
-| Ctrl-C | `\x03` — the line discipline sends SIGINT to the foreground process group, and flushes the terminal's input queue. Once the command has started (after S), it goes ahead of any input still waiting to be written, which it drops, and the queue is flushed just before it: input a program is not reading can fill that queue, and a full one has no room even for the `\x03`. Before S the reader is the line editor: if the Enter after the command has not been written yet it never is, and the `\x03` cancels the line (`not_run`); either way it is written only once the editor has read everything before it, since the flush would otherwise leave half a command in the editor — and zsh, interrupted with input still unread, drops the line but draws no prompt until another key arrives, which would leave the Shell busy. zsh reads a 16 KiB line slowly (about 2 s on an idle machine), so the wait lasts as long as the editor goes on reading, and gives up only after 10 s with nothing read. A known limit: zsh interrupted while still working through what it has already read can be left the same way, which a heavily loaded machine and a very long command bring about; a second Ctrl-C ends the line — once the first has been written: one sent while the first still waits for the editor arrives together with it and is lost the same way. A Ctrl-C that lands just as the line starts is the shell's to handle — zsh ends the line with status 1 and draws its prompt once more, taking a command sent in that instant for a line that never ran |
+| Ctrl-C | `\x03` — the line discipline sends SIGINT to the foreground process group, and flushes the terminal's input queue. Once the command has started (after S), it goes ahead of any input still waiting to be written, which it drops, and the queue is flushed just before it: input a program is not reading can fill that queue, and a full one has no room even for the `\x03`. Before S the reader is the line editor: if the Enter after the command has not been written yet it never is, and the `\x03` cancels the line (`not_run`); either way it is written only once the editor has read everything before it, since the flush would otherwise leave half a command in the editor — and zsh, interrupted with input still unread, drops the line but draws no prompt until another key arrives, which would leave the Shell busy. zsh reads a 16 KiB line slowly (about 2 s on an idle machine), so the wait lasts as long as the editor goes on reading, and gives up only after 10 s with nothing read. A known limit: zsh interrupted while still working through what it has already read can be left the same way, which a heavily loaded machine and a very long command bring about; a second Ctrl-C ends the line — once the first has been written: one sent while the first still waits for the editor arrives together with it and is lost the same way. A Ctrl-C that lands just as the line starts is the shell's to handle — zsh ends the line with status 1 and draws its prompt once more, taking a command sent in that instant for a line that never ran. One that lands after S but before the command has been started is [passed on to it](#a-ctrl-c-that-reaches-the-shell) |
 | Ctrl-D | `\x04` — end of file for a program reading the terminal |
 | Kill | SIGKILL to the foreground process group ([below](#kill)) |
 
@@ -625,7 +625,9 @@ the child set on its side, which was verified; there is no event for a change).
 shown — `sudo`, `ssh`, `git` asking for credentials, `read -s` — and the live
 state's `masked_input` becomes true; the client turns the input box into a
 masked field. ECHO off with ICANON off is a program reading keys, not a secret.
-The poll runs from the block's S to its end.
+The poll runs from the block's S to its end; the same poll watches who holds
+the terminal, to [pass on a Ctrl-C](#a-ctrl-c-that-reaches-the-shell) that
+reached the shell.
 
 The flags are **ignored while the shell is at its prompt**: zsh's and bash's
 line editors always run with echo off, and that is not a password prompt. They
@@ -656,6 +658,64 @@ to the command's group), Kill ends the shell, and the next command starts a new 
 a divider. A loop whose current child is killed may go on to the next
 iteration; Ctrl-C is the way to stop a loop. Background jobs are not in the
 foreground group and are not touched.
+
+Unlike a Ctrl-C, a Kill that reaches the shell is not passed on: the shell is
+gone with it.
+
+### A Ctrl-C that reaches the shell
+
+A command's S comes from the shell's hook (zsh's `preexec`, bash's `PS0` or
+[`DEBUG` trap](#bash)) **before** the shell has started it: the shell then
+forks, the child takes the terminal for its own group, and only at exec does it
+stop running the shell's code. A Ctrl-C written in between does not reach the
+command — and Pockode writes one there routinely, since a Ctrl-C pressed while a command is
+being written is held until the line editor has read the line
+([above](#input-while-a-command-runs)): if the Enter was already written, it
+goes out just as the shell starts forking. It is lost in one of three ways:
+
+| It reaches | What the shell does | What the user sees |
+|---|---|---|
+| the shell, before the child has taken the terminal | bash lets the forked command run to its end | the command runs on; its status is 130 |
+| the forked child, holding the terminal but not yet exec'd | bash's own SIGINT handler catches it, and exec forgets it | the command runs on; its status is 0 |
+| bash 5.3 as it forks | `throw_to_top_level` takes the terminal back for the shell, while the command, already exec'd, runs on in a group of its own | the command runs on, and no later Ctrl-C reaches it either: the terminal's foreground group is the shell's |
+
+So each Ctrl-C written is tagged with the block it was for, and just before it
+is written the server looks at who holds the terminal (`tcgetpgrp`). If it is the
+shell, or a process the shell forked moments ago that still runs the shell's
+program (same process name), the Ctrl-C is recorded as possibly missed. The
+[terminal poll](#masked-input) then settles it:
+
+- **A command that has exec'd now holds the terminal** — the Ctrl-C is written
+  again, now reaching it. That command must have been forked within
+  `missedWindow` (500 ms) of the Ctrl-C if it was the shell that held the
+  terminal; a later one is a command the shell started after dealing with the
+  Ctrl-C itself (zsh ending the line, a user's `trap`), which the Ctrl-C was
+  not for.
+  A pipeline whose first command has already ended is recognised by the rest of
+  its group.
+- **The forked copy gave the terminal back without exec'ing** — it ran the line
+  itself (a subshell, a nested shell) and took the Ctrl-C as its own; nothing is
+  passed on. Nor is it for a program that is itself a shell (`bash deploy.sh`)
+  forked long before the Ctrl-C: it takes the Ctrl-C as its own.
+- **The shell holds the terminal and is waiting** (not runnable: `/proc/<pid>/stat`
+  on Linux, the running thread count from `proc_pidinfo` on macOS, since the
+  macOS process record says running for every live process) **while a child it
+  started within `missedWindow` of the Ctrl-C has exec'd and leads a group of
+  its own that does not hold the terminal** — the third case. That group, the
+  newest such one, is sent SIGINT directly with `kill(-pgrp)`. Never the shell
+  or the shell's group, and never a job started before. A shell that is still
+  runnable is running the user's trap, and the jobs it starts are not stray.
+
+Known limits: a shell waiting in `wait` or `read` that starts a background job
+within half a second of the Ctrl-C is indistinguishable from the third case, and
+that job receives the SIGINT. In that third case, a command that changed its
+user (`sudo`) refuses the SIGINT sent to it, which the terminal would have
+delivered; that Ctrl-C stays lost and Kill is left. The pass-on of a forked
+copy relies on the 200 ms poll seeing the exec within `missedWindow`. A command
+that takes the terminal between the server's look and the write receives the
+Ctrl-C itself and then the pass-on, so it gets two — a program that reads a
+second Ctrl-C as "force quit" quits that way. Windows has no Shells, so none of
+this runs there.
 
 ## How a process is stopped
 

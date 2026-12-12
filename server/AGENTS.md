@@ -120,7 +120,7 @@ Windows 与 darwin/linux 一样是发布目标（产物见 [docs/platforms.md](.
 | `worktree/setup.go` | `hook_shell_{unix,windows}.go` — setup hook 的解释器（Windows 无 bash，探测 Git for Windows） |
 | `internal/pathutil/pathutil.go` | `equal_{unix,windows}.go` — Windows 路径比较大小写不敏感 |
 | `cliprofile/prepare.go`、`availability.go` | `platform_{unix,windows}.go` — 建不了符号链接时给用户的原因（Windows 上 `ERROR_PRIVILEGE_NOT_HELD` 即「要开开发者模式」）；Codex 的 SQLite 库是否共享：Windows 上的 SQLite 不解析符号链接，会把 `-wal`/`-shm` 建在链接旁边、与默认账号的各写一份而损坏库，所以那边全部 `*.sqlite*` 都留在账号里 |
-| `shell/process.go` | `pty_{unix,windows}.go` — PTY、termios、进程组 / Windows 拒绝（`ErrUnsupportedPlatform`）；unix 里打开 PTY、读 termios、查看与清空输入队列的 ioctl 再按 `ptmx_{darwin,linux,other}.go` 分 |
+| `shell/process.go` | `pty_{unix,windows}.go` — PTY、termios、进程组 / Windows 拒绝（`ErrUnsupportedPlatform`）；unix 里打开 PTY、读 termios、查看与清空输入队列的 ioctl，以及读进程信息（名字、父进程、进程组、启动时间、是否可运行：Linux 读 `/proc`，macOS 用 `sysctl kern.proc` 与 `proc_pidinfo`；把落到 shell 上的 Ctrl-C 补发给命令用，见 docs/shell.md）再按 `ptmx_{darwin,linux,other}.go` 分 |
 | `internal/fsperm/fsperm.go` | `fsperm_{unix,windows}.go` — 0700/0600 mode 位 / 显式 DACL |
 | `cluster/node/process.go` | `process_{unix,windows}.go` — 与终端脱钩（`Setsid` / `CREATE_NO_WINDOW`）、优雅关闭与强杀的等待方式 |
 | `internal/shutdown/shutdown.go` | `request_{unix,windows}.go` — 退出请求 SIGTERM / 命名事件 `pockode-shutdown-<pid>`；重启请求 SIGUSR1 / 命名事件 `pockode-restart-<pid>`（`RequestRestart`，Windows 上事件不存在即 `ErrRestartUnsupported`） |

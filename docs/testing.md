@@ -569,7 +569,7 @@ dedicated runner, across three platforms with a 20-minute budget. The worst-case
 numbers measured locally under `-race` alongside a dozen other binaries do not
 describe CI at all.
 
-The seven Go findings, and what each one did *not* change:
+The eight Go findings, and what each one did *not* change:
 
 - **`server/ws` 12 MiB deflate test** — kind 1. `opTimeout` stayed at 60s; the
   test data, assertions and coverage stayed as they were. Only the comment
@@ -628,10 +628,11 @@ The seven Go findings, and what each one did *not* change:
 - **`server/shell` (and the Shell tests in `worktree` and `ws`)** — kind 2,
   **no behaviour change**, red on `macos-latest`. The tests assumed the shell
   had got further than it had. A command's S comes from preexec, *before* the
-  shell forks it and hands it the terminal, so a Kill or Ctrl-C sent at S can
-  reach the shell itself, as [shell.md](shell.md#kill) says it does — and a
-  Kill at `Busy`, earlier still, is refused. A 200ms sleep after S covered for
-  that in one test, and nothing did in the others. They now run
+  shell forks it and hands it the terminal, so a Kill sent at S can reach the
+  shell itself, as [shell.md](shell.md#kill) says it does — and a Kill at
+  `Busy`, earlier still, is refused. (A Ctrl-C sent there was lost too, which
+  was not the test's fault: see the next finding.) A 200ms sleep after S
+  covered for that in one test, and nothing did in the others. They now run
   `sh -c 'echo started; exec sleep 30'` and wait for `started`: the child holds
   the terminal before it prints. The other test sent its fallback second
   Ctrl-C on a fixed 8s timer, but the first one is held until the line editor
@@ -644,6 +645,27 @@ The seven Go findings, and what each one did *not* change:
   a dozen `yes > /dev/null &` running. Background QoS starves the test enough
   that the original worktree test failed 8 runs in 15, one of them with CI's
   exact message; the fixed one passed 15 in 15.
+- **`server/shell` `TestProcessInterruptWhileACommandIsWritten/bash`** — looked
+  like kind 2 and was **a product bug**, red on `ubuntu-latest` even idle (14
+  runs in 40; 16 in 40 under load; 0 on macOS). The finding above fixed the
+  test's timers, and the bash leg went on failing: the `sleep` ran its full
+  5 s. The test was right. The held Ctrl-C is written the moment the line
+  editor has read the line, which is exactly when the shell starts forking the
+  command — after S, before exec — and a Ctrl-C there is lost three ways
+  ([shell.md](shell.md#a-ctrl-c-that-reaches-the-shell)). The fix is in the
+  Shell (a missed Ctrl-C is passed on); the test did not change. What settled
+  it was a trace written at the moment of the write — the gap since S (40 µs),
+  `tcgetpgrp`, and the child's name and process group — not reading bash's
+  source: it showed the Ctrl-C landing on the shell, on an un-exec'd child
+  (the command then exited 0, not 130), and, on bash 5.3, a command left in a
+  group the terminal no longer pointed at. The lesson for kind 2: when the
+  wait a test lacks is one a **user** cannot add either — the user presses
+  Ctrl-C once and has no S to wait for — the missing wait is the product's.
+  **Reproducing it:** Linux only; `docker run` Ubuntu 26.04 (bash 5.3)
+  and run the test with `-count` while `yes > /dev/null` runs on twice as many
+  processes as cores. The new tests (`TestProcessInterruptReachingTheShell*`,
+  `TestProcessInterruptTheShellTookIsNotPassedOn`) open the window
+  deterministically instead, and each was mutation-verified on macOS and Linux.
 - **`server/agent/claude`** — kind 3, **zero implementation changes.** Every
   write to the background wait's deadline either arms it from `time.Now()` or
   clears it to zero, so a deadline already in the past is a state the

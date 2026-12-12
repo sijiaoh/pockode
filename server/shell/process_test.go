@@ -4,8 +4,10 @@ package shell
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -173,7 +175,7 @@ func (h *harness) waitWritten() {
 	h.t.Helper()
 	h.waitFor("the input to be read", func() bool {
 		h.p.writesMu.Lock()
-		pending := len(h.p.writes) > 0 || h.p.interrupt
+		pending := len(h.p.writes) > 0 || h.p.interrupt != nil
 		h.p.writesMu.Unlock()
 		if pending {
 			return false
@@ -715,6 +717,242 @@ func TestProcessLinesWithoutASimpleCommand(t *testing.T) {
 		h.waitReady()
 		if b := h.block(first(h.run(`f`))); !reflect.DeepEqual(b.Output, []string{"in"}) {
 			t.Fatalf("call: %+v", b)
+		}
+	})
+}
+
+// interruptLines runs each line in a shell of kind and sends it a Ctrl-C once
+// it prints "trapped".
+func interruptLines(t *testing.T, kind Kind, lines map[string]string, f func(h *harness, name, id string)) {
+	h := startShell(t, kind, nil)
+	for name, line := range lines {
+		h.waitReady()
+		id, _ := h.run(line)
+		// A Ctrl-C before the trap is set ends the line.
+		h.waitOutput("trapped")
+		if err := h.do(func(p *Process) error { return p.Control(Interrupt) }); err != nil {
+			t.Fatal(err)
+		}
+		f(h, name, id)
+	}
+}
+
+// hasLineEnding reports whether a line ends with s: the terminal echoes a
+// Ctrl-C as ^C at the start of whatever is printed next.
+func hasLineEnding(lines []string, s string) bool {
+	return slices.ContainsFunc(lines, func(l string) bool { return strings.HasSuffix(l, s) })
+}
+
+// waitCaught waits for the trap to print "caught".
+func (h *harness) waitCaught() {
+	h.t.Helper()
+	h.waitFor("the trap", func() bool {
+		out, ok := h.p.Output(0)
+		return ok && hasLineEnding(out.Lines, "caught")
+	})
+}
+
+func TestProcessInterruptReachingTheShellIsPassedOn(t *testing.T) {
+	// A command's S comes before the shell has started it, and a Ctrl-C in
+	// between reaches the shell, or the process it forked for the command
+	// before that execs it. A loop of builtins holds that moment open, and
+	// the trap ends it, so the command starts at once, as the shell goes on to
+	// once it has forked: in the shell itself, and in a subshell, which holds
+	// the terminal as the forked process does. (An exec in the trap itself
+	// would hand the command SIGINT blocked.) bash before 4.4 has no S for a
+	// line that starts with a subshell.
+	const wait = `f=; trap 'f=1' INT; echo trapped; until [ -n "$f" ]; do :; done; `
+	const command = `sh -c 'exec sleep 30'`
+	lines := map[string]string{
+		"shell":    wait + command,
+		"subshell": `:; (` + wait + `exec ` + command + `)`,
+		// The group's leader ends at once, before any poll sees it.
+		"pipeline": wait + `true | ` + command,
+	}
+	eachShell(t, func(t *testing.T, kind Kind) {
+		interruptLines(t, kind, lines, func(h *harness, name, id string) {
+			if !h.ended(id, 10*time.Second) {
+				t.Fatalf("%s: the command was not interrupted", name)
+			}
+			if b := h.block(id); b.Outcome != OutcomeExited || b.ExitCode == nil || *b.ExitCode == 0 {
+				t.Fatalf("%s: block %+v", name, b)
+			}
+		})
+	})
+}
+
+func TestProcessInterruptTheShellTookIsNotPassedOn(t *testing.T) {
+	// A Ctrl-C the shell took for itself is not passed on: not to a job the
+	// line started just before it, which runs in a group of its own while
+	// the shell runs the trap's loop, nor to a command started afterwards by
+	// the shell or by a subshell that took it. The commands start with no
+	// poll in between, which would let the Ctrl-C go before they do.
+	const wait = `trap 'echo caught' INT; echo trapped; until [ -e go ]; do :; done`
+	const command = `sh -c ': > started; sleep 1; echo done'`
+	eachShell(t, func(t *testing.T, kind Kind) {
+		h := startShell(t, kind, nil)
+		run := func(line string) string {
+			h.waitReady()
+			for _, name := range []string{"go", "started"} {
+				if err := os.Remove(filepath.Join(h.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+			}
+			id, _ := h.run(line)
+			h.waitOutput("trapped")
+			if err := h.do(func(p *Process) error { return p.Control(Interrupt) }); err != nil {
+				t.Fatal(err)
+			}
+			h.waitCaught()
+			return id
+		}
+		goOn := func() {
+			if err := os.WriteFile(filepath.Join(h.dir, "go"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		id := run(`sleep 30 & ` + wait)
+		// Polls that look for the command while the Ctrl-C is recent.
+		time.Sleep(missedWindow + 2*terminalPollInterval)
+		goOn()
+		if b := h.block(id); b.ExitCode == nil || *b.ExitCode != 0 {
+			t.Fatalf("job: block %+v", b)
+		}
+		h.waitReady()
+		// The shell may report the job killed in the same block.
+		if b := h.block(first(h.run(`jobs -r | wc -l | tr -d ' '; kill %1`))); len(b.Output) == 0 || b.Output[0] != "1" {
+			t.Fatalf("job: the job was interrupted: %+v", b)
+		}
+
+		for name, line := range map[string]string{
+			"shell": wait + "; " + command,
+			// bash before 4.4 has no S for a line that starts with a subshell.
+			"subshell": ":; (" + wait + "; exec " + command + ")",
+		} {
+			id := run(line)
+			h.locked(func() {
+				time.Sleep(missedWindow + 100*time.Millisecond)
+				goOn()
+				h.waitFile("started")
+			})
+			if b := h.block(id); b.Outcome != OutcomeExited || b.ExitCode == nil || *b.ExitCode != 0 || !hasLineEnding(b.Output, "done") {
+				t.Fatalf("%s: block %+v", name, b)
+			}
+		}
+
+		// A program that is itself a shell, started well before the Ctrl-C,
+		// is no copy the shell forked for a command: the command it then
+		// execs, at once, is not passed the Ctrl-C it took.
+		bin, err := exec.LookPath(string(kind))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = run(`'` + bin + `' -c "sleep 1; ` + wait + `; exec ` + command + `"`)
+		goOn()
+		if b := h.block(id); b.Outcome != OutcomeExited || b.ExitCode == nil || *b.ExitCode != 0 || !hasLineEnding(b.Output, "done") {
+			t.Fatalf("script: block %+v", b)
+		}
+	})
+}
+
+// locked runs f with the lock held, which keeps the terminal from being
+// polled. f may fail the test.
+func (h *harness) locked(f func()) {
+	h.lock.Lock()
+	defer h.lock.Unlock()
+	f()
+}
+
+// waitFile waits for a file in the shell's directory, without the lock.
+func (h *harness) waitFile(name string) {
+	h.t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(h.dir, name)); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("timed out waiting for %s", name)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// strayHelper is the environment variable that makes the test binary run
+// strayCommand instead of the tests.
+const strayHelper = "POCKODE_SHELL_TEST_STRAY"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(strayHelper) != "" {
+		strayCommand()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// strayCommand gives the terminal back to the shell that started it, as bash
+// 5.3 takes it back when interrupted as it forks, writes "released" — empty,
+// or saying why it could not — and waits to be interrupted.
+func strayCommand() {
+	signal.Ignore(unix.SIGTTOU)
+	err := func() error {
+		fd, err := unix.Open("/dev/tty", unix.O_RDWR, 0)
+		if err != nil {
+			return fmt.Errorf("open /dev/tty: %w", err)
+		}
+		if err := unix.IoctlSetPointerInt(fd, unix.TIOCSPGRP, os.Getppid()); err != nil {
+			return fmt.Errorf("tcsetpgrp: %w", err)
+		}
+		return nil
+	}()
+	// The file says what failed, for the test waiting on it.
+	var failed []byte
+	if err != nil {
+		failed = []byte(err.Error())
+	}
+	if err := os.WriteFile("released", failed, 0600); err != nil || failed != nil {
+		os.Exit(1)
+	}
+	time.Sleep(30 * time.Second)
+}
+
+func TestProcessInterruptReachingTheShellReachesACommandWithoutTheTerminal(t *testing.T) {
+	// A shell interrupted as it starts a command can keep the terminal while
+	// the command runs in a group of its own (bash 5.3), where no key
+	// reaches it: the command's group is sent SIGINT itself — and no other,
+	// such as a job the line started earlier.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eachShell(t, func(t *testing.T, kind Kind) {
+		h := startShell(t, kind, nil)
+		h.waitReady()
+		id, _ := h.run(`sleep 30 & trap 'f=1' INT; echo trapped; until [ -n "$f" ]; do :; done; ` + strayHelper + `=1 '` + exe + `'`)
+		h.waitOutput("trapped")
+		// The job started well before the Ctrl-C.
+		time.Sleep(2 * missedWindow)
+		// No poll runs while the lock is held, so none sees the command
+		// holding the terminal before it gives it back.
+		h.locked(func() {
+			if err := h.p.Control(Interrupt); err != nil {
+				t.Fatal(err)
+			}
+			h.waitFile("released")
+		})
+		if failed, err := os.ReadFile(filepath.Join(h.dir, "released")); err != nil || len(failed) > 0 {
+			t.Fatalf("the command did not give the terminal back: %s %v", failed, err)
+		}
+		if !h.ended(id, 10*time.Second) {
+			t.Fatal("the command without the terminal was not interrupted")
+		}
+		if b := h.block(id); b.Outcome != OutcomeExited || b.ExitCode == nil || *b.ExitCode == 0 {
+			t.Fatalf("block %+v", b)
+		}
+		h.waitReady()
+		if b := h.block(first(h.run(`jobs -r | wc -l | tr -d ' '`))); !reflect.DeepEqual(b.Output, []string{"1"}) {
+			t.Fatalf("the job was interrupted too: %+v", b)
 		}
 	})
 }

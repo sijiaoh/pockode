@@ -63,8 +63,16 @@ const (
 	ptyCols = 100
 	ptyRows = 50
 
-	stopGrace        = 2 * time.Second
-	maskPollInterval = 200 * time.Millisecond
+	stopGrace            = 2 * time.Second
+	terminalPollInterval = 200 * time.Millisecond
+	// A Ctrl-C that reached the shell as it started a command is passed on to
+	// a command forked this close to it, or to a forked shell seen to have
+	// exec'd this soon after it (passOnInterrupt). Fork to exec is a few
+	// milliseconds even on a loaded runner, and Linux dates a process to
+	// 10 ms; anything later is a command the shell started after dealing with
+	// the Ctrl-C itself. An exec is only seen at a poll, so this leaves room
+	// for two of them.
+	missedWindow = 500 * time.Millisecond
 	// A Ctrl-C before a command's S waits for the line editor to read the
 	// command written before it, for as long as it goes on reading: zsh takes
 	// about 2 s for a 16 KiB line on an idle machine, in steps of up to half
