@@ -108,6 +108,91 @@ func (p *ptyProcess) foreground() (int, error) {
 	return pgrp, err
 }
 
+// groupLeader is the process leading group pgrp, or, once it has exited, the
+// first of the shell's children left in the group: a pipeline's first command
+// can end before the rest do.
+func (p *ptyProcess) groupLeader(pgrp int) (procInfo, error) {
+	if leader, err := processInfo(pgrp); err == nil && !leader.zombie {
+		return leader, nil
+	}
+	children, err := childProcesses(p.pid())
+	if err != nil {
+		return procInfo{}, err
+	}
+	var first *procInfo
+	for i, c := range children {
+		if c.pgrp != pgrp || c.zombie {
+			continue
+		}
+		if first == nil || c.started.Before(first.started) || c.started.Equal(first.started) && c.pid < first.pid {
+			first = &children[i]
+		}
+	}
+	if first == nil {
+		return procInfo{}, fmt.Errorf("process group %d: %w", pgrp, unix.ESRCH)
+	}
+	return *first, nil
+}
+
+// runsShell reports whether pr still runs the shell's program: a process the
+// shell forked for a command, before it execs the command — or a shell of
+// its own, which cannot be told apart by this. An error is a shell that has
+// exited.
+func (p *ptyProcess) runsShell(pr procInfo) (bool, error) {
+	shell, err := processInfo(p.pid())
+	if err != nil {
+		return false, err
+	}
+	return pr.name == shell.name, nil
+}
+
+// strayGroup is the process group of the newest command the shell started
+// between from and to that runs in a group of its own without holding the
+// terminal, while the shell waits: a process the shell forked, which exec'd
+// its program and leads its group. 0 when there is none. An error is a shell
+// that has exited, or a process table that could not be read.
+func (p *ptyProcess) strayGroup(from, to time.Time) (int, error) {
+	shell, err := processInfo(p.pid())
+	if err != nil {
+		return 0, err
+	}
+	runnable, err := processRunnable(p.pid())
+	if err != nil {
+		return 0, err
+	}
+	if runnable {
+		// A shell cut short as it forked waits for the command; one still
+		// running the line ran the user's trap, and its new jobs are not
+		// what the Ctrl-C was for.
+		return 0, nil
+	}
+	children, err := childProcesses(p.pid())
+	if err != nil {
+		return 0, err
+	}
+	var newest *procInfo
+	for i, c := range children {
+		if c.pgrp != c.pid || c.zombie || c.started.Before(from) || c.started.After(to) {
+			continue
+		}
+		// Two started within one tick: the later fork has the higher pid,
+		// short of the pids wrapping around.
+		if newest == nil || c.started.After(newest.started) || c.started.Equal(newest.started) && c.pid > newest.pid {
+			newest = &children[i]
+		}
+	}
+	if newest == nil || newest.name == shell.name {
+		// A forked copy that has not exec'd yet is looked at again at the
+		// next poll; an older job is not what the Ctrl-C was for.
+		return 0, nil
+	}
+	fg, err := p.foreground()
+	if err != nil || fg == newest.pgrp {
+		return 0, err
+	}
+	return newest.pgrp, nil
+}
+
 // masked reports ECHO off with ICANON on: a program reading a line it does
 // not want shown. tcgetattr on the master reflects the flags the child set
 // on its side, on macOS and Linux alike.
@@ -169,6 +254,10 @@ func (p *ptyProcess) flushInput() error {
 // an error: it is what the caller was after.
 func killGroup(pgid int) error {
 	return signalGroup(pgid, unix.SIGKILL)
+}
+
+func interruptGroup(pgid int) error {
+	return signalGroup(pgid, unix.SIGINT)
 }
 
 func hangupGroup(pgid int) error {

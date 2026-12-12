@@ -60,8 +60,12 @@ type Process struct {
 
 	writesMu sync.Mutex
 	writes   []pendingWrite // commands, input and keys, in order
-	// interrupt: a Ctrl-C is waiting, to be written before any of writes.
-	interrupt bool
+	// interrupt: the started block a Ctrl-C is waiting for, to be written
+	// before any of writes.
+	interrupt *runningBlock
+	// missed: the last Ctrl-C written, if it may have reached the shell in
+	// place of the command (passOnInterrupt).
+	missed missedInterrupt
 	// writingText: the write in progress is from writes, which a Ctrl-C may
 	// cut short.
 	writingText bool
@@ -70,6 +74,25 @@ type Process struct {
 	stopDone chan struct{} // closed when Stop's grace period is settled; nil until Stop
 	reaped   chan struct{}
 	done     chan struct{}
+}
+
+// missedInterrupt is a Ctrl-C written for run at at, while group held the
+// terminal: the shell's own, or one led by a process the shell forked that
+// had not yet exec'd the command.
+type missedInterrupt struct {
+	run   *runningBlock
+	group int
+	at    time.Time
+}
+
+// procInfo is a process as the OS lists it.
+type procInfo struct {
+	pid, ppid, pgrp int
+	// name is the program it runs, which exec changes: the executable's file
+	// name, cut to 15 bytes (Linux) or 16 (macOS).
+	name    string
+	started time.Time
+	zombie  bool
 }
 
 type runningBlock struct {
@@ -307,7 +330,7 @@ func (p *Process) Control(key Control) error {
 		return ErrNotRunning
 	}
 	if key == Interrupt && p.run != nil && p.run.out != nil {
-		p.enqueueInterrupt()
+		p.enqueueInterrupt(p.run)
 	} else {
 		// In order: Ctrl-D ends what was typed before it. Before a command's
 		// S the reader is the line editor, and a Ctrl-C there cancels the
@@ -319,7 +342,11 @@ func (p *Process) Control(key Control) error {
 		if key == Interrupt {
 			p.dropLineEnd()
 		}
-		p.enqueue(pendingWrite{b: []byte{b}, afterRead: key == Interrupt})
+		w := pendingWrite{b: []byte{b}}
+		if key == Interrupt {
+			w.afterRead, w.interrupts = true, p.run
+		}
+		p.enqueue(w)
 	}
 	return nil
 }
@@ -535,13 +562,14 @@ func (p *Process) onMarker(m marker) {
 			// A line Pockode did not write: text typed ahead into a command
 			// that ended before reading it.
 			p.run = &runningBlock{head: RunningHead{RunID: newRunID(), Cwd: p.cwd, StartedAt: now}}
+			p.forgetMissedInterrupt()
 			p.state = Busy
 		default:
 			return
 		}
 		p.run.out = newOutput(p.markers.nonce)
 		p.obs.LiveChanged()
-		go p.pollMasked(p.run)
+		go p.pollTerminal(p.run)
 
 	case markerFinished:
 		p.setCwd(m.cwd)
@@ -570,6 +598,7 @@ func (p *Process) write(q Queued) {
 		Cwd:         q.cwd,
 		SubmittedAt: q.SubmittedAt,
 	}}
+	p.forgetMissedInterrupt()
 	p.state = Busy
 	// The Enter apart, so a Ctrl-C can still take it back (Control).
 	p.enqueue(pendingWrite{b: []byte(q.Command)})
@@ -579,6 +608,7 @@ func (p *Process) write(q Queued) {
 func (p *Process) endRun(outcome Outcome, exit *int, endCwd string) {
 	r := p.run
 	p.run = nil
+	p.forgetMissedInterrupt()
 	b := Block{
 		RunID:       r.head.RunID,
 		Command:     r.head.Command,
@@ -612,10 +642,10 @@ func (p *Process) dropQueue() {
 	p.queue = nil
 }
 
-// pollMasked polls the terminal's flags while r runs: there is no event for
-// a program turning echo off.
-func (p *Process) pollMasked(r *runningBlock) {
-	ticker := time.NewTicker(maskPollInterval)
+// pollTerminal polls the terminal while r runs: there is no event for a
+// program turning echo off, nor for one taking the terminal.
+func (p *Process) pollTerminal(r *runningBlock) {
+	ticker := time.NewTicker(terminalPollInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -634,16 +664,138 @@ func (p *Process) pollMasked(r *runningBlock) {
 			r.masked = masked
 			p.obs.LiveChanged()
 		}
+		p.passOnInterrupt(r)
 		p.lock.Unlock()
 	}
 }
 
+// passOnInterrupt passes the Ctrl-C on to r's command if the last one may
+// have reached the shell in its place. A command's S comes before the shell
+// has started it: the shell forks, the child takes the terminal for its
+// group, and only at exec does it stop being the shell's code. A Ctrl-C in
+// between reaches the shell, which leaves the forked command to run to its end
+// (bash), or the child, which catches it as the shell would and forgets it at
+// exec: the Ctrl-C is written again once the command holds the terminal.
+// bash 5.3, interrupted as it forks, also takes the terminal back from the
+// child, which then runs in a group of its own that no key reaches while the
+// shell waits for it: that group is sent SIGINT itself. A shell that takes
+// the Ctrl-C before it forks gives up the line, or runs the user's trap — and
+// the commands it starts afterwards were not what the Ctrl-C was for: only a
+// command forked within missedWindow of the Ctrl-C, or a forked shell that
+// execs within it, is passed it.
+func (p *Process) passOnInterrupt(r *runningBlock) {
+	p.writesMu.Lock()
+	m := p.missed
+	p.writesMu.Unlock()
+	if m.run != r {
+		return
+	}
+	// An error is a terminal being closed under the poll.
+	fg, err := p.pty.foreground()
+	if err != nil {
+		return
+	}
+	shell := p.pty.pid()
+	late := time.Since(m.at) > missedWindow
+	var next missedInterrupt
+	pass, stray := false, 0
+	switch {
+	case fg == shell && m.group == shell:
+		// An error is a shell that has exited or a process table that could
+		// not be read: the Ctrl-C is not passed on.
+		stray, err = p.pty.strayGroup(m.at.Add(-missedWindow), m.at.Add(missedWindow))
+		if err == nil && stray == 0 && !late {
+			next = m
+		}
+	case fg == shell:
+		// The forked shell gave the terminal back without exec: it ran the
+		// line itself, and took the Ctrl-C as its own.
+	case m.group == shell || m.group == fg:
+		// An error is a group that has ended, or a shell that has exited.
+		leader, err := p.pty.groupLeader(fg)
+		if err != nil {
+			break
+		}
+		if m.group == shell {
+			if d := leader.started.Sub(m.at); d < -missedWindow || d > missedWindow {
+				// Not the command the shell was starting: one it started
+				// after dealing with the Ctrl-C itself.
+				break
+			}
+		}
+		forked, err := p.pty.runsShell(leader)
+		switch {
+		case err != nil:
+			// The shell has exited.
+		case late && m.group == fg:
+			// When it exec'd, if it has, is not known.
+		case forked:
+			next = missedInterrupt{r, fg, m.at}
+		default:
+			pass = true
+		}
+	}
+	p.writesMu.Lock()
+	if p.missed != m {
+		// A Ctrl-C written meanwhile.
+		p.writesMu.Unlock()
+		return
+	}
+	p.missed = next
+	p.writesMu.Unlock()
+	switch {
+	case pass:
+		p.enqueueInterrupt(r)
+	case stray != 0:
+		// A command that changed its user (sudo) refuses the signal, which
+		// the terminal's Ctrl-C would have delivered: that Ctrl-C stays lost,
+		// as before this, and Kill is left — there is no one to tell but the
+		// user, who sees the command run on.
+		_ = interruptGroup(stray)
+	}
+}
+
+// noteMissedInterrupt records a Ctrl-C about to be written for r as missed
+// if the terminal is held by the shell, or by a process it has just forked
+// that still runs the shell's program. One the command takes between this
+// look and the write reaches it, and may be passed on a second time.
+func (p *Process) noteMissedInterrupt(r *runningBlock) {
+	m := missedInterrupt{}
+	if fg, err := p.pty.foreground(); err == nil {
+		if fg == p.pty.pid() {
+			m = missedInterrupt{r, fg, time.Now()}
+		} else if leader, err := p.pty.groupLeader(fg); err == nil && time.Since(leader.started) <= missedWindow {
+			// A copy forked long before is a program that is itself a shell,
+			// such as a script, and takes the Ctrl-C as its own.
+			if forked, err := p.pty.runsShell(leader); err == nil && forked {
+				m = missedInterrupt{r, fg, time.Now()}
+			}
+		}
+	}
+	p.writesMu.Lock()
+	if m.run != nil || p.missed.run == r {
+		p.missed = m
+	}
+	p.writesMu.Unlock()
+}
+
+// forgetMissedInterrupt drops the missed Ctrl-C, which is for an ended block
+// once a block ends or starts — recorded after the end, if it was written as
+// the block ended — and keeps it from being held.
+func (p *Process) forgetMissedInterrupt() {
+	p.writesMu.Lock()
+	p.missed = missedInterrupt{}
+	p.writesMu.Unlock()
+}
+
 // pendingWrite is bytes for the terminal. afterRead: written only once what
 // was written before has been read. lineEnd: the Enter after a command.
+// interrupts: the block a Ctrl-C is for, nil while none is running.
 type pendingWrite struct {
-	b         []byte
-	afterRead bool
-	lineEnd   bool
+	b          []byte
+	afterRead  bool
+	lineEnd    bool
+	interrupts *runningBlock
 }
 
 // dropLineEnd takes back the Enter of a command not yet accepted, if it has
@@ -680,9 +832,9 @@ func (p *Process) enqueue(w pendingWrite) {
 // written is dropped, a text write blocked in progress is cut short, and the
 // queue is flushed before the \x03 is written: a queue full of lines has no
 // room even for it.
-func (p *Process) enqueueInterrupt() {
+func (p *Process) enqueueInterrupt(r *runningBlock) {
 	p.writesMu.Lock()
-	p.interrupt = true
+	p.interrupt = r
 	clear(p.writes)
 	p.writes = nil
 	if p.writingText {
@@ -706,15 +858,16 @@ func (p *Process) writeLoop() {
 		for {
 			p.writesMu.Lock()
 			var b []byte
-			interrupt := p.interrupt
+			var interrupts *runningBlock
+			interrupt := p.interrupt != nil
 			afterRead := false
 			switch {
 			case interrupt:
-				b = []byte{0x03}
-				p.interrupt = false
+				b, interrupts = []byte{0x03}, p.interrupt
+				p.interrupt = nil
 				p.writingText = false
 			case len(p.writes) > 0:
-				b, afterRead = p.writes[0].b, p.writes[0].afterRead
+				b, afterRead, interrupts = p.writes[0].b, p.writes[0].afterRead, p.writes[0].interrupts
 				p.writes[0] = pendingWrite{}
 				p.writes = p.writes[1:]
 				p.writingText = !afterRead
@@ -735,6 +888,9 @@ func (p *Process) writeLoop() {
 			}
 			if afterRead {
 				p.pty.waitInputRead(inputReadStall)
+			}
+			if interrupts != nil {
+				p.noteMissedInterrupt(interrupts)
 			}
 			// A failed write is a closed terminal (the process is ending, and
 			// that is what is reported) or a write a Ctrl-C cut short.
