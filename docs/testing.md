@@ -16,7 +16,7 @@ Three of them are red. The fourth is the dangerous one, because it is green.
 | Kind | How it looks | What to change | Seen here |
 |---|---|---|---|
 | **The machine is oversubscribed** | More failures the busier the box; a different file fails each run; every failure is a timeout, none is an assertion; serial runs are all green | The runner's own concurrency. Give the timeout enough room for scheduling, not for slow tests — for the one measured exception, see [A test that really is slow](#a-test-that-really-is-slow) | frontend vitest; the `ws` 12 MiB deflate test |
-| **The test assumes a schedule** | Only fails under load, but always at the same line; there is a `time.Sleep` waiting out something, or real time elapsing where a debounce or timer is counting, or a wait that is satisfied by [something drawn before what is asserted on](#frontend-wait-for-what-you-assert-on) | Wait for the signal instead — or, for a timer the code under test owns, [move its clock yourself](#frontend-a-debounce-is-yours-to-run-out). **Not** a longer sleep — unless the budget is a backstop rather than the subject, as in the `relay` case below | `agentrole` `TestExternalChange_NotifiesListener`; `relay` `TestUplinkDialOptionsDoNotTruncateTheTunnel`; `permreview` `TestRoute_FailureDenies`, `TestRoute_IgnoresOtherModes`; `worktree` `TestRefresh_TimedOutReadBacksOffForTTL`; `web` `FilesTab search`; `web` `InputBar` command palette |
+| **The test assumes a schedule** | Only fails under load, but always at the same line; there is a `time.Sleep` waiting out something, or real time elapsing where a debounce or timer is counting, or a wait that is satisfied by [something drawn before what is asserted on](#frontend-wait-for-what-you-assert-on) | Wait for the signal instead — or, for a timer the code under test owns, [move its clock yourself](#frontend-a-debounce-is-yours-to-run-out). **Not** a longer sleep — unless the budget is a backstop rather than the subject, as in the `relay` case below | `agentrole` `TestExternalChange_NotifiesListener`; `relay` `TestUplinkDialOptionsDoNotTruncateTheTunnel`; `permreview` `TestRoute_FailureDenies`, `TestRoute_IgnoresOtherModes`; `worktree` `TestRefresh_TimedOutReadBacksOffForTTL`, `TestShellProcessKeepsTheWorktreeLoaded`; `shell` `TestProcessInterruptAndKill`, `TestProcessInterruptWhileACommandIsWritten`; `ws` `TestShell_Refusals`; `web` `FilesTab search`; `web` `InputBar` command palette |
 | **The test fabricates an unreachable state** | Barely correlates with load; fails at a stable rate even on an idle machine running that package alone | Make the test drive a state the implementation can actually reach | `agent/claude` `TestBackgroundWait_OutputPushesTheDeadlineOut` |
 | **Silent pass** | Green. Always green | Make the test assert the precondition it depends on, then mutation-verify | `agent/claude` `TestBackgroundWait_SurvivesAnEmptyTaskList` |
 
@@ -569,7 +569,7 @@ dedicated runner, across three platforms with a 20-minute budget. The worst-case
 numbers measured locally under `-race` alongside a dozen other binaries do not
 describe CI at all.
 
-The six Go findings, and what each one did *not* change:
+The seven Go findings, and what each one did *not* change:
 
 - **`server/ws` 12 MiB deflate test** — kind 1. `opTimeout` stayed at 60s; the
   test data, assertions and coverage stayed as they were. Only the comment
@@ -625,6 +625,25 @@ The six Go findings, and what each one did *not* change:
   fails it ("git ran 3 times, want 1"). The shape to look for: **evidence
   written by the thing the deadline kills.** Count where the request is made,
   not where it is served.
+- **`server/shell` (and the Shell tests in `worktree` and `ws`)** — kind 2,
+  **no behaviour change**, red on `macos-latest`. The tests assumed the shell
+  had got further than it had. A command's S comes from preexec, *before* the
+  shell forks it and hands it the terminal, so a Kill or Ctrl-C sent at S can
+  reach the shell itself, as [shell.md](shell.md#kill) says it does — and a
+  Kill at `Busy`, earlier still, is refused. A 200ms sleep after S covered for
+  that in one test, and nothing did in the others. They now run
+  `sh -c 'echo started; exec sleep 30'` and wait for `started`: the child holds
+  the terminal before it prints. The other test sent its fallback second
+  Ctrl-C on a fixed 8s timer, but the first one is held until the line editor
+  has read the whole line, which takes time quadratic in its length (zsh: 2s
+  for 16 KiB idle, 17s on the runner), and a second sent before the first is
+  written arrives with it and is lost the same way
+  ([shell.md](shell.md#input-while-a-command-runs)). It now sends each one only
+  once the input has been written and read, and the line is 4 KiB.
+  **Reproducing a slow macOS runner on a Mac:** `taskpolicy -b go test …` with
+  a dozen `yes > /dev/null &` running. Background QoS starves the test enough
+  that the original worktree test failed 8 runs in 15, one of them with CI's
+  exact message; the fixed one passed 15 in 15.
 - **`server/agent/claude`** — kind 3, **zero implementation changes.** Every
   write to the background wait's deadline either arms it from `time.Now()` or
   clears it to zero, so a deadline already in the past is a state the
@@ -664,6 +683,12 @@ This is how the per-worktree git lock keyed by an unresolved path
 after failing on macOS and Windows alone. Reach for it before reading the code
 for platform differences by eye: a red run on the machine in front of you tells
 you which of your guesses was the right one.
+
+The plainest form needs no temp directory at all: an expectation written as a
+`/`-separated literal for a path the code builds with `filepath.Join`. The code
+says `\int\zsh` on Windows, so `TestShellEnv` in `server/shell` was red there
+alone — although Windows has no Shells and that code never runs there. Build the
+expectation with `filepath.Join` too.
 
 **Red on Windows alone: suspect line endings next.** Git for Windows checks
 text out with CRLF by default, so a test that depends on a file's exact bytes —

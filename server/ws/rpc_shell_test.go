@@ -279,9 +279,12 @@ func TestShell_Refusals(t *testing.T) {
 	}
 
 	subID, _ := env.subscribeShell(s.ID, 0)
-	env.runShell(s.ID, "sleep 30")
+	// The command's S comes before the shell hands the terminal to the
+	// command's group, and a Kill until then ends the shell (docs/shell.md,
+	// "Kill"): the command says once it holds the terminal.
+	env.runShell(s.ID, `sh -c 'echo started; exec sleep 30'`)
 	env.awaitShell(subID, func(n shellNotif) bool {
-		return n.method == "shell.live" && n.live.Running != nil && !n.live.Running.StartedAt.IsZero()
+		return n.method == "shell.output" && slices.Contains(n.output.Lines, "started")
 	})
 	if reason := shellRefusal(t, env.call("shell.run", rpc.ShellRunParams{ShellID: s.ID, Command: "true"})); reason != rpc.ShellRefusedBusy {
 		t.Errorf("run while busy: %q, want busy", reason)
