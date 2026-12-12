@@ -1161,11 +1161,14 @@ and during which output keeps arriving — and a write to `scrollTop` ends it
 ([above](#where-the-view-sits)). So the invariant is kept with as few of those
 writes as it can be, by handing the work to layout. The scroller's only child is
 a **track** (`trackRef` in `MessageList`): a column whose height
-`useTranscriptScroll` alone writes, read back off its own inline style. The rows
-sit on its bottom edge (`justify-end`, the rows' box `shrink-0`), and above them,
-while older history remains, is [the history reserve](#the-history-reserve),
-which takes whatever height the track leaves. Growth anywhere therefore moves
-only what is above it, and where a change happens decides who moves:
+`useTranscriptScroll` alone writes, read back off its own inline style — or,
+before the first write, off its layout, since `min-h-full` is only a floor and
+rows taller than the view have already grown it (why that matters is on
+`trackHeight`). The rows sit on its bottom edge (`justify-end`, the rows' box
+`shrink-0`), and above them, while older history remains, is [the history
+reserve](#the-history-reserve), which takes whatever height the track leaves.
+Growth anywhere therefore moves only what is above it, and where a change
+happens decides who moves:
 
 | Kind | Change | What is written |
 |---|---|---|

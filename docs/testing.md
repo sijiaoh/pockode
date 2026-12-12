@@ -737,6 +737,28 @@ run the file in the Playwright image of the version the lockfile pins
 files with its own `pnpm install` — the host's `node_modules` holds macOS
 binaries.
 
+**Red in CI's browser alone, and no local run reproduces it: a race the
+machines settle differently.** A view position that is wrong for a moment and
+then put right is a race between the putting right and the scroll event the
+browser sends for the wrong one — and `useTranscriptScroll` reads a scroll event
+as the reader moving. One machine always loses it, another never does, so it
+looks like a platform difference and reproduces nowhere else, not even in a
+container with CI's WebKit build. `ShellHistory` opening at a stop row was this:
+red in CI's WebKit most runs (and once in Chromium), green on every local
+machine, because `trackHeight` took the not-yet-written track for the view's
+height and `settle` carried the view to the end and back. Two things found it.
+In CI, a diagnostic that snapshots the state only *after* the assertion has
+failed, since a probe that runs during the test (a wrapped `ResizeObserver`, a
+log in the hook) can move the timing it is meant to watch. Locally, a
+`ResizeObserver` the test makes after the component's: it is called after
+theirs in the same delivery, so it sees every place the view
+passes through, and the race becomes an assertion that fails on every machine
+("opens without taking the view past the stop on the way" in
+`web/src/components/Shell/ShellHistory.browser.test.tsx`). To run the
+diagnostic in CI, push a scratch branch with a throwaway workflow that triggers
+on push to it — `workflow_dispatch` only reaches workflows that already exist on
+`main` — and loop the file there; delete the branch afterwards.
+
 ## Shell: a suite neither entry point runs
 
 `go test ./...` and `pnpm run test` do not reach every test in the repository.

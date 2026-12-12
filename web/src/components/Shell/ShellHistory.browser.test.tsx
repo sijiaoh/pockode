@@ -129,6 +129,27 @@ describe("ShellHistory following in a real layout", () => {
 		expectAtTopOf("cmd2");
 	});
 
+	// Any moment the view spends past the stop on the way there races the
+	// scroll event the browser sends for it, which reads as the reader going to
+	// the end and lets the stop go: the test above failed that way in CI's WebKit
+	// most of the time. A resize observer made after the history's is called
+	// after it in the same delivery, so it sees every place opening takes the
+	// view to, whichever way the race goes.
+	it("opens without taking the view past the stop on the way", async () => {
+		render(<Page v={view({ records: [block(1, 30), block(2, 60)] })} />);
+		const el = scroller();
+		const seen: number[] = [];
+		const observer = new ResizeObserver(() => seen.push(el.scrollTop));
+		observer.observe(el);
+		el.addEventListener("scroll", () => seen.push(el.scrollTop));
+		await screen.findByText("out2 60");
+		await settle();
+		observer.disconnect();
+		expectAtTopOf("cmd2");
+		expect(seen.length).toBeGreaterThan(0);
+		expect(Math.max(...seen)).toBeLessThanOrEqual(el.scrollTop + 1);
+	});
+
 	it("opens at the end when the last block fits", async () => {
 		await draw(view({ records: [block(1, 60), block(2, 3)] }));
 		await screen.findByText("out2 3");
