@@ -174,6 +174,10 @@ type Store interface {
 	// forgotten.
 	ClaimPendingUpdates(ctx context.Context, id string) (PendingUpdates, bool, error)
 	SettlePendingUpdates(ctx context.Context, claim PendingUpdates, delivered bool) (more bool, err error)
+	// RestorePendingUpdates makes what a delivered claim carried pending
+	// again, for a notice that reached the agent's input but was thrown away
+	// before it was read.
+	RestorePendingUpdates(ctx context.Context, delivered PendingUpdates) error
 
 	AddOnChangeListener(listener OnChangeListener)
 	AddOnCommentChangeListener(listener OnCommentChangeListener)

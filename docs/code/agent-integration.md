@@ -2647,7 +2647,10 @@ Claude's `SendInterrupt` sends, in this order:
    the model anyway. An older CLI ignores the field. The queue it empties is not
    only notifications: a message the user sent mid-turn that the CLI has not
    folded in yet waits there too, and goes with them — without the field it
-   would survive the interrupt and run as a turn of its own. So each prompt
+   would survive the interrupt and run as a turn of its own (a work's
+   `work_updated` notice steered mid-turn is one such message, which is why the
+   work engine puts it back when the turn ends aborted —
+   [work-system.md](work-system.md#input-9-a-notified-change)). So each prompt
    goes out with its message record's id (`Prompt.ID`) as its `uuid`, and every
    one of those the response lists under `cancelled` becomes a
    `MessageDiscardedEvent` naming the message by that id, ahead of the
@@ -3068,7 +3071,10 @@ inside the tool call waiting for that answer and does not read its input at all.
 A message sent then is not delivered on either CLI — no event for four minutes,
 with the request still answerable at the end of it — so the refusal lives one
 layer up, in the send path (`chat.ErrTurnAwaitingAnswer`), where a caller can
-still be told. `MidTurnMessage` and `MidTurnMessageWhileBlocked` in the shared
+still be told — the work engine, for one, holds a notified change back and
+retries it on the turn change that clears the request
+([work-system.md](work-system.md#input-9-a-notified-change)).
+`MidTurnMessage` and `MidTurnMessageWhileBlocked` in the shared
 integration suite are what keep both halves honest across a CLI upgrade; the
 reasoning is in [lifecycle.md](../lifecycle.md#session-one-reducer).
 
@@ -4450,7 +4456,10 @@ is where a worktree wires the two together, and a settled ending is the engine's
 main input ([work-system.md](work-system.md#input-1-a-turn-ended)). One listener,
 because two would be two consumers of a guess — which is how the guess ends up
 made twice with two answers, exactly what the old per-consumer settle delays
-were.
+were. The engine also *asks* whether an ending is still unsettled
+(`TurnSettler.Settling`, which stays true until the listener has returned) —
+not to judge it, but to hold back a message that would cancel it
+([work-system.md](work-system.md#input-9-a-notified-change)).
 
 #### What Is Left of the Narrowing
 

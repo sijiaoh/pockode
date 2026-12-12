@@ -522,6 +522,13 @@ func removeEmptyParents(dir, root string) {
 	}
 }
 
+// EndingSettling implements work.EndingSource. Only a loaded worktree has
+// processes, and so endings to settle; any other has none.
+func (m *Manager) EndingSettling(name, sessionID string) bool {
+	wt, ok := m.loaded(name)
+	return ok && wt.ProcessManager.EndingSettling(sessionID)
+}
+
 // SessionTurns implements work.TurnSource, so a work's activity can be derived
 // for a worktree nobody has opened.
 //
@@ -1458,7 +1465,15 @@ func (m *Manager) create(name, workDir string, claim *dataDirWriter) (*Worktree,
 		ProjectRoot: m.registry.MainDir(),
 	})
 	processManager.SetPermissionRouter(permissionReviews.HandlePermissionRequest)
-	processManager.SetOnTurnChanged(permissionReviews.HandleTurnChanged)
+	engine := m.workEngine
+	// The raw change, unsettled: the permission reviews let go of a request
+	// that is over, and the work engine retries changes a held turn refused.
+	processManager.SetOnTurnChanged(func(sessionID string) {
+		permissionReviews.HandleTurnChanged(sessionID)
+		if engine != nil {
+			engine.HandleTurnChanged(sessionID)
+		}
+	})
 	sessionStore.AddOnChangeListener(permissionReviews)
 
 	// Both hear a turn *ending*, not every state change: a settled ending is
@@ -1466,7 +1481,6 @@ func (m *Manager) create(name, workDir string, claim *dataDirWriter) (*Worktree,
 	// session layer's job (session.TurnSettler). One settled answer, told to
 	// both — the work engine for a work's session, the permission reviews for
 	// a reviewer's; neither acts on the other's sessions.
-	engine := m.workEngine
 	processManager.SetOnTurnEnded(func(end session.TurnEnd) {
 		if engine != nil {
 			engine.HandleTurnEnded(end.SessionID, end.Outcome)

@@ -248,6 +248,54 @@ func (s *FileStore) SettlePendingUpdates(_ context.Context, claim PendingUpdates
 	return s.hasPendingLocked(claim.WorkID), nil
 }
 
+// RestorePendingUpdates marks everything a delivered claim carried as pending
+// again, at a new revision: the title and body if it carried them, and each of
+// its comments still there — as new again if it went as new, since the agent
+// has still not met it. Something changed since is pending already and stays
+// so. A work deleted meanwhile has nothing left to tell.
+func (s *FileStore) RestorePendingUpdates(_ context.Context, delivered PendingUpdates) error {
+	s.worksMu.Lock()
+	defer s.worksMu.Unlock()
+
+	if s.findIndex(delivered.WorkID) < 0 {
+		return nil
+	}
+	exists := make(map[string]bool, len(delivered.Comments))
+	for _, c := range s.comments {
+		exists[c.ID] = true
+	}
+	undo := s.markLocked(delivered.WorkID, func(p *pendingState, rev int64) {
+		if delivered.Title != nil {
+			p.Title = rev
+		}
+		if delivered.Body != nil {
+			p.Body = rev
+		}
+		for _, c := range delivered.Comments {
+			if !exists[c.ID] {
+				continue
+			}
+			if p.Comments == nil {
+				p.Comments = map[string]pendingRevs{}
+			}
+			revs := p.Comments[c.ID]
+			revs.Changed = rev
+			if !c.Edited && revs.Added == 0 {
+				revs.Added = rev
+			}
+			p.Comments[c.ID] = revs
+		}
+	})
+	if p := s.pending[delivered.WorkID]; p.empty() {
+		delete(s.pending, delivered.WorkID)
+	}
+	if err := s.persistIndex(); err != nil {
+		undo()
+		return err
+	}
+	return nil
+}
+
 // claimForMessage claims a work's undelivered changes for a message that is
 // about to go to its agent anyway — a kickoff, a restart, a reopen — so the
 // changes ride on it instead of following as a notice of their own. nil when
@@ -268,13 +316,20 @@ func claimForMessage(ctx context.Context, store Store, workID string) *PendingUp
 	return &u
 }
 
-// settleForMessage ends a claim claimForMessage took. A nil claim is nothing.
-func settleForMessage(ctx context.Context, store Store, u *PendingUpdates, delivered bool) {
+// settleForMessage ends a claim claimForMessage took, and reports whether
+// changes the message did not carry are pending: ones that landed while it
+// was on its way, for the caller to have sent once it went. A nil claim is
+// nothing, and a settle that could not be saved reports none, so a store that
+// keeps failing is not asked again in a loop.
+func settleForMessage(ctx context.Context, store Store, u *PendingUpdates, delivered bool) (more bool) {
 	if u == nil {
-		return
+		return false
 	}
-	if _, err := store.SettlePendingUpdates(ctx, *u, delivered); err != nil {
+	more, err := store.SettlePendingUpdates(ctx, *u, delivered)
+	if err != nil {
 		slog.Warn("failed to record a delivery of a work's changes; they may be told again",
 			"workId", u.WorkID, "delivered", delivered, "error", err)
+		return false
 	}
+	return more
 }

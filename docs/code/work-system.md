@@ -925,7 +925,7 @@ instead.
 | A child work left active (and a watched story closed or stopped) | the work store's own change event |
 | The session was deleted | `Engine.OnSessionDeleted`, wired per worktree by `worktree.Manager` |
 | The server started | `RecoverStartup`, before any session exists |
-| A work was changed with `notify` | the work store's change events, for the work and for its comments |
+| A work was changed with `notify` | the work store's change events, for the work and for its comments; retried on its session's next turn change (`process.Manager.SetOnTurnChanged`) when the turn could not be told |
 
 ### Input 1: a turn ended
 
@@ -939,7 +939,7 @@ activation counter or in-flight bookkeeping of its own.
 | Outcome | Outstanding | What happens |
 |---|---|---|
 | `aborted` | anything | → `stopped` |
-| `completed` / `failed` | changes made with `notify` that the agent has not been told of | a `work_updated` notice in place of everything below ([input 9](#input-9-a-notified-change)) |
+| `completed` / `failed` | changes made with `notify` that the agent has still not been told of | a `work_updated` notice in place of everything below ([input 9](#input-9-a-notified-change)) |
 | `completed` / `failed` | a question of this session's own | nothing; the answer is what carries on from here |
 | `completed` / `failed` | a subtask's unanswered question, and none of its own | its own nudge, asking the story to settle it; → `stopped` once the allowance is spent |
 | `completed` / `failed` | a `child` wait | nothing; a subtask closing wakes it |
@@ -947,8 +947,13 @@ activation counter or in-flight bookkeeping of its own.
 
 **The table is read top to bottom, and the order is the whole rule.** The
 notified changes come first, ahead of everything that reads what the agent left
-behind: whatever it was doing, it has not been told what changed while it did
-it, and the notice starts the turn a nudge would have. It is not a nudge,
+behind: whatever it was doing, it has not been told what is still pending, and
+the notice starts the turn a nudge would have. That row is a fallback — a
+change is normally told the moment it lands, into the running turn
+([input 9](#input-9-a-notified-change)) — and catches only what that could not
+deliver: a send that failed and no turn change has retried yet, a session whose
+turn could not be read, a held turn whose request ended together with the turn,
+a change whose own delivery had not run before the ending. It is not a nudge,
 though — it spends none of the allowance and leaves the nudge count alone,
 since the agent going quiet is not what it is about, and it leaves a `child`
 wait standing, since nothing the story was waiting for has happened. A turn end
@@ -1499,40 +1504,104 @@ told nothing.
 
 | The work | Its notified changes |
 |---|---|
-| `active`, a turn running or held by a permission request | wait for the turn to end, and arrive then as one `work_updated` notice in place of the nudge ([input 1](#input-1-a-turn-ended)) |
-| `active`, no turn under way — idle, waiting on its subtasks or on its question, or parked on a background blocker | sent at once as `work_updated` |
-| not `active` — `open`, `stopped`, `closed` | wait; the kickoff, restart or reopen message that next drives it carries them (for an `open` work that is only its comments — see above) |
+| `active`, a turn running, or parked on a background blocker | sent at once as `work_updated`; the CLI steers it into the running turn |
+| `active`, idle — waiting on its subtasks or on its question, or on nothing | sent at once as `work_updated`, starting a turn |
+| `active`, the turn held by a permission request — a person's, or one under review | wait: the session is marked, and its next turn change tries again |
+| `active`, the turn just closed `aborted` or `auth_failed` and the ending still settling | wait, the same way; once the ending has stopped the work, the restart carries them |
+| `active`, the session's turn cannot be read | wait, the same way |
+| not `active` — `open`, `stopped`, `closed` | wait; the kickoff, restart or reopen message that next drives it carries them (for an `open` work that is only its comments — see above). A `stopped` work a person's message or answer wakes is told at once, into the turn that message started |
 
-An agent therefore hears of changes at most once a turn, and every change made
-during one arrives together. The engine listens for them on the store's change
-events: `OnCommentChange` for any comment, and `OnWorkChange` for a work that
-was *already* active — one that just became active is being started,
-restarted or reopened, and that message carries its changes. Neither does any
-work inline: each hands the work's id to a follow-up, which delivers only if
-something is pending (`HasPendingUpdates`), the work is active and no turn of
-its session is under way. A session
-that cannot be read counts as under way, since its turn end delivers without
-reading anything.
+**At once, even mid-turn, because that is what `notify` is for.** A change
+made with it is an instruction, a correction, a changed requirement — meant to
+redirect exactly the turn it lands in. Both CLIs steer a message sent mid-turn
+into the running turn ([agent-integration.md](agent-integration.md#the-read-point)),
+so the agent reads it at its next step instead of finishing a whole turn on a
+brief that has since changed. The price is that an agent may now hear of
+changes several times a turn; each notice is still the state as it is, so a
+later one supersedes rather than contradicts an earlier one.
+
+The engine listens for changes on the store's change events: `OnCommentChange`
+for any comment, and `OnWorkChange` for a work that was *already* active — one
+that just became active is being started, restarted or reopened, and that
+message carries its changes, or is woken by a person, whose input
+(`HandleUserMessage`, `HandleAnswer`) delivers them. Neither does any work
+inline: each hands the work's id to a follow-up (`deliverUpdatesNow`), which
+delivers only if something is pending (`HasPendingUpdates`), the work is active
+and its turn is not one of the held ones (`holdsUpdates`).
+
+**Two turns are held, for opposite reasons.** A permission request — a
+person's, or one a reviewer is deciding — leaves the CLI inside a tool call
+waiting for the answer, not reading its input, and the send path refuses every
+message there (`chat.ErrTurnAwaitingAnswer`). And a turn that has just closed
+`aborted` or `auth_failed` is about to stop the work ([input 1](#input-1-a-turn-ended)),
+but only once its ending has settled and the engine has acted on it: a message
+before then would open a new turn, the settler would drop the ending as
+superseded, and a user's Stop would be undone by a notice. So the engine asks
+the settler itself whether that ending is still held back or being announced
+(`TurnSettler.Settling`, through `Engine.SetEndingSource`) rather than timing
+it — the settle delay runs from when the settler heard of the ending, and the
+stop is written after it fires, so a clock on the engine's side would open the
+door a moment early. The ending's age (`session.DefaultSettleDelay`) only
+covers the instant before the settler has heard of it. An ending the settler
+no longer holds is told like any idle session — that is a session a server
+restart left aborted, kept active for its questions.
+
+**A held turn is retried on its next turn change, not polled.**
+`Engine.HandleTurnChanged` is wired beside the permission reviews' own handler
+on `process.Manager.SetOnTurnChanged`, which fires on every raw change to a
+live session's turn: a request answered, withdrawn or expired, a turn opening
+or closing, the process ending. The mark (`retryOnTurnChange`) is taken by
+the first change, whatever it was, and the retry reads the turn afresh and
+marks the session again if it is still held. The mark is set *before* the turn is read a second time, so a request that clears
+between the two reads is either seen as cleared or retried from its change —
+never missed. A failed send sets the same mark, so it is retried on the next
+turn change rather than only at the turn end. The turn end itself
+([input 1](#input-1-a-turn-ended)) still delivers whatever is left, if it comes
+first. The marks live in memory only, which is enough: a server restart ends
+every process, and every request with it.
+
+**A notice steered into a turn that is then aborted is put back.** Delivered
+means handed to the CLI, not read: a Stop makes Claude throw away messages it
+has taken in but not yet folded into the turn (`cancel_queued`,
+[agent-integration.md](agent-integration.md#stop-ends-the-background-work-too)),
+and a process that dies takes its input with it. So the engine keeps the claims
+it delivered into an open turn per session (`steered`), and on the next turn
+change that finds the turn closed settles them (`settleSteered`): an `aborted`
+or `auth_failed` ending puts them back as pending (`Store.RestorePendingUpdates`,
+at a new revision, a comment that went as new still new and a comment deleted
+since skipped), where the held-ending rule above keeps them for the restart;
+any other ending forgets them, read. It does not read which messages Claude
+reported discarded: Codex never discards, and a notice the agent did read is
+told twice — the side every failure here errs on.
 
 **A notice clears nothing.** A story waiting on its subtasks is told and keeps
 its `child` wait — the notice says so — because nothing it was waiting for has
-happened; the nudge count is not touched either. A permission request refuses
-every message, which is why a turn held by one waits for its end like a
-running one, and a turn parked on background work does not: a message is what
-it is waiting for.
+happened; the nudge count is not touched either. A notice steered into a
+running turn does not stand in for that turn's nudge: the turn's own ending is
+read as usual afterwards, so an empty ending is still nudged.
 
 **A start, restart or reopen carries the changes instead.** `Operations.start`
 claims them before `Store.Claim` turns the work active, and `Operations.reopen`
 before `Store.Reopen`, so a change landing while that message is in flight
-finds the claim taken and waits for the end of the turn the message starts,
-rather than racing ahead of it as a notice of its own. Each claims only for a
-work it can actually move — not one already active, not one that is not closed
-— because a claim out on a running work reads to its turn end as a notice on
-its way, and that end would send neither the notice nor a nudge. A start
-settles by whether the starter succeeded, so a failed kickoff keeps the changes
-pending; a reopen is settled by the engine after its send, and also when
-nothing gets sent. Engine-side settles run under `context.WithoutCancel`, so a
-claim is still settled while the server shuts down.
+finds the claim taken rather than racing ahead of it as a notice of its own.
+Each claims only for a work it can actually move — not one already active, not
+one that is not closed — because a claim out on a running work reads to its
+turn end as a notice on its way, and that end would send neither the notice
+nor a nudge. A start settles by whether the starter succeeded, so a failed
+kickoff keeps the changes pending; a reopen is settled by the engine after its
+send, and also when nothing gets sent. Engine-side settles run under
+`context.WithoutCancel`, so a claim is still settled while the server shuts
+down.
+
+**Whoever holds the claim sends what landed behind it.** A change made while
+any claim is out — a notice's, a kickoff's, a restart's, a reopen's — finds it
+taken (`ErrUpdatesInFlight`) and sends nothing itself. So a delivered settle
+that reports more pending (`SettlePendingUpdates`' `more`) schedules another
+delivery (`chaseUpdates`); the command path reports its kickoff or restart
+settle to the engine for this (`Notifier.NotifyPendingUpdates`). An undelivered
+settle is not chased — the same send would fail the same way — and a settle
+that could not be saved reports nothing more, so a failing store is not asked
+again in a loop.
 
 **The notice quotes, and bounds what it quotes** (`work_updates_section`):
 the title and the description each only if it changed, and every new or edited
@@ -1543,12 +1612,21 @@ the one most likely to change what its agent does, and a pasted log must not
 crowd the work out of the agent's context. `notify` itself is explained in no
 prompt; the tool description is its one home ([MCP Tools](#work-tools)).
 
-**Two edges are left as they are.** A turn end that finds nothing pending can
-race a change landing a moment later: the change's follow-up sees the session
-idle before the nudge goes out, and both are sent — one nudge spent, one
-message extra. And a permission request raised after a turn already ended gets
-no turn end of its own, so changes made while it is up wait for the next
-notified change, turn end or restart.
+**Four edges are left as they are.** A turn end that finds nothing pending
+can race a change landing a moment later: both the nudge and the notice are
+sent — one nudge spent, one message extra. A send refused because a permission
+request went up between the read and the send is retried on the turn change
+that clears it — unless the request clears in the instant before the mark is
+set, which leaves it to the turn end, the next notified change, or a restart.
+And the steered list is kept per session, not per turn: a Stop landing within
+moments of a notice's send, or a new turn opening before the close is read, can
+settle a notice against the wrong ending, and at worst a discarded notice is not
+put back. Tagging each entry with its turn would close that if it ever matters.
+Last, a turn end that finds a notice still in flight sends nothing, reading it
+as the message that starts the next turn — which a steer whose send is still
+blocked when the turn's ending has settled, two seconds later, may not be: if
+the CLI folds it into the turn that ended, nothing drives the work until the
+next change, answer or restart.
 
 ### The session lease
 
@@ -1889,7 +1967,7 @@ call once the send completes (always via `defer`) to drop the reference.
 
 ### Why There Is No Settle Delay Here
 
-The engine keeps no timer, no activation counter and no in-flight map. Both were
+The engine keeps no timer and no activation counter for turn endings. Both were
 in the old resumer for one reason — a session that stops and comes back inside a
 couple of seconds, which happens more easily than it looks: Codex aborts the
 running turn the moment a second message replaces it, and answering a prompt on a
@@ -1899,7 +1977,11 @@ nudge work whose agent is running right now.
 That guess is now made once, in the session layer, by `session.TurnSettler`
 ([agent-integration.md](agent-integration.md#settling)), and every consumer gets
 the settled answer from there. The engine's inputs are facts by the time they
-arrive, so there is nothing left here to wait for.
+arrive, so there is nothing left here to wait for. The one place the engine
+asks about an ending before it is settled is to hold a notified change back
+from it ([input 9](#input-9-a-notified-change)) — and there it asks the settler
+(`TurnSettler.Settling`) rather than keeping a clock of its own, and never
+judges the ending, which it still only ever sees settled.
 
 The step-done race the old settle delay also covered is gone by construction
 rather than by timing: an agent calling `step_done` mid-turn resets the nudge
@@ -2647,7 +2729,7 @@ the work was being nudged along after it had already stopped.
 
 A work-driven prompt is byte-for-byte indistinguishable from a user-typed message once it reaches the agent — same stdin, same `message` event. To let the frontend tell them apart, they are sent via `chat.Client.SendSystemMessage` (not the plain user path), which stamps the `MessageEvent` with `origin: "system"`, a `subtype`, and a `meta` summary. The origin is `"system"` rather than `"work"` because it marks a message produced by Pockode itself; the Work engine is today's only such producer, but the concept is source-agnostic. The user path leaves `origin` empty, so old history stays a normal user message — backward compatible by omission. (For why this reuses the `message` event rather than a new event type, see [agent-event.md](../agent-event.md#message-origin-user-vs-system).)
 
-A system-driven message is refused in exactly one state, like any other: while the session is blocked on a permission request, because the CLI is not reading its input there ([lifecycle.md](../lifecycle.md#session-one-reducer)). The engine's senders — auto-continuation, step advance, reopen, child closure — log a warning and drop it (a `work_updated` notice waits for the turn end instead, and one that fails keeps its changes pending); a restart fails the start it belongs to and rolls the claim back. A kickoff is the one that cannot meet this at all, since it sends into a session it has just created. Nothing holds the message for the card to clear, and [lifecycle.md § Known limits](../lifecycle.md#known-limits-kept-on-purpose) says why that is the accepted answer rather than the cheap one.
+A system-driven message is refused in exactly one state, like any other: while the session is blocked on a permission request, because the CLI is not reading its input there ([lifecycle.md](../lifecycle.md#session-one-reducer)). The engine's senders — auto-continuation, step advance, reopen, child closure — log a warning and drop it (a `work_updated` notice is not sent into such a turn at all, but retried on its next turn change, and one that fails keeps its changes pending); a restart fails the start it belongs to and rolls the claim back. A kickoff is the one that cannot meet this at all, since it sends into a session it has just created. Nothing holds the message for the card to clear, and [lifecycle.md § Known limits](../lifecycle.md#known-limits-kept-on-purpose) says why that is the accepted answer rather than the cheap one. The `work_updated` notice is not an exception to that: no message is held for it either — what waits is the work's pending state on the store, with a mark saying when to read it again, and the notice is built afresh from that state when it goes.
 
 **Subtypes** (`server/work/prompt.go`) — one per send site, so the frontend can pick a word without parsing the prompt. `web/src/utils/systemMessage.ts` is the single source of that wording, and it decides both halves of a line together: which title belongs on a line depends on the same subtype the action word does.
 

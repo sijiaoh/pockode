@@ -1236,7 +1236,8 @@ place the redesign is trying to separate them.
   its title and body are never pending
   ([input 9](code/work-system.md#input-9-a-notified-change)). Every other state
   draws nothing and sends `notify: true`. An active work is different only when
-  idle: a running turn takes the notice in place of its nudge, but an idle one —
+  idle: a running turn takes the notice in its stride, steered in at its next
+  step, but an idle one —
   typically a story waiting on its tasks or its question — is woken for a whole
   turn, re-reads its context and may re-plan, for what may be a typo fixed in its
   title. The gate reads the work's status live: if it leaves `active` mid-edit

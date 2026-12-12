@@ -34,7 +34,8 @@ type recordingNotifier struct {
 func (n *recordingNotifier) NotifyReopen(w Work, _ *PendingUpdates) {
 	n.reopened = append(n.reopened, w)
 }
-func (n *recordingNotifier) NotifyStepDone(w Work) { n.advanced = append(n.advanced, w) }
+func (n *recordingNotifier) NotifyStepDone(w Work)                 { n.advanced = append(n.advanced, w) }
+func (*recordingNotifier) NotifyPendingUpdates(string, bool, bool) {}
 
 func TestOperations_StartWork_ClaimsAndReturnsWork(t *testing.T) {
 	store := newTestStore(t)

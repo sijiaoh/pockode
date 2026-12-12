@@ -502,6 +502,7 @@ Flags:
 	// which is what tells an ending that looks like an agent going quiet from one
 	// that is the agent waiting for a person.
 	workEngine.SetTurnSource(worktreeManager)
+	workEngine.SetEndingSource(worktreeManager)
 	// Listening starts only now, once the engine can act on what it hears. The
 	// other order would drop every change that arrived in between, and a dropped
 	// change is a wait nothing comes back to.

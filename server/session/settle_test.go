@@ -65,9 +65,18 @@ func expectWaitingOn(t *testing.T, settler *TurnSettler, sessionID string, want 
 }
 
 // The one case that watches the clock: an ending nothing takes back is
-// announced. Nothing here cancels, so there is no race to lose.
+// announced. Nothing here cancels, so there is no race to lose. While the
+// listener acts on it the ending is still settling — a message then would
+// undo what the listener is doing — and once it returns it is not.
 func TestTurnSettlerAnnouncesAnEndingThatSticks(t *testing.T) {
-	settler, ends := newTestSettler(t, settleFireDelay)
+	ends := make(chan TurnEnd, 1)
+	release := make(chan struct{})
+	settler := NewTurnSettler(settleFireDelay)
+	settler.SetListener(func(end TurnEnd) {
+		ends <- end
+		<-release
+	})
+	t.Cleanup(settler.Stop)
 
 	settler.Observe("sess-1", endedTransition(OutcomeCompleted))
 
@@ -83,7 +92,17 @@ func TestTurnSettlerAnnouncesAnEndingThatSticks(t *testing.T) {
 		t.Fatal("timed out waiting for the turn to be announced as over")
 	}
 
-	expectWaitingOn(t, settler, "sess-1", "")
+	if !settler.Settling("sess-1") {
+		t.Error("an ending the listener is still acting on reads as settled")
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for settler.Settling("sess-1") {
+		if time.Now().After(deadline) {
+			t.Fatal("the ending still reads as settling after the listener returned")
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 // The case the delay exists for: an aborted turn is followed straight away by

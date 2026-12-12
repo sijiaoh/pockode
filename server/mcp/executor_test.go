@@ -158,6 +158,7 @@ type stubNotifier struct{}
 
 func (stubNotifier) NotifyStepDone(work.Work)                     {}
 func (stubNotifier) NotifyReopen(work.Work, *work.PendingUpdates) {}
+func (stubNotifier) NotifyPendingUpdates(string, bool, bool)      {}
 
 // spyNotifier records the works passed to each notification so tests can assert
 // the in-process MCP path requests the follow-up messages.
@@ -170,6 +171,7 @@ func (s *spyNotifier) NotifyStepDone(w work.Work) { s.stepDone = append(s.stepDo
 func (s *spyNotifier) NotifyReopen(w work.Work, _ *work.PendingUpdates) {
 	s.reopen = append(s.reopen, w)
 }
+func (*spyNotifier) NotifyPendingUpdates(string, bool, bool) {}
 
 type testExec struct {
 	exec   *Executor

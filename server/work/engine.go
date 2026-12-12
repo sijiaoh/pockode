@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pockode/server/agent"
 	"github.com/pockode/server/session"
@@ -87,6 +88,8 @@ const DefaultMaxNudges = 3
 //   - RecoverStartup — the server started with work left over from a previous run.
 //   - OnWorkChange / OnCommentChange (a notified change) — someone changed an
 //     active work in a way its agent is to be told of (Store.ClaimPendingUpdates).
+//     HandleTurnChanged is the same input tried again, once a turn that could
+//     not be told of it — one held by a permission request — has moved on.
 //
 // There are no other triggers and no special cases beside them. What the old
 // AutoResumer and StatusSyncer did with process state changes is gone: a process
@@ -98,9 +101,20 @@ type Engine struct {
 	stepProvider atomic.Pointer[StepProvider]
 	terminator   atomic.Pointer[SessionTerminator]
 	turns        atomic.Pointer[TurnSource]
+	endings      atomic.Pointer[EndingSource]
 	ctx          context.Context
 	cancel       context.CancelFunc
 	maxNudges    int
+
+	// deliveryMu guards what input 9 keeps per session between one turn
+	// change and the next (HandleTurnChanged): retryOnTurnChange, the work
+	// whose changes could not be delivered to it, to be tried again; and
+	// steered, the notices sent into its open turn that the agent may not have
+	// read yet, to be put back if that turn is aborted. Memory only — a server
+	// restart takes every process, and every turn and request with it.
+	deliveryMu        sync.Mutex
+	retryOnTurnChange map[string]string
+	steered           map[string][]PendingUpdates
 
 	// Tracks every follow-up goroutine so Stop can wait for the writes they make.
 	// spawnMu orders registration against cancellation: without it a follow-up
@@ -116,6 +130,9 @@ func NewEngine(store Store, maxNudges int) *Engine {
 		ctx:       ctx,
 		cancel:    cancel,
 		maxNudges: maxNudges,
+
+		retryOnTurnChange: make(map[string]string),
+		steered:           make(map[string][]PendingUpdates),
 	}
 }
 
@@ -195,6 +212,26 @@ func (e *Engine) SetSessionTerminator(t SessionTerminator) {
 // session layer honestly knows.
 func (e *Engine) SetTurnSource(t TurnSource) {
 	e.turns.Store(&t)
+}
+
+// EndingSource says whether a session's turn ending is still to be acted on
+// (session.TurnSettler.Settling). Implemented by worktree.Manager.
+type EndingSource interface {
+	EndingSettling(worktree, sessionID string) bool
+}
+
+// SetEndingSource installs where the engine asks whether a session's ending
+// is still settling. Without one none is, and only an ending's age holds a
+// change back from it (holdsUpdates).
+func (e *Engine) SetEndingSource(s EndingSource) {
+	e.endings.Store(&s)
+}
+
+func (e *Engine) endingSettling(w Work) bool {
+	if p := e.endings.Load(); p != nil {
+		return (*p).EndingSettling(w.Worktree, w.SessionID)
+	}
+	return false
 }
 
 func (e *Engine) getResolver() SenderResolver {
@@ -429,8 +466,11 @@ const authFailedComment = "Stopped automatically: the agent's CLI couldn't authe
 // asked for, so the work stops.
 //
 // A turn that completed or failed first delivers any changes to the work its
-// agent is to be told of (deliverUpdates), and is otherwise read off three
-// things, in this order:
+// agent is still to be told of (deliverUpdates) — they are normally told at
+// once, into the running turn (input 9), so what is left here is what that
+// could not do: a send that failed, a session that could not be read, a change
+// whose own delivery had not run yet. It is otherwise read off three things,
+// in this order:
 //
 //  1. This session's own unanswered questions. One is enough to leave the work
 //     alone: the agent asked and stopped, and the answer is what carries on
@@ -500,11 +540,11 @@ func (e *Engine) HandleTurnEnded(sessionID string, outcome session.TurnOutcome) 
 	}
 
 	// Ahead of everything that reads what the agent left behind: whatever it
-	// was doing, it has not been told what changed while it did it, and the
-	// notice starts the turn a nudge would have — without spending the
+	// was doing, it has not been told what is still pending, and the notice
+	// starts the turn a nudge would have — without spending the
 	// allowance, since the agent going quiet is not what it is about, and
 	// without touching a wait, since nothing it was waiting for has happened.
-	if e.deliverUpdates(*w) {
+	if e.deliverUpdates(*w, false) {
 		return
 	}
 
@@ -661,6 +701,17 @@ func (e *Engine) HandleUserMessage(sessionID string) {
 	}
 	slog.Info("work activated by a user message",
 		"workId", w.ID, "from", w.Status, "wait", w.Wait, "sessionId", sessionID)
+	e.deliverUpdatesOnWake(w)
+}
+
+// deliverUpdatesOnWake tells a work a person's message just woke what changed
+// while nothing was driving it, into the turn that message started. Only a
+// work that was not active: an active one was told as each change landed, and
+// its change events leave out a work becoming active (OnWorkChange).
+func (e *Engine) deliverUpdatesOnWake(w Work) {
+	if w.Status != StatusActive {
+		e.goFollowUp(func() { e.deliverUpdatesNow(w.ID) })
+	}
 }
 
 // --- Input 3: the questions the agent had posted were answered ---
@@ -707,6 +758,7 @@ func (e *Engine) HandleAnswer(sessionID string) {
 			return
 		}
 		slog.Info("work activated by an answer", "workId", w.ID, "from", w.Status, "sessionId", sessionID)
+		e.deliverUpdatesOnWake(w)
 		return
 	}
 
@@ -1000,8 +1052,8 @@ func (e *Engine) OnWorkChange(event ChangeEvent) {
 		e.notifyWatcherOfEnd(event)
 		// Only a work that was already active: one that just became active
 		// is being started, restarted or reopened, and that message carries
-		// its changes — or, woken by a person's message, the turn it starts
-		// ends into deliverUpdates.
+		// its changes — or is woken by a person's message, whose input
+		// delivers them (HandleUserMessage, HandleAnswer).
 		if event.PrevStatus == StatusActive && child.Status == StatusActive {
 			e.goFollowUp(func() { e.deliverUpdatesNow(child.ID) })
 		}
@@ -1411,6 +1463,10 @@ const deletedSessionComment = "Stopped automatically: this work's chat session w
 func (e *Engine) OnSessionDeleted(worktree, sessionID string) {
 	// The session store may hold its lock across this call, and everything
 	// below reads and writes the work store.
+	e.deliveryMu.Lock()
+	delete(e.retryOnTurnChange, sessionID)
+	delete(e.steered, sessionID)
+	e.deliveryMu.Unlock()
 	e.goFollowUp(func() {
 		if w, found := e.findWork(sessionID); found && w.Status != StatusStopped && ValidateProgress(w.Status) == nil {
 			e.stop(w.ID, "session deleted", deletedSessionComment)
@@ -1566,11 +1622,16 @@ func (e *Engine) OnCommentChange(event CommentEvent) {
 	e.goFollowUp(func() { e.deliverUpdatesNow(workID) })
 }
 
-// deliverUpdatesNow tells an active work's agent what changed, unless a turn
-// of its is under way — then the turn's end does (HandleTurnEnded), so an
-// agent hears of changes at most once a turn, and every change made during
-// one arrives together. A work the engine is not driving is told nothing:
+// deliverUpdatesNow tells an active work's agent what changed, at once —
+// into the running turn, if one is: both CLIs steer a message sent mid-turn
+// into it, and a change made with notify is meant to redirect exactly the
+// turn it lands in. A work the engine is not driving is told nothing:
 // starting, restarting or reopening it carries its changes instead.
+//
+// Two turns are not told yet (holdsUpdates), and their changes wait for the
+// session's next turn change (HandleTurnChanged), or its turn end if that
+// comes first. The mark goes on before the turn is read again, so a turn that
+// moved on in between is either seen here or retried from there.
 //
 // Called for every change to an active work and every comment, notified or
 // not; the store's pending state is what says whether there is anything to
@@ -1588,50 +1649,143 @@ func (e *Engine) deliverUpdatesNow(workID string) {
 	if !found || w.Status != StatusActive || w.SessionID == "" {
 		return
 	}
-	if e.turnUnderWay(w) {
-		return
-	}
-	e.deliverUpdates(w)
-}
-
-// turnUnderWay reports whether w's session is in a turn that will end into
-// HandleTurnEnded and is not to be interrupted before then: one running, or
-// one held by a permission request, which refuses every message anyway. A
-// turn parked on background work is not — a message is what it is waiting
-// for to go on — and neither is a session idle on its questions or on its
-// subtasks.
-//
-// A session that cannot be read counts as under way: the changes stay pending
-// for its next turn end, where they are delivered without reading anything.
-func (e *Engine) turnUnderWay(w Work) bool {
-	turn, err := e.sessionTurn(w.Worktree, w.SessionID)
-	if err != nil {
-		slog.Warn("could not read a session's turn to tell it of changes; leaving them for its turn end",
-			"workId", w.ID, "sessionId", w.SessionID, "worktree", w.Worktree, "error", err)
-		return true
-	}
-	if turn.Phase == session.PhaseRunning {
-		return true
-	}
-	for _, b := range turn.Blockers {
-		if b.Kind == session.BlockerPermission {
-			return true
+	turn, ok := e.turnForUpdates(w)
+	if !ok || e.holdsUpdates(w, turn) {
+		e.retryOnNextTurnChange(w)
+		if turn, ok = e.turnForUpdates(w); !ok || e.holdsUpdates(w, turn) {
+			return
 		}
 	}
-	return false
+	e.deliverUpdates(w, turn.Open)
+}
+
+// turnForUpdates reads w's session's turn. A session that cannot be read is
+// not told: its changes stay pending for its next turn change or turn end,
+// where they are tried again.
+func (e *Engine) turnForUpdates(w Work) (session.TurnState, bool) {
+	turn, err := e.sessionTurn(w.Worktree, w.SessionID)
+	if err != nil {
+		slog.Warn("could not read a session's turn to tell it of changes; trying again on its next turn change",
+			"workId", w.ID, "sessionId", w.SessionID, "worktree", w.Worktree, "error", err)
+		return session.TurnState{}, false
+	}
+	return turn, true
+}
+
+// holdsUpdates reports whether w's session, in turn, is not to be told of
+// changes yet, for one of two reasons:
+//
+//   - A permission request holds the turn — a person's or one under review —
+//     and the CLI, inside a tool call waiting for its answer, refuses every
+//     message (chat.ErrTurnAwaitingAnswer).
+//   - The turn ended aborted or unable to authenticate, and that ending has
+//     not been acted on yet. It is what stops the work (HandleTurnEnded), and
+//     a message now would open a turn that cancels it: a user's Stop undone
+//     by a notice. The settler says whether the ending is still held back or
+//     being announced (EndingSource); the ending's age covers the moment
+//     before the settler has heard of it. Any other such ending has been
+//     acted on — a session a server restart left with one, kept active for
+//     its questions, is told as any idle session is.
+func (e *Engine) holdsUpdates(w Work, turn session.TurnState) bool {
+	if turn.AwaitingUserAnswer() {
+		return true
+	}
+	if turn.Open || (turn.LastOutcome != session.OutcomeAborted && turn.LastOutcome != session.OutcomeAuthFailed) {
+		return false
+	}
+	return time.Since(turn.Since) < session.DefaultSettleDelay || e.endingSettling(w)
+}
+
+// retryOnNextTurnChange marks w's session so that its next turn change tries
+// w's changes again.
+func (e *Engine) retryOnNextTurnChange(w Work) {
+	e.deliveryMu.Lock()
+	e.retryOnTurnChange[w.SessionID] = w.ID
+	e.deliveryMu.Unlock()
+}
+
+// HandleTurnChanged is told of every change to a live session's turn
+// (process.Manager.SetOnTurnChanged): a permission request answered, withdrawn
+// or expired, a turn opening or ending. Two things kept for the session wait
+// for it.
+//
+// A delivery that could not be made is tried again. The mark is taken by the
+// first change whatever it was: the retry reads the turn afresh and marks the
+// session again if it is still not to be told.
+//
+// Notices steered into a turn that has now closed are settled: put back as
+// pending if it ended aborted or unable to authenticate, since the agent may
+// never have read them — a Stop throws away what Claude has taken in and not
+// yet folded into the turn (agent.MessageDiscardedEvent), and a process that
+// died took its input with it — and otherwise forgotten, read. Putting back
+// one the agent did read tells it twice, which is the side this errs on.
+//
+// It runs on the goroutine that changed the turn and must not block, so both
+// run on another.
+func (e *Engine) HandleTurnChanged(sessionID string) {
+	e.deliveryMu.Lock()
+	workID, retry := e.retryOnTurnChange[sessionID]
+	delete(e.retryOnTurnChange, sessionID)
+	_, steered := e.steered[sessionID]
+	e.deliveryMu.Unlock()
+	if steered {
+		e.goFollowUp(func() { e.settleSteered(sessionID) })
+	}
+	if retry {
+		e.goFollowUp(func() { e.deliverUpdatesNow(workID) })
+	}
+}
+
+// settleSteered settles the notices steered into sessionID's turn once that
+// turn has closed; see HandleTurnChanged. A turn still open, or a session that
+// cannot be read, keeps them for its next change.
+func (e *Engine) settleSteered(sessionID string) {
+	w, found := e.findWork(sessionID)
+	if !found {
+		e.deliveryMu.Lock()
+		delete(e.steered, sessionID)
+		e.deliveryMu.Unlock()
+		return
+	}
+	turn, err := e.sessionTurn(w.Worktree, sessionID)
+	if err != nil || turn.Open {
+		return
+	}
+	e.deliveryMu.Lock()
+	notices := e.steered[sessionID]
+	delete(e.steered, sessionID)
+	e.deliveryMu.Unlock()
+	if turn.LastOutcome != session.OutcomeAborted && turn.LastOutcome != session.OutcomeAuthFailed {
+		return
+	}
+	for _, u := range notices {
+		if err := e.store.RestorePendingUpdates(context.WithoutCancel(e.ctx), u); err != nil {
+			slog.Warn("failed to put back changes an aborted turn may not have read; they are lost to the agent",
+				"workId", u.WorkID, "sessionId", sessionID, "error", err)
+			continue
+		}
+		slog.Info("changes steered into an aborted turn put back as pending", "workId", u.WorkID, "sessionId", sessionID)
+	}
+	// Held while the ending settles, and carried by the restart once it has
+	// stopped the work; told into the next turn if that ending is superseded.
+	e.deliverUpdatesNow(w.ID)
 }
 
 // deliverUpdates sends w's agent a work_updated notice of everything changed
 // with notify that it has not been told of, and reports whether a notice is
-// on its way: this one, or another delivery's already in flight. Either starts
-// a turn, which is what a turn-end caller needs to know to send nothing more.
+// on its way: this one, or another delivery's already in flight. Either
+// starts a turn when none is running, which is what a turn-end caller needs to
+// know to send nothing more. intoOpenTurn says the session was in a turn when
+// it was read: a notice delivered there is steered, and is kept until that
+// turn closes (HandleTurnChanged).
 //
 // The store's claim is what keeps two deliveries from carrying one change,
 // and the settle is what keeps a failed send from losing it: undelivered,
-// everything stays pending for the next turn end or the next start. Changes
-// made while the notice was being sent stay pending too, and are not chased
-// here — the notice started a turn, and they are for that turn's end.
-func (e *Engine) deliverUpdates(w Work) bool {
+// everything stays pending, the session is marked for a retry on its next
+// turn change, and its turn end or next start delivers them otherwise.
+// Changes made while the notice was being sent found the claim out and sent
+// nothing, so a delivered settle that leaves some behind sends them next.
+func (e *Engine) deliverUpdates(w Work, intoOpenTurn bool) bool {
 	u, ok, err := e.store.ClaimPendingUpdates(e.ctx, w.ID)
 	if errors.Is(err, ErrUpdatesInFlight) {
 		return true
@@ -1650,10 +1804,21 @@ func (e *Engine) deliverUpdates(w Work) bool {
 	// changes until the server restarts.
 	delivered := false
 	defer func() {
-		if _, err := e.store.SettlePendingUpdates(context.WithoutCancel(e.ctx), u, delivered); err != nil {
+		if delivered && intoOpenTurn {
+			e.deliveryMu.Lock()
+			e.steered[w.SessionID] = append(e.steered[w.SessionID], u)
+			e.deliveryMu.Unlock()
+		}
+		more, err := e.store.SettlePendingUpdates(context.WithoutCancel(e.ctx), u, delivered)
+		if err != nil {
 			slog.Warn("failed to record a delivery of a work's changes; they may be told again",
 				"workId", w.ID, "delivered", delivered, "error", err)
+			return
 		}
+		if !delivered && more {
+			e.retryOnNextTurnChange(w)
+		}
+		e.chaseUpdates(w.ID, delivered, more)
 	}()
 
 	sender, release, ok := e.resolveSender(w.Worktree)
@@ -1679,8 +1844,25 @@ func (e *Engine) deliverUpdates(w Work) bool {
 	}
 	delivered = true
 	slog.Info("work changes sent to its agent", "workId", w.ID, "sessionId", w.SessionID,
-		"title", u.Title != nil, "body", u.Body != nil, "comments", len(u.Comments))
+		"title", u.Title != nil, "body", u.Body != nil, "comments", len(u.Comments), "steered", intoOpenTurn)
 	return true
+}
+
+// chaseUpdates follows up a delivered claim on a work's changes, whoever held
+// it, when the settle reported more (Store.SettlePendingUpdates): those landed
+// while the claim was out, and their own follow-up found it taken and sent
+// nothing. An undelivered claim is not chased — the same send would fail the
+// same way.
+func (e *Engine) chaseUpdates(workID string, delivered, more bool) {
+	if delivered && more {
+		e.goFollowUp(func() { e.deliverUpdatesNow(workID) })
+	}
+}
+
+// NotifyPendingUpdates is told the outcome of a claim the command path took
+// for a kickoff or a restart and has settled (Operations.start).
+func (e *Engine) NotifyPendingUpdates(workID string, delivered, more bool) {
+	e.chaseUpdates(workID, delivered, more)
 }
 
 // --- Follow-ups requested by the command path ---
@@ -1757,7 +1939,7 @@ func (e *Engine) sendReopen(w Work, updates *PendingUpdates) {
 	msg := BuildReopenMessage(w, updates)
 	meta := NewMessageMeta(w, w.CurrentStep+1, e.stepCount(w))
 	err := sender.SendSystemMessage(e.ctx, w.SessionID, msg, MessageSubtypeReopen, meta)
-	settleForMessage(settleCtx, e.store, updates, err == nil)
+	e.chaseUpdates(w.ID, err == nil, settleForMessage(settleCtx, e.store, updates, err == nil))
 	if err != nil {
 		if e.ctx.Err() != nil {
 			return
