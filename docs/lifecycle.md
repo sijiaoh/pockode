@@ -266,7 +266,9 @@ on the work record and a person can always be asked.
 a user handed the session something to go on, a posted question was answered, an
 agent posted one, a posted question stopped waiting, a child work left `active`,
 a session was deleted, the server started, and a work was changed with
-`notify` — which reaches its agent at a turn boundary, never mid-turn
+`notify` — which reaches its agent at once, steered into a running turn, and
+waits only while the session cannot be told (a permission request holds the
+turn, or an aborted or auth-failed ending is still settling)
 ([code/work-system.md](code/work-system.md#input-9-a-notified-change)). Everything the old `AutoResumer` and
 `StatusSyncer` did with process state changes turned out to be a rule about a
 turn ending, which is what the engine reads instead.
@@ -537,7 +539,11 @@ reader recognises a decision rather than a gap.
   is running.
   Holding the message instead would mean a second place where a prompt waits,
   outside the turn state that is meant to be the only one, and it would be lost
-  with the process anyway. The alternative before the refusal existed was worse,
+  with the process anyway. A work's notified changes are retried when the card
+  clears, but they are not a held message: what waits is the work's pending
+  state on the store, and the notice is built from it afresh
+  ([code/work-system.md](code/work-system.md#input-9-a-notified-change)).
+  The alternative before the refusal existed was worse,
   not better: the message was written into the transcript and handed to a CLI
   that never read it, which is the same loss with a record claiming otherwise.
 - **There is no cap on how many processes may exist.** Both available rules for

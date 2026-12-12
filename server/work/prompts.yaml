@@ -150,8 +150,8 @@ job_reopen_nudge: |
   This job has been reopened: it was closed, and someone wants more from it. Review your previous work in this chat and the worktree, determine what is still needed, then continue according to your agent role instructions.
 
 # What changed in this work since its agent was last told: sent on its own as
-# work_updated at a turn boundary, and appended to a kickoff, restart or reopen
-# that carries the changes instead. Everything is quoted as it is now, not as
+# work_updated — at once, into a running turn if there is one — and appended
+# to a kickoff, restart or reopen that carries the changes instead. Everything is quoted as it is now, not as
 # it was at each edit, and anything too long is cut short with a pointer to
 # where the rest is: work_get for the title and description, work_comment_list
 # for the comments. A story is told its wait is untouched, as

@@ -19,6 +19,10 @@ type Notifier interface {
 	// message goes.
 	NotifyReopen(w Work, updates *PendingUpdates)
 	NotifyStepDone(w Work)
+	// NotifyPendingUpdates is told how a claim taken for a kickoff or a
+	// restart was settled, and more is what the settle reported: changes that
+	// landed while that message was on its way are the notifier's to send.
+	NotifyPendingUpdates(workID string, delivered, more bool)
 }
 
 // StepCounter reports how many steps a work's role defines. Satisfied by the
@@ -192,7 +196,7 @@ func (o *Operations) start(ctx context.Context, id string, watcher *Watcher) (Wo
 	startCtx := context.WithoutCancel(ctx)
 	// The changes are claimed before the work turns active, so that a change
 	// landing while the kickoff is on its way finds them taken (input 9 of the
-	// Engine) and waits for the turn the kickoff starts, rather than racing
+	// Engine) and follows the kickoff once it has gone, rather than racing
 	// ahead of it as a notice of its own. Not for a work already active, which
 	// Claim refuses: a claim out on it would read to its turn's end as a notice
 	// on its way, and that end would send neither the notice nor a nudge.
@@ -206,7 +210,10 @@ func (o *Operations) start(ctx context.Context, id string, watcher *Watcher) (Wo
 		return Work{}, err
 	}
 	err = o.starter.HandleWorkStart(startCtx, w, updates)
-	settleForMessage(startCtx, o.store, updates, err == nil)
+	more := settleForMessage(startCtx, o.store, updates, err == nil)
+	if o.notifier != nil {
+		o.notifier.NotifyPendingUpdates(id, err == nil, more)
+	}
 	if err != nil {
 		if rbErr := o.store.RollbackStart(startCtx, id, w.SessionID, restart); rbErr != nil {
 			slog.Error("failed to rollback work start", "workId", id, "restart", restart, "error", rbErr)

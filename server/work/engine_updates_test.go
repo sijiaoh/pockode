@@ -3,9 +3,12 @@ package work
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/pockode/server/agent"
 	"github.com/pockode/server/session"
@@ -76,41 +79,103 @@ func TestEngine_DoesNotTellOfAChangeMadeWithoutNotify(t *testing.T) {
 	}
 }
 
-// While a turn runs, every change made during it waits for its end and arrives
-// there together — in place of the nudge, and without spending the allowance.
-func TestEngine_DeliversChangesMadeDuringATurnWhenItEnds(t *testing.T) {
+// A running turn is told at once — the CLI steers the notice into it — and
+// the notice is not a nudge: the allowance is untouched, and the turn's own
+// end is read as ever.
+func TestEngine_TellsARunningTurnOfANotifiedChangeAtOnce(t *testing.T) {
 	f := newEngineFixture(t)
 	story := f.startedStory(t, "sess-1")
 	f.turns.run("sess-1")
 
-	if err := f.store.Update(context.Background(), story.ID, UpdateFields{Title: ptr("Renamed")}, true); err != nil {
-		t.Fatal(err)
-	}
-	notifiedComment(t, f.store, story.ID, "first")
-	notifiedComment(t, f.store, story.ID, "second")
-	if f.sender.count() != 0 {
-		t.Fatalf("told a running turn at once: %v", f.sender.subtypes())
+	notifiedComment(t, f.store, story.ID, "Use Postgres, not SQLite")
+	waitFor(t, func() bool { return f.sender.count() > 0 })
+	if f.pending(t, story.ID) {
+		t.Error("the delivered change is still pending")
 	}
 
 	f.engine.HandleTurnEnded("sess-1", session.OutcomeCompleted)
+	f.drain()
 
-	if got := f.sender.subtypes(); len(got) != 1 || got[0] != MessageSubtypeWorkUpdated {
-		t.Fatalf("sent %v at the turn end, want one work_updated instead of a nudge", got)
+	if got := f.sender.subtypes(); len(got) != 2 || got[0] != MessageSubtypeWorkUpdated || got[1] != MessageSubtypeAutoContinue {
+		t.Fatalf("sent %v, want the work_updated mid-turn and then the ordinary nudge", got)
 	}
-	msg := f.sender.contents()[0]
-	for _, want := range []string{"Renamed", "first", "second"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("the notice is missing %q:\n%s", want, msg)
-		}
+	if got := getWork(t, f.store, story.ID); got.NudgeCount != 1 {
+		t.Errorf("nudges = %d, want only the turn end's", got.NudgeCount)
 	}
-	if got := getWork(t, f.store, story.ID); got.NudgeCount != 0 {
-		t.Errorf("nudges = %d, want the allowance untouched", got.NudgeCount)
-	}
+}
 
-	// Told once: the next empty ending is the ordinary nudge.
+// markedForRetry reports whether a delivery to sessionID was given up and
+// settled, to be tried again on its next turn change.
+func (f *engineFixture) markedForRetry(sessionID string) bool {
+	f.engine.deliveryMu.Lock()
+	defer f.engine.deliveryMu.Unlock()
+	_, ok := f.engine.retryOnTurnChange[sessionID]
+	return ok
+}
+
+// failFirstNotices refuses the first n work_updated sends.
+type failFirstNotices struct {
+	recordingSender
+	n atomic.Int32
+}
+
+func (s *failFirstNotices) SendSystemMessage(ctx context.Context, sessionID, content string, subtype agent.MessageSubtype, meta *agent.MessageMeta) error {
+	if subtype == MessageSubtypeWorkUpdated && s.n.Add(-1) >= 0 {
+		return errors.New("session unreachable")
+	}
+	return s.recordingSender.SendSystemMessage(ctx, sessionID, content, subtype, meta)
+}
+
+// What could not be told mid-turn is told at the turn end, in place of the
+// nudge: without spending the allowance, and without clearing a wait the story
+// declared meanwhile.
+func TestEngine_DeliversAtTheTurnEndWhatAMidTurnNoticeCouldNot(t *testing.T) {
+	f := newEngineFixture(t)
+	sender := &failFirstNotices{}
+	sender.n.Store(1)
+	f.engine.SetSender(sender)
+	story := f.startedStory(t, "sess-1")
+	f.turns.run("sess-1")
+
+	notifiedComment(t, f.store, story.ID, "also cover Windows")
+	waitFor(t, func() bool { return f.markedForRetry("sess-1") })
+	waitOnChild(t, f.store, story.ID)
+
 	f.engine.HandleTurnEnded("sess-1", session.OutcomeCompleted)
-	if got := f.sender.subtypes(); len(got) != 2 || got[1] != MessageSubtypeAutoContinue {
-		t.Errorf("sent %v, want the second ending nudged", got)
+	f.drain()
+
+	if got := sender.subtypes(); len(got) != 1 || got[0] != MessageSubtypeWorkUpdated {
+		t.Fatalf("sent %v, want one work_updated", got)
+	}
+	if !strings.Contains(sender.contents()[0], "also cover Windows") {
+		t.Errorf("the notice does not quote the comment:\n%s", sender.contents()[0])
+	}
+	if got := getWork(t, f.store, story.ID); got.Wait != WaitChild || got.NudgeCount != 0 {
+		t.Errorf("wait/nudges = %q/%d, want child/0", got.Wait, got.NudgeCount)
+	}
+}
+
+// A failed notice is tried again when the session's turn next changes, rather
+// than only at its end.
+func TestEngine_RetriesAFailedNoticeOnTheNextTurnChange(t *testing.T) {
+	f := newEngineFixture(t)
+	sender := &failFirstNotices{}
+	sender.n.Store(1)
+	f.engine.SetSender(sender)
+	story := f.startedStory(t, "sess-1")
+	f.turns.run("sess-1")
+
+	notifiedComment(t, f.store, story.ID, "c")
+	waitFor(t, func() bool { return f.markedForRetry("sess-1") })
+	f.engine.HandleTurnChanged("sess-1")
+	waitFor(t, func() bool { return sender.count() > 0 })
+	f.drain()
+
+	if got := sender.subtypes(); len(got) != 1 || got[0] != MessageSubtypeWorkUpdated {
+		t.Errorf("sent %v, want one work_updated", got)
+	}
+	if f.pending(t, story.ID) {
+		t.Error("the retried change is still pending")
 	}
 }
 
@@ -133,25 +198,6 @@ func TestEngine_TellsAWaitingStoryWithoutClearingItsWait(t *testing.T) {
 	}
 	if got := getWork(t, f.store, story.ID); got.Wait != WaitChild || got.NudgeCount != 0 {
 		t.Errorf("wait/nudges = %q/%d, want child/0", got.Wait, got.NudgeCount)
-	}
-}
-
-// The same at a turn end: a change made during the turn of a story that then
-// declared its wait is delivered, and the wait survives it.
-func TestEngine_DeliversAtTheTurnEndOfAWaitingStoryWithoutClearingItsWait(t *testing.T) {
-	f := newEngineFixture(t)
-	story := f.startedStory(t, "sess-1")
-	f.turns.run("sess-1")
-	notifiedComment(t, f.store, story.ID, "also cover Windows")
-	waitOnChild(t, f.store, story.ID)
-
-	f.engine.HandleTurnEnded("sess-1", session.OutcomeCompleted)
-
-	if got := f.sender.subtypes(); len(got) != 1 || got[0] != MessageSubtypeWorkUpdated {
-		t.Errorf("sent %v, want one work_updated", got)
-	}
-	if got := getWork(t, f.store, story.ID); got.Wait != WaitChild {
-		t.Errorf("wait = %q, want child", got.Wait)
 	}
 }
 
@@ -300,46 +346,275 @@ func TestEngine_ATurnEndDuringADeliveryDoesNotNudge(t *testing.T) {
 	}
 }
 
-// fixedTurn is a session layer where one session is in a given turn state.
-type fixedTurn struct {
+// settableTurn is a session layer where one session is in a turn state the
+// test changes.
+type settableTurn struct {
 	sessionID string
+	mu        sync.Mutex
 	turn      session.TurnState
 }
 
-func (f fixedTurn) SessionTurns(string) (map[string]session.TurnState, error) {
-	return map[string]session.TurnState{f.sessionID: f.turn}, nil
+func (s *settableTurn) set(turn session.TurnState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.turn = turn
 }
 
-// A turn held by a permission request refuses every message, and ends into
-// HandleTurnEnded once answered; a turn parked on background work is waiting
-// for exactly the kind of thing a message is.
-func TestEngine_WhichBlockedTurnsAreToldAtOnce(t *testing.T) {
+func (s *settableTurn) SessionTurns(string) (map[string]session.TurnState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return map[string]session.TurnState{s.sessionID: s.turn}, nil
+}
+
+func blockedOn(kind session.BlockerKind) session.TurnState {
+	return session.TurnState{Phase: session.PhaseBlocked, Open: true, Blockers: []session.Blocker{{Kind: kind}}}
+}
+
+// A turn parked on background work is waiting for exactly the kind of thing a
+// message is, and is told at once.
+func TestEngine_TellsATurnParkedOnBackgroundWorkAtOnce(t *testing.T) {
+	f := newEngineFixture(t)
+	story := f.startedStory(t, "sess-1")
+	f.engine.SetTurnSource(&settableTurn{sessionID: "sess-1", turn: blockedOn(session.BlockerBackground)})
+
+	notifiedComment(t, f.store, story.ID, "c")
+	waitFor(t, func() bool { return f.sender.count() > 0 })
+	f.drain()
+
+	if f.pending(t, story.ID) {
+		t.Error("the delivered change is still pending")
+	}
+}
+
+// A turn held by a permission request refuses every message, so its changes
+// wait for the request to clear — the turn change that clears it delivers
+// them, and one that leaves it held does not.
+func TestEngine_TellsATurnHeldByAPermissionRequestOnceItClears(t *testing.T) {
+	for _, reviewing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reviewing=%v", reviewing), func(t *testing.T) {
+			f := newEngineFixture(t)
+			story := f.startedStory(t, "sess-1")
+			held := blockedOn(session.BlockerPermission)
+			held.Blockers[0].Reviewing = reviewing
+			turns := &settableTurn{sessionID: "sess-1", turn: held}
+			f.engine.SetTurnSource(turns)
+
+			notifiedComment(t, f.store, story.ID, "c")
+			waitFor(t, func() bool { return f.markedForRetry("sess-1") })
+			f.engine.HandleTurnChanged("sess-1") // still held: marked again
+			waitFor(t, func() bool { return f.markedForRetry("sess-1") })
+			if f.sender.count() != 0 {
+				t.Fatalf("told a held turn: %v", f.sender.subtypes())
+			}
+
+			turns.set(session.TurnState{Phase: session.PhaseRunning, Open: true})
+			f.engine.HandleTurnChanged("sess-1")
+			waitFor(t, func() bool { return f.sender.count() > 0 })
+			f.drain()
+
+			if got := f.sender.subtypes(); len(got) != 1 || got[0] != MessageSubtypeWorkUpdated {
+				t.Errorf("sent %v, want one work_updated", got)
+			}
+			if f.pending(t, story.ID) {
+				t.Error("the delivered change is still pending")
+			}
+		})
+	}
+}
+
+// claimsRefused reports each claim the engine finds already out, so a test
+// can let the claim's holder go only once a change's own delivery has given up
+// on it — otherwise that delivery may simply run after the settle and send the
+// change itself, and the chase is never exercised.
+type claimsRefused struct {
+	Store
+	refused chan struct{}
+}
+
+func spyOnRefusedClaims(f *engineFixture) <-chan struct{} {
+	spy := &claimsRefused{Store: f.engine.store, refused: make(chan struct{}, 8)}
+	f.engine.store = spy
+	return spy.refused
+}
+
+func (s *claimsRefused) ClaimPendingUpdates(ctx context.Context, id string) (PendingUpdates, bool, error) {
+	u, ok, err := s.Store.ClaimPendingUpdates(ctx, id)
+	if errors.Is(err, ErrUpdatesInFlight) {
+		s.refused <- struct{}{}
+	}
+	return u, ok, err
+}
+
+// A change made while a notice is on its way finds the claim taken and sends
+// nothing itself; the notice's holder sends it once its own has gone.
+func TestEngine_SendsAChangeMadeDuringADeliveryAfterIt(t *testing.T) {
+	f := newEngineFixture(t)
+	refused := spyOnRefusedClaims(f)
+	sender := &blockingSender{entered: make(chan struct{}), release: make(chan struct{})}
+	f.engine.SetSender(sender)
+	story := f.startedStory(t, "sess-1")
+	f.turns.run("sess-1")
+
+	notifiedComment(t, f.store, story.ID, "comment-alpha")
+	<-sender.entered
+	notifiedComment(t, f.store, story.ID, "comment-beta")
+	<-refused
+	close(sender.release)
+	waitFor(t, func() bool { return sender.count() == 2 })
+	f.drain()
+
+	got := sender.contents()
+	if len(got) != 2 || !strings.Contains(got[1], "comment-beta") || strings.Contains(got[1], "comment-alpha") {
+		t.Errorf("sent %q, want the second notice to carry only the second change", got)
+	}
+	if f.pending(t, story.ID) {
+		t.Error("the chased change is still pending")
+	}
+}
+
+// startDuring runs during in the middle of a kickoff.
+type startDuring func()
+
+func (s startDuring) HandleWorkStart(context.Context, Work, *PendingUpdates) error {
+	s()
+	return nil
+}
+
+// A change made while a restart's message is on its way is sent after it,
+// not held for the end of the turn that message starts.
+func TestEngine_SendsAChangeMadeDuringARestartAfterIt(t *testing.T) {
+	f := newEngineFixture(t)
+	refused := spyOnRefusedClaims(f)
+	story := f.startedStory(t, "sess-1")
+	if err := f.store.Stop(context.Background(), story.ID); err != nil {
+		t.Fatal(err)
+	}
+	notifiedComment(t, f.store, story.ID, "carried by the restart")
+
+	ops := NewOperations(f.store, startDuring(func() {
+		notifiedComment(t, f.store, story.ID, "made during the restart")
+		<-refused
+	}), f.engine, nil)
+	if _, err := ops.StartWork(context.Background(), story.ID, nil); err != nil {
+		t.Fatalf("StartWork: %v", err)
+	}
+	waitFor(t, func() bool { return f.sender.count() > 0 })
+	f.drain()
+
+	got := f.sender.contents()
+	if len(got) != 1 || !strings.Contains(got[0], "made during the restart") || strings.Contains(got[0], "carried by the restart") {
+		t.Errorf("sent %q, want one notice of the change made during the restart", got)
+	}
+}
+
+// A person's message waking a stopped work starts a turn, and that turn is
+// told what changed while the work was stopped.
+func TestEngine_TellsAWorkWokenByAPersonWhatChangedWhileStopped(t *testing.T) {
+	f := newEngineFixture(t)
+	story := f.startedStory(t, "sess-1")
+	if err := f.store.Stop(context.Background(), story.ID); err != nil {
+		t.Fatal(err)
+	}
+	notifiedComment(t, f.store, story.ID, "do it differently")
+	f.turns.run("sess-1")
+
+	f.engine.HandleUserMessage("sess-1")
+	waitFor(t, func() bool { return f.sender.count() > 0 })
+	f.drain()
+
+	if got := f.sender.subtypes(); len(got) != 1 || got[0] != MessageSubtypeWorkUpdated {
+		t.Errorf("sent %v, want one work_updated", got)
+	}
+}
+
+// settlingEndings is an EndingSource with a fixed answer.
+type settlingEndings bool
+
+func (s settlingEndings) EndingSettling(string, string) bool { return bool(s) }
+
+// An ending that stops the work is not acted on until it has settled and been
+// announced, and a notice sent before then would open a turn that cancels it —
+// a user's Stop undone. Such an ending is not told into, however old, while
+// the settler still holds it; one it no longer holds — a session a server
+// restart left aborted, kept active for its questions — is.
+func TestEngine_DoesNotTellASessionWhoseStoppingEndingIsSettling(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		kind session.BlockerKind
-		told bool
+		name     string
+		outcome  session.TurnOutcome
+		age      time.Duration
+		settling bool
+		told     bool
 	}{
-		{"permission request", session.BlockerPermission, false},
-		{"background work", session.BlockerBackground, true},
+		{"aborted just now", session.OutcomeAborted, 0, false, false},
+		{"auth failed just now", session.OutcomeAuthFailed, 0, false, false},
+		{"aborted, still being announced", session.OutcomeAborted, time.Hour, true, false},
+		{"aborted and acted on", session.OutcomeAborted, time.Hour, false, true},
+		{"completed, still settling", session.OutcomeCompleted, 0, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newEngineFixture(t)
 			story := f.startedStory(t, "sess-1")
-			f.engine.SetTurnSource(fixedTurn{sessionID: "sess-1", turn: session.TurnState{
-				Phase: session.PhaseBlocked, Open: true, Blockers: []session.Blocker{{Kind: tc.kind}},
+			f.engine.SetTurnSource(&settableTurn{sessionID: "sess-1", turn: session.TurnState{
+				Phase: session.PhaseIdle, LastOutcome: tc.outcome, Since: time.Now().Add(-tc.age),
 			}})
+			f.engine.SetEndingSource(settlingEndings(tc.settling))
 
 			notifiedComment(t, f.store, story.ID, "c")
 			if tc.told {
 				waitFor(t, func() bool { return f.sender.count() > 0 })
+			} else {
+				waitFor(t, func() bool { return f.markedForRetry("sess-1") })
 			}
 			f.drain()
 
 			if told := f.sender.count() > 0; told != tc.told {
 				t.Errorf("told = %v, want %v", told, tc.told)
 			}
-			if f.pending(t, story.ID) == tc.told {
-				t.Errorf("pending = %v, want %v", !tc.told, !tc.told)
+		})
+	}
+}
+
+// A notice steered into a turn may not have been read when that turn is
+// aborted — a Stop throws away what Claude has not folded in yet — so its
+// changes are put back, as they were, for the restart to carry. A turn that
+// ended otherwise read them.
+func TestEngine_PutsBackChangesSteeredIntoAnAbortedTurn(t *testing.T) {
+	for _, tc := range []struct {
+		outcome  session.TurnOutcome
+		restored bool
+	}{
+		{session.OutcomeAborted, true},
+		{session.OutcomeCompleted, false},
+	} {
+		t.Run(string(tc.outcome), func(t *testing.T) {
+			f := newEngineFixture(t)
+			story := f.startedStory(t, "sess-1")
+			turns := &settableTurn{sessionID: "sess-1", turn: session.TurnState{Phase: session.PhaseRunning, Open: true}}
+			f.engine.SetTurnSource(turns)
+
+			c := notifiedComment(t, f.store, story.ID, "c")
+			waitFor(t, func() bool { return f.sender.count() > 0 })
+			waitFor(t, func() bool { return !f.pending(t, story.ID) })
+
+			turns.set(session.TurnState{Phase: session.PhaseIdle, LastOutcome: tc.outcome, Since: time.Now()})
+			f.engine.HandleTurnChanged("sess-1")
+			f.drain()
+
+			if got := f.pending(t, story.ID); got != tc.restored {
+				t.Fatalf("pending = %v, want %v", got, tc.restored)
+			}
+			if !tc.restored {
+				return
+			}
+			u, ok, err := f.store.ClaimPendingUpdates(context.Background(), story.ID)
+			if err != nil || !ok {
+				t.Fatalf("ClaimPendingUpdates: ok=%v err=%v", ok, err)
+			}
+			if len(u.Comments) != 1 || u.Comments[0].ID != c.ID || u.Comments[0].Edited {
+				t.Errorf("put back %+v, want the comment as new again", u.Comments)
+			}
+			if f.sender.count() != 1 {
+				t.Errorf("sent %v, want nothing into the ending being settled", f.sender.subtypes())
 			}
 		})
 	}

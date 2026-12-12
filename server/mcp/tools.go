@@ -24,8 +24,8 @@ var notifyProperty = propertySchema{
 	Description: "Whether to tell the agent running this work about this change. " +
 		"Set true when the change is meant to alter what that agent does — an instruction, a correction, a changed requirement. " +
 		"Set false for a record — progress notes, intermediate results, a report back to your story — which is read when someone needs it. " +
-		"If the work is active, its agent receives the change at once when idle, or when its current turn ends, and several notified changes made during one turn arrive together; " +
-		"if it is not active, it receives them when it is next started, restarted or reopened. " +
+		"If the work is active, its agent receives the change at once, even in the middle of a turn — unless that turn is waiting on a permission request, in which case it arrives as soon as the request is answered; " +
+		"if it is not active, it receives them when it is next started, restarted or reopened, or at once if a person's message or answer wakes it. " +
 		"You cannot notify the work you are running yourself.",
 }
 

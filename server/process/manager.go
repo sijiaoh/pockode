@@ -343,9 +343,10 @@ func (m *Manager) SetPermissionRouter(router PermissionRouter) {
 // SetOnTurnChanged names what to tell whenever a session's turn changes — a
 // request answered, withdrawn or expired among it — for whoever holds on to
 // a request beyond the process and has to let go of it once it is over (the
-// permission reviewer's timers). The raw change, unsettled; it runs on the
-// goroutine that changed the turn and must not block. Set before any process
-// starts.
+// permission reviewer's timers), or has something to send that the request
+// was refusing (the work engine's notified changes). The raw change,
+// unsettled; it runs on the goroutine that changed the turn and must not
+// block. Set before any process starts.
 func (m *Manager) SetOnTurnChanged(fn func(sessionID string)) {
 	m.onTurnChanged = fn
 }
@@ -355,6 +356,13 @@ func (m *Manager) SetOnTurnChanged(fn func(sessionID string)) {
 // see session.TurnSettler for why anything acting on a turn ending needs it.
 func (m *Manager) SetOnTurnEnded(fn func(session.TurnEnd)) {
 	m.settler.SetListener(fn)
+}
+
+// EndingSettling reports whether an ending of sessionID's turn has not been
+// fully acted on yet: still held back, or being announced
+// (session.TurnSettler.Settling).
+func (m *Manager) EndingSettling(sessionID string) bool {
+	return m.settler.Settling(sessionID)
 }
 
 func (m *Manager) emitStateChange(sessionID string, state ProcessState) {

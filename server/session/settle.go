@@ -46,7 +46,7 @@ type TurnSettler struct {
 
 	mu      sync.Mutex
 	notify  func(TurnEnd)
-	pending map[string]pendingEnd
+	pending map[string]*pendingEnd
 	stopped bool
 }
 
@@ -61,7 +61,7 @@ type pendingEnd struct {
 }
 
 func NewTurnSettler(delay time.Duration) *TurnSettler {
-	return &TurnSettler{delay: delay, pending: make(map[string]pendingEnd)}
+	return &TurnSettler{delay: delay, pending: make(map[string]*pendingEnd)}
 }
 
 // SetListener names what to tell when a turn has settled. One listener: two
@@ -95,10 +95,9 @@ func (s *TurnSettler) Observe(sessionID string, transition TurnTransition) {
 	// Replaced rather than left alone: the newest ending is the one that
 	// describes the session, and its outcome may differ from the one before it.
 	s.cancelLocked(sessionID)
-	s.pending[sessionID] = pendingEnd{
-		end:   TurnEnd{SessionID: sessionID, Outcome: transition.State.LastOutcome},
-		timer: time.AfterFunc(s.delay, func() { s.fire(sessionID) }),
-	}
+	waiting := &pendingEnd{end: TurnEnd{SessionID: sessionID, Outcome: transition.State.LastOutcome}}
+	waiting.timer = time.AfterFunc(s.delay, func() { s.fire(sessionID, waiting) })
+	s.pending[sessionID] = waiting
 }
 
 // OnSessionChange implements OnChangeListener: a deleted session has no ending
@@ -127,24 +126,42 @@ func (s *TurnSettler) Stop() {
 	}
 }
 
-func (s *TurnSettler) fire(sessionID string) {
+func (s *TurnSettler) fire(sessionID string, waiting *pendingEnd) {
 	s.mu.Lock()
 	// The timer may have fired while Observe or Stop was taking the lock to
-	// cancel it, so the entry — not the timer — is what says this announcement
-	// is still wanted, and what says which ending it is about.
-	waiting, wanted := s.pending[sessionID]
-	if !wanted || s.stopped {
+	// cancel or replace it, so the entry — not the timer — is what says this
+	// announcement is still wanted: only while it is still this timer's own.
+	if s.pending[sessionID] != waiting || s.stopped {
 		s.mu.Unlock()
 		return
 	}
-	delete(s.pending, sessionID)
-	end := waiting.end
 	notify := s.notify
 	s.mu.Unlock()
 
 	// Outside the lock: a listener is free to do real work, and Observe keeps
-	// arriving from the event streams while it does.
-	notify(end)
+	// arriving from the event streams while it does. The entry stays until
+	// the listener returns, so Settling still answers yes while the ending is
+	// being acted on; an Observe meanwhile replaces or cancels it as ever, and
+	// only this ending's own entry is removed afterwards.
+	notify(waiting.end)
+
+	s.mu.Lock()
+	if s.pending[sessionID] == waiting {
+		delete(s.pending, sessionID)
+	}
+	s.mu.Unlock()
+}
+
+// Settling reports whether an ending of sessionID is being held back or is
+// being announced right now — one the listener has not finished acting on. A
+// message sent into the session meanwhile would open a turn that cancels it
+// (see Observe), which is what a sender that must not undo a stop asks this
+// for.
+func (s *TurnSettler) Settling(sessionID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.pending[sessionID]
+	return ok
 }
 
 func (s *TurnSettler) cancelLocked(sessionID string) {
@@ -162,5 +179,8 @@ func (s *TurnSettler) waitingOn(sessionID string) (TurnEnd, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	waiting, ok := s.pending[sessionID]
-	return waiting.end, ok
+	if !ok {
+		return TurnEnd{}, false
+	}
+	return waiting.end, true
 }
