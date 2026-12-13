@@ -822,6 +822,15 @@ diagnostic in CI, push a scratch branch with a throwaway workflow that triggers
 on push to it — `workflow_dispatch` only reaches workflows that already exist on
 `main` — and loop the file there; delete the branch afterwards.
 
+**Red on a dependency bump: check its base before the bump.** A PR's checks
+run on its merge with `main` as `main` stood at the PR's last push, and
+re-running them re-runs that same merge commit — so a Renovate PR left
+untouched keeps failing on a race `main` has fixed since.
+The Playwright 1.66 PR failed with exactly the `ShellHistory` race above, and
+so had `main`'s own run at that base, still on 1.65.2. Look up `main`'s run at
+the PR's base first: if it is the same red, the bump is not the cause — rebase
+the PR, or merge it into a branch from current `main` and test there.
+
 ## Shell: a suite neither entry point runs
 
 `go test ./...` and `pnpm run test` do not reach every test in the repository.
