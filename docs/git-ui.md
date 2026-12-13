@@ -679,8 +679,10 @@ Shape and colour live in `ui/BadgeCount`: the same `th-accent` fill and the same
 corner of the same icon box as the plain `ui/BadgeDot` on the Sessions and
 Files tabs, so the two read as one family
 ([sidebar-ui.md](sidebar-ui.md#visual-weight)). Named rather than said as
-"the other tabs": the Project tab's badge is the one exception, and it is
-`th-warning` ([lifecycle-ui.md §4](lifecycle-ui.md#4-attention-dots)).
+"the other tabs": the Project tab's dot is the one exception, `th-warning` and
+at the icon's top-left, so that its own active-work count — this same pill — can
+stand at the top-right beside it
+([lifecycle-ui.md §4](lifecycle-ui.md#4-attention-dots)).
 
 The badge rides in the sidebar's tab bar, so it is visible exactly when that bar
 is: a closed drawer or a collapsed column takes the whole bar with it. The

@@ -322,7 +322,7 @@ the glyph and the dot.
 |---|---|---|
 | `ActivityIcon` | glyph only, `size-3.5` (`size-3` at `sm`) | work rows, session rows, group headers |
 | `ActivityBadge` | pill: glyph + label | the work detail heading, which is the one surface with room for the word |
-| `ActivityDot` | 8px dot, warning, `aria-hidden` | the Project tab's panel (§4); the tab's own badge is a `BadgeDot` in the same hue |
+| `ActivityDot` | 8px dot, warning, `aria-hidden` | the Project tab's panel (§4); the tab's own dot is a `BadgeDot` in the same hue |
 
 `ActivityBadge` keeps `StatusBadge`'s existing shape — hue on the border, tint
 behind it, label in a text colour that passes AA — including its reasoning about
@@ -921,7 +921,7 @@ or collapsed the tab bar is off screen too, so the header button that brings it
 back carries the bit a step further out — in this hue, outranking the accent of
 the other tabs it also stands for. None of them derives the bit for itself:
 the `Stories` entry reads `useWorkNeedsAttention` (`workStore.ts`), the
-`Schedules` entry `useScheduleNeedsAttention`, and the tab badge and the header
+`Schedules` entry `useScheduleNeedsAttention`, and the tab's dot and the header
 button their OR, `useProjectNeedsAttention` (both in `scheduleStore.ts`, by way
 of `useSidebarAttention`) — which is where the rule lives so that no call site
 can restate it, following `isWorktreeBound`
@@ -929,26 +929,44 @@ can restate it, following `isWorktreeBound`
 A second copy of *is anyone waiting on me* is a copy that can disagree, and what
 the user would see is a badge for a dot that is not there.
 
-**The badge wears warning, not the accent the other tabs' badges use.** Accent
+**The tab's dot wears warning, not the accent the other tabs' dots use.** Accent
 on that tab bar already means *something arrived here*
-([sidebar-ui.md § Visual weight](sidebar-ui.md#visual-weight)); this badge means a
+([sidebar-ui.md § Visual weight](sidebar-ui.md#visual-weight)); this dot means a
 person is being waited on, and it stands for a dot a few pixels away that is
 already warning. One hue per meaning is the rule this section opens with, and
 two hues for one meaning, side by side, is the thing it forbids.
 
+**The tab also carries a count of active works, beside the dot and never over
+it.** It is the number of stories and tasks whose `status` is `active` — the
+works Pockode is driving — taken over the whole `Current` segment the dot
+reads (below; `useActiveWorkCount`), and drawn as the Git tab's accent
+`BadgeCount` pill at the icon's top-right. Status rather than activity, because a turn's phase moves
+every few seconds and the list's grouping refuses it for the same reason
+(§6.1); a story on `waiting_children` counts alongside its active tasks. Jobs
+do not count: the work list never carries them, so a job in the number is one
+the user cannot find under Stories. Because the pill takes the top-right, this
+tab's dot sits at the **top-left**, whether or not the count is up — neither
+badge moves when the other comes or goes, and neither covers the other. The
+pill is `aria-hidden`; the tab's name says both, as `Project, needs you, 3
+active works` (the dot's words are the list's own group heading, *Needs you*,
+and it is the one tab dot that is spoken, because it is owed an answer). The
+word is "active", not "running": `Running` already names an activity. Like
+Git's count, it stays off the header button that brings the sidebar back
+([responsive-ui.md](responsive-ui.md#at-expanded-the-column-collapses)).
+
 **The two dimensions are separate everywhere a user can act and joined only
-here.** A dot cannot be acted on — it says "look over there" — so it needs one
-bit, and splitting it into two dots would mean teaching two hues for one journey.
-Everywhere the user can actually do something, the activity and the count are
-drawn side by side, because what to do differs: allow or deny a command, or
-answer a question.
+in a dot.** A dot cannot be acted on — it says "look over there" — so it needs
+one bit, and splitting it into two dots would mean teaching two hues for one
+journey. Everywhere the user can actually do something, the activity and the
+question count are drawn side by side, because what to do differs: allow or deny
+a command, or answer a question.
 
 A work row carries **no** dot, and the story row's child rollup is gone with it
 ([project-ui.md §3](project-ui.md#3-the-row)). The list has no task rows
 either ([§2.2 there](project-ui.md#22-which-work-gets-a-row)), and putting a
 child's state back on its story's row was turned down there along with them. The
 Project tab's dot is untouched, because it is read when the list is *not* on
-screen — which is the whole reason it exists, and the reason the tab badge
+screen — which is the whole reason it exists, and the reason the tab's dot
 carries it one step further out.
 
 **"The list" the dot reads is the `Current` segment, which is more than its
@@ -1513,5 +1531,6 @@ controls are what they will land on:
 | `web/src/components/Project/WorkPrimaryAction.tsx` | new — the four-status table and the Stop confirmation. The row renders it; the action bar writes its own labelled button from the same hook and tables, which is why this has no labelled form of its own. It absorbs `WorkListOverlay`'s exported `StartButton`, which was the second answer to "which button does this row get" |
 | `web/src/components/Project/StepList.tsx` | §6.3 |
 | `web/src/components/Project/ProjectTab.tsx` | one dot per entry, from `useWorkNeedsAttention` (`workStore.ts`) and `useScheduleNeedsAttention` (`scheduleStore.ts`) — the two halves of the bit `SessionSidebar` badges the tab itself with (§4) |
+| `web/src/hooks/useActiveWorkCount.ts` | the tab's active-work count and its spoken words; `SessionSidebar` puts it beside the dot, which `TabbedSidebar`'s `badgeCorner` moves to the top-left (§4) |
 | `web/src/utils/systemMessage.ts` | the `wait_stranded` work event (§7.2), laid out like `child_done` |
 | `web/src/types/{message,work}.ts` | `turn`; `status` / `activity` / `wait`; `unanswered_questions`, `PendingQuestion`; `watching`, `WatchedStory`, `Work.watcher` |

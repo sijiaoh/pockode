@@ -8,6 +8,10 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invalidateGitQueries } from "../../hooks/gitQueries";
 import {
+	describeActiveWorkCount,
+	useActiveWorkCount,
+} from "../../hooks/useActiveWorkCount";
+import {
 	describeChangeCount,
 	useGitChangeCount,
 } from "../../hooks/useGitChangeCount";
@@ -153,6 +157,20 @@ function SessionSidebar({
 		[gitChangeCount],
 	);
 
+	// Not on the header button's dot, as Git's is not: it is state, not
+	// something that happened.
+	const activeWorkCount = useActiveWorkCount();
+	const activeWorkBadge = useMemo(
+		() =>
+			activeWorkCount
+				? {
+						value: activeWorkCount,
+						label: describeActiveWorkCount(activeWorkCount),
+					}
+				: undefined,
+		[activeWorkCount],
+	);
+
 	const tabs: TabConfig[] = useMemo(
 		() => [
 			{
@@ -186,6 +204,13 @@ function SessionSidebar({
 				// is being waited on, and it wears the same hue as the dot it stands
 				// for inside the tab (docs/lifecycle-ui.md §4).
 				badgeTone: "attention",
+				// Spoken because it is the one badge a user is owed an answer
+				// for; the words are the list's own group heading.
+				badgeLabel: "needs you",
+				// Top-left whether or not the count is up, so neither badge
+				// moves when the other comes or goes.
+				badgeCorner: "top-left",
+				countBadge: activeWorkBadge,
 			},
 		],
 		[
@@ -194,6 +219,7 @@ function SessionSidebar({
 			isGitRepo,
 			gitCountBadge,
 			projectNeedsAttention,
+			activeWorkBadge,
 		],
 	);
 

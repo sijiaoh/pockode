@@ -54,6 +54,12 @@ is an *absence* of a signal, so a user is told there is nothing to do by a list
 that simply has not been read that far. **Nothing that says "how many" or "is
 there any" may be derived from a page.**
 
+The Project tab's count of active works (lifecycle-ui.md §4) is one more of
+these: `useActiveWorkCount` reads it off the same whole `Current` segment, never
+off a page, and shares the dot's one accepted gap — an active task under a story
+the *Stopped* / *Not running* cap held back is not counted until "Show earlier
+work" fetches it.
+
 This is the constraint that decides §4: the part of the work list those signals
 are read from is not paged at all.
 
