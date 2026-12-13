@@ -270,7 +270,7 @@ export const useWorkStore = create<WorkStore>((set, get) => ({
  * Whether any work in the `Current` segment is waiting on the user
  * (docs/lifecycle-ui.md §4).
  *
- * One bit, read in two places — the Project tab's badge in the tab bar and the
+ * One bit, read in two places — the Project tab's dot in the tab bar and the
  * dot inside the panel — and so it lives here rather than in either of them: a
  * second copy of "is anyone waiting on me" is a copy that can disagree, and the
  * user would see a badge for a dot that is not there.

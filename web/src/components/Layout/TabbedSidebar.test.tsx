@@ -145,6 +145,38 @@ describe("TabbedSidebar", () => {
 		expect(screen.getByRole("tab", { name: "Git" })).toBeInTheDocument();
 	});
 
+	it("speaks the dot's label only while the dot is lit, before the count", () => {
+		const renderTab = (showBadge: boolean) => (
+			<TabbedSidebar
+				isOpen={true}
+				onClose={() => {}}
+				tabs={[
+					{
+						id: "project",
+						label: "Project",
+						icon: Folder,
+						showBadge,
+						badgeLabel: "needs you",
+						countBadge: { value: 2, label: "2 active works" },
+					},
+				]}
+				defaultTab="project"
+				isExpanded={true}
+			>
+				<div />
+			</TabbedSidebar>
+		);
+		const { rerender } = render(renderTab(true));
+		expect(screen.getByRole("tab")).toHaveAccessibleName(
+			"Project, needs you, 2 active works",
+		);
+
+		rerender(renderTab(false));
+		expect(screen.getByRole("tab")).toHaveAccessibleName(
+			"Project, 2 active works",
+		);
+	});
+
 	it("falls back to the default tab when the open one is taken away, and stays there when it returns", () => {
 		const sessions: TabConfig = {
 			id: "sessions",

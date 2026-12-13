@@ -11,16 +11,47 @@ export interface TabConfig {
 	showBadge?: boolean;
 	/**
 	 * What that dot is saying, when it is not the usual "something arrived
-	 * here". Left out by every tab but the one whose badge means a person is
+	 * here". Left out by every tab but the one whose dot means a person is
 	 * being waited on (docs/lifecycle-ui.md §4).
 	 */
 	badgeTone?: BadgeDotTone;
 	/**
+	 * What the dot says, spoken after the tab label while it is lit. Left out
+	 * by the news dots, which a user loses nothing by missing; given by the one
+	 * that means a person is being waited on, which a screen-reader user would
+	 * otherwise never hear about.
+	 */
+	badgeLabel?: string;
+	/**
+	 * Which corner of the icon the dot sits at. A tab that can carry a count
+	 * too puts the dot at `top-left`, always — the pill takes the top-right,
+	 * and a dot that moved whenever the count came or went would read as a
+	 * change.
+	 */
+	badgeCorner?: BadgeCorner;
+	/**
 	 * Number badge plus what the number means, spoken after the tab label.
-	 * Left out entirely while there is no number to show. A tab wants one badge
-	 * or the other — a dot and a pill would land on top of each other.
+	 * Left out entirely while there is no number to show.
 	 */
 	countBadge?: { value: number; label: string };
+}
+
+export type BadgeCorner = "top-left" | "top-right";
+
+const DOT_CORNER_CLASS: Record<BadgeCorner, string> = {
+	"top-left": "-top-0.5 -left-0.5",
+	"top-right": "-top-0.5 -right-0.5",
+};
+
+/** The tab's accessible name: its label, then whatever its badges say. */
+function tabName(tab: TabConfig): string {
+	return [
+		tab.label,
+		tab.showBadge ? tab.badgeLabel : undefined,
+		tab.countBadge?.label,
+	]
+		.filter(Boolean)
+		.join(", ");
 }
 
 /** A request to select `tab`; a new `request` number is a new request. */
@@ -168,11 +199,7 @@ function TabbedSidebar({
 										? "border-th-accent text-th-accent"
 										: "border-transparent text-th-text-muted hover:text-th-text-primary"
 								}`}
-								aria-label={
-									tab.countBadge
-										? `${tab.label}, ${tab.countBadge.label}`
-										: tab.label
-								}
+								aria-label={tabName(tab)}
 							>
 								{/* Both badges anchor to the 20px icon box, not to the tab:
 								    a pill that widens with its digits would drift if it were
@@ -182,7 +209,7 @@ function TabbedSidebar({
 									<BadgeDot
 										show={!!tab.showBadge}
 										tone={tab.badgeTone}
-										className="-top-0.5 -right-0.5"
+										className={DOT_CORNER_CLASS[tab.badgeCorner ?? "top-right"]}
 									/>
 									<BadgeCount
 										count={tab.countBadge?.value}

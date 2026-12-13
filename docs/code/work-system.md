@@ -2343,7 +2343,7 @@ The split decides where each surface reads from:
   page. The cost is a few extra rows on every detail notification, bounded by
   one story's task count.
 - **The list side never wanted the dropped fields.** `WorkListOverlay`,
-  `useWorkNeedsAttention` (the Stories entry's dot, and half of the Project tab's badge and the header's sidebar button),
+  `useWorkNeedsAttention` (the Stories entry's dot, and half of the Project tab's dot and the header's sidebar button),
   `WorktreeBadge` / `isWorktreeBound` and the session row's wait lookup read
   none of them, which is why narrowing the store changed no behaviour.
 

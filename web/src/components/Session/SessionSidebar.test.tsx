@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Activity } from "../../lib/activity";
@@ -166,13 +166,19 @@ function renderSidebar(onClose: () => void, options?: RenderOptions) {
 	};
 }
 
+/** A tab found by its label alone, whatever its badges add to its name. */
+function tabNamed(label: string): HTMLElement {
+	return screen.getByRole("tab", { name: new RegExp(`^${label}(,|$)`) });
+}
+
 /**
- * The dot a tab is badged with, which has nothing else to name it: it is
- * `aria-hidden` and carries no text. Nested, because the tab button wraps its
- * icon in the span the badges anchor to.
+ * The dot a tab is badged with, which has nothing else to name it: it carries
+ * no text. Nested, because the tab button wraps its icon in the span the
+ * badges anchor to; not `aria-hidden`, which is how it differs from the count
+ * pill beside it.
  */
 function tabBadge(label: string): Element | null {
-	return screen.getByLabelText(label).querySelector("span > span");
+	return tabNamed(label).querySelector("span > span:not([aria-hidden])");
 }
 
 // Module-level, so every case states the count it is about rather than
@@ -501,6 +507,76 @@ describe("the Project tab's attention badge", () => {
 		renderSidebar(vi.fn());
 
 		expect(tabBadge("Project")).toBeNull();
+	});
+});
+
+describe("the Project tab's active count", () => {
+	const work = (overrides: Partial<WorkListItem>): WorkListItem => ({
+		id: "w1",
+		type: "task",
+		title: "Rewire the lifecycle",
+		status: "active",
+		activity: "running",
+		updated_at: "2026-03-04T00:00:00Z",
+		...overrides,
+	});
+
+	it("speaks the count with the tab and keeps up as works start and stop", () => {
+		useWorkStore.getState().setWorks([work({ id: "s1", type: "story" })]);
+		renderSidebar(vi.fn());
+		expect(tabNamed("Project")).toHaveAccessibleName("Project, 1 active work");
+
+		act(() =>
+			useWorkStore
+				.getState()
+				.updateWorks((works) => [...works, work({ id: "t1" })]),
+		);
+		expect(tabNamed("Project")).toHaveAccessibleName("Project, 2 active works");
+		expect(tabNamed("Project")).toHaveTextContent("2");
+
+		act(() =>
+			useWorkStore
+				.getState()
+				.updateWorks((works) =>
+					works.map((w) => ({ ...w, status: "closed", activity: "closed" })),
+				),
+		);
+		// No "0": nothing to report reads as no badge.
+		expect(tabNamed("Project")).toHaveAccessibleName("Project");
+		expect(tabNamed("Project")).toHaveTextContent("");
+	});
+
+	it("stands beside the attention dot rather than over it", () => {
+		useWorkStore
+			.getState()
+			.setWorks([
+				work({ id: "t1", activity: "needs_permission" }),
+				work({ id: "t2" }),
+			]);
+
+		renderSidebar(vi.fn());
+
+		const tab = tabNamed("Project");
+		expect(tab).toHaveAccessibleName("Project, needs you, 2 active works");
+		expect(tab).toHaveTextContent("2");
+		expect(tabBadge("Project")).toHaveClass("bg-th-warning");
+	});
+
+	it("leaves the dot spoken on its own while nothing is active", () => {
+		// A stopped work with a question nobody answered: waiting on the user,
+		// but not being driven.
+		useWorkStore.getState().setWorks([
+			work({
+				status: "stopped",
+				activity: "stopped",
+				unanswered_questions: 1,
+			}),
+		]);
+
+		renderSidebar(vi.fn());
+
+		expect(tabNamed("Project")).toHaveAccessibleName("Project, needs you");
+		expect(tabBadge("Project")).toHaveClass("bg-th-warning");
 	});
 });
 

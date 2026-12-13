@@ -11,7 +11,7 @@ export interface SidebarAttention {
 	 * one, so this is the only sign an upload is still running or has failed.
 	 */
 	uploadActivity: boolean;
-	/** Stories or schedules waiting on the user: the Project tab's badge. */
+	/** Stories or schedules waiting on the user: the Project tab's dot. */
 	projectNeedsAttention: boolean;
 	/** Whether the button that brings the sidebar back should wear a dot. */
 	show: boolean;
