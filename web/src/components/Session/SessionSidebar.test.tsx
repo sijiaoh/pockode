@@ -510,10 +510,10 @@ describe("the Project tab's attention badge", () => {
 	});
 });
 
-describe("the Project tab's active count", () => {
+describe("the Project tab's active story count", () => {
 	const work = (overrides: Partial<WorkListItem>): WorkListItem => ({
 		id: "w1",
-		type: "task",
+		type: "story",
 		title: "Rewire the lifecycle",
 		status: "active",
 		activity: "running",
@@ -521,17 +521,30 @@ describe("the Project tab's active count", () => {
 		...overrides,
 	});
 
-	it("speaks the count with the tab and keeps up as works start and stop", () => {
-		useWorkStore.getState().setWorks([work({ id: "s1", type: "story" })]);
+	it("speaks the count with the tab and keeps up as stories start and stop, whatever their tasks do", () => {
+		useWorkStore.getState().setWorks([work({ id: "s1" })]);
 		renderSidebar(vi.fn());
-		expect(tabNamed("Project")).toHaveAccessibleName("Project, 1 active work");
+		expect(tabNamed("Project")).toHaveAccessibleName("Project, 1 active story");
 
 		act(() =>
 			useWorkStore
 				.getState()
-				.updateWorks((works) => [...works, work({ id: "t1" })]),
+				.updateWorks((works) => [
+					...works,
+					work({ id: "t1", type: "task", story_id: "s1" }),
+					work({ id: "t2", type: "task", story_id: "s1" }),
+				]),
 		);
-		expect(tabNamed("Project")).toHaveAccessibleName("Project, 2 active works");
+		expect(tabNamed("Project")).toHaveAccessibleName("Project, 1 active story");
+
+		act(() =>
+			useWorkStore
+				.getState()
+				.updateWorks((works) => [...works, work({ id: "s2" })]),
+		);
+		expect(tabNamed("Project")).toHaveAccessibleName(
+			"Project, 2 active stories",
+		);
 		expect(tabNamed("Project")).toHaveTextContent("2");
 
 		act(() =>
@@ -550,20 +563,20 @@ describe("the Project tab's active count", () => {
 		useWorkStore
 			.getState()
 			.setWorks([
-				work({ id: "t1", activity: "needs_permission" }),
-				work({ id: "t2" }),
+				work({ id: "s1", activity: "needs_permission" }),
+				work({ id: "s2" }),
 			]);
 
 		renderSidebar(vi.fn());
 
 		const tab = tabNamed("Project");
-		expect(tab).toHaveAccessibleName("Project, needs you, 2 active works");
+		expect(tab).toHaveAccessibleName("Project, needs you, 2 active stories");
 		expect(tab).toHaveTextContent("2");
 		expect(tabBadge("Project")).toHaveClass("bg-th-warning");
 	});
 
 	it("leaves the dot spoken on its own while nothing is active", () => {
-		// A stopped work with a question nobody answered: waiting on the user,
+		// A stopped story with a question nobody answered: waiting on the user,
 		// but not being driven.
 		useWorkStore.getState().setWorks([
 			work({

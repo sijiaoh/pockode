@@ -205,7 +205,7 @@ dot is those dots seen from outside, and two copies of the rule could light one
 without the other. It is `warning` when a work is waiting on the user
 ([lifecycle-ui.md §4](lifecycle-ui.md#4-attention-dots)) and the accent
 otherwise. The counts stay out — the Git tab's changes and the Project tab's
-active works: they are state, not something that happened. Nothing is lit when
+active stories: they are state, not something that happened. Nothing is lit when
 an extension's `SidebarContent` replaces the tabs, since the dot would point at
 badges that are not there.
 

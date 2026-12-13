@@ -157,7 +157,7 @@ describe("TabbedSidebar", () => {
 						icon: Folder,
 						showBadge,
 						badgeLabel: "needs you",
-						countBadge: { value: 2, label: "2 active works" },
+						countBadge: { value: 2, label: "2 active stories" },
 					},
 				]}
 				defaultTab="project"
@@ -168,12 +168,12 @@ describe("TabbedSidebar", () => {
 		);
 		const { rerender } = render(renderTab(true));
 		expect(screen.getByRole("tab")).toHaveAccessibleName(
-			"Project, needs you, 2 active works",
+			"Project, needs you, 2 active stories",
 		);
 
 		rerender(renderTab(false));
 		expect(screen.getByRole("tab")).toHaveAccessibleName(
-			"Project, 2 active works",
+			"Project, 2 active stories",
 		);
 	});
 

@@ -8,9 +8,9 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invalidateGitQueries } from "../../hooks/gitQueries";
 import {
-	describeActiveWorkCount,
-	useActiveWorkCount,
-} from "../../hooks/useActiveWorkCount";
+	describeActiveStoryCount,
+	useActiveStoryCount,
+} from "../../hooks/useActiveStoryCount";
 import {
 	describeChangeCount,
 	useGitChangeCount,
@@ -159,16 +159,16 @@ function SessionSidebar({
 
 	// Not on the header button's dot, as Git's is not: it is state, not
 	// something that happened.
-	const activeWorkCount = useActiveWorkCount();
-	const activeWorkBadge = useMemo(
+	const activeStoryCount = useActiveStoryCount();
+	const activeStoryBadge = useMemo(
 		() =>
-			activeWorkCount
+			activeStoryCount
 				? {
-						value: activeWorkCount,
-						label: describeActiveWorkCount(activeWorkCount),
+						value: activeStoryCount,
+						label: describeActiveStoryCount(activeStoryCount),
 					}
 				: undefined,
-		[activeWorkCount],
+		[activeStoryCount],
 	);
 
 	const tabs: TabConfig[] = useMemo(
@@ -210,7 +210,7 @@ function SessionSidebar({
 				// Top-left whether or not the count is up, so neither badge
 				// moves when the other comes or goes.
 				badgeCorner: "top-left",
-				countBadge: activeWorkBadge,
+				countBadge: activeStoryBadge,
 			},
 		],
 		[
@@ -219,7 +219,7 @@ function SessionSidebar({
 			isGitRepo,
 			gitCountBadge,
 			projectNeedsAttention,
-			activeWorkBadge,
+			activeStoryBadge,
 		],
 	);
 
