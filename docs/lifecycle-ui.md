@@ -936,19 +936,25 @@ person is being waited on, and it stands for a dot a few pixels away that is
 already warning. One hue per meaning is the rule this section opens with, and
 two hues for one meaning, side by side, is the thing it forbids.
 
-**The tab also carries a count of active works, beside the dot and never over
-it.** It is the number of stories and tasks whose `status` is `active` — the
-works Pockode is driving — taken over the whole `Current` segment the dot
-reads (below; `useActiveWorkCount`), and drawn as the Git tab's accent
-`BadgeCount` pill at the icon's top-right. Status rather than activity, because a turn's phase moves
-every few seconds and the list's grouping refuses it for the same reason
-(§6.1); a story on `waiting_children` counts alongside its active tasks. Jobs
-do not count: the work list never carries them, so a job in the number is one
-the user cannot find under Stories. Because the pill takes the top-right, this
+**The tab also carries a count of active stories, beside the dot and never over
+it.** It is the number of stories whose `status` is `active` — the stories
+Pockode is driving — taken over the whole `Current` segment the dot reads
+(below; `useActiveStoryCount`), and drawn as the Git tab's accent `BadgeCount`
+pill at the icon's top-right. Stories only, because a user follows what is in
+progress story by story: a story running three tasks is one thing under way,
+and the list agrees — it draws one row for it and no task rows
+([project-ui.md §2.2](project-ui.md#22-which-work-gets-a-row)). Counting
+tasks too would put a number on the tab that the list never shows, and make it
+jump whenever a story fans out, though the user started nothing new. Jobs are
+left out by the same rule, and the work list does not carry them anyway. Status
+rather than activity, because a turn's phase moves every few seconds and the
+list's grouping refuses it for the same reason (§6.1); a story on
+`waiting_children` is still `active`, so a story waiting on its tasks still
+counts. Because the pill takes the top-right, this
 tab's dot sits at the **top-left**, whether or not the count is up — neither
 badge moves when the other comes or goes, and neither covers the other. The
 pill is `aria-hidden`; the tab's name says both, as `Project, needs you, 3
-active works` (the dot's words are the list's own group heading, *Needs you*,
+active stories` (the dot's words are the list's own group heading, *Needs you*,
 and it is the one tab dot that is spoken, because it is owed an answer). The
 word is "active", not "running": `Running` already names an activity. Like
 Git's count, it stays off the header button that brings the sidebar back
@@ -1531,6 +1537,6 @@ controls are what they will land on:
 | `web/src/components/Project/WorkPrimaryAction.tsx` | new — the four-status table and the Stop confirmation. The row renders it; the action bar writes its own labelled button from the same hook and tables, which is why this has no labelled form of its own. It absorbs `WorkListOverlay`'s exported `StartButton`, which was the second answer to "which button does this row get" |
 | `web/src/components/Project/StepList.tsx` | §6.3 |
 | `web/src/components/Project/ProjectTab.tsx` | one dot per entry, from `useWorkNeedsAttention` (`workStore.ts`) and `useScheduleNeedsAttention` (`scheduleStore.ts`) — the two halves of the bit `SessionSidebar` badges the tab itself with (§4) |
-| `web/src/hooks/useActiveWorkCount.ts` | the tab's active-work count and its spoken words; `SessionSidebar` puts it beside the dot, which `TabbedSidebar`'s `badgeCorner` moves to the top-left (§4) |
+| `web/src/hooks/useActiveStoryCount.ts` | the tab's active-story count and its spoken words; `SessionSidebar` puts it beside the dot, which `TabbedSidebar`'s `badgeCorner` moves to the top-left (§4) |
 | `web/src/utils/systemMessage.ts` | the `wait_stranded` work event (§7.2), laid out like `child_done` |
 | `web/src/types/{message,work}.ts` | `turn`; `status` / `activity` / `wait`; `unanswered_questions`, `PendingQuestion`; `watching`, `WatchedStory`, `Work.watcher` |

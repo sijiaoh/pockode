@@ -158,7 +158,7 @@ export interface Comment {
  * archive is fetched a page at a time (`work.list.archive`).
  *
  * `Current` itself is never paged: its group counts and the Project tab's
- * attention dot and active count are read off it, and an "is there any" asked of a page answers
+ * attention dot and active story count are read off it, and an "is there any" asked of a page answers
  * no for a list nobody has read that far (docs/list-paging-ui.md §2.1, §4.1).
  */
 export interface WorkListSubscribeResult {
