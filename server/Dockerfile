@@ -1,5 +1,5 @@
 # Stage 1: Build frontend
-FROM node:26.14.0-alpine AS frontend-builder
+FROM node:26.15.0-alpine AS frontend-builder
 
 WORKDIR /app
 
