@@ -51,6 +51,7 @@ describe("profile_id", () => {
 			statuses: [],
 			status: {},
 			profiles: [],
+			quota: {},
 		}));
 		return { request, get: () => ({ request }) as never };
 	}
@@ -65,12 +66,16 @@ describe("profile_id", () => {
 		await auth.cliAuthLogout("claude");
 		await profiles.cliProfileInspect("claude", "");
 		await profiles.cliProfileRemove("claude", "p1");
+		await auth.cliQuotaRead("codex", "");
+		await auth.cliQuotaRead("codex");
 
 		expect(long.request.mock.calls).toEqual([
 			["cli_auth.logout", { agent: "claude", profile_id: "" }],
 			["cli_auth.logout", { agent: "claude" }],
 			["cli_profile.inspect", { agent: "claude", profile_id: "" }],
 			["cli_profile.remove", { agent: "claude", profile_id: "p1" }],
+			["cli_quota.read", { agent: "codex", profile_id: "" }],
+			["cli_quota.read", { agent: "codex" }],
 		]);
 		expect(short.request).not.toHaveBeenCalled();
 	});

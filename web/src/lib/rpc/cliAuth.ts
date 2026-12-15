@@ -4,6 +4,7 @@ import type {
 	CliAuthStatus,
 	CliLogin,
 } from "../../types/cliAuth";
+import type { CliQuota, CliQuotaReadResult } from "../../types/cliQuota";
 import type { AgentType } from "../../types/settings";
 import { requireClient } from "./client";
 
@@ -34,6 +35,11 @@ export interface CliAuthActions {
 	) => Promise<CliLogin>;
 	cliLoginSubmitCode: (loginId: string, code: string) => Promise<CliLogin>;
 	cliLoginCancel: (loginId: string) => Promise<CliLogin>;
+	/**
+	 * The plan usage of one account. Never fails for a read that went wrong —
+	 * that is `unavailable` — only for an unknown agent or profile.
+	 */
+	cliQuotaRead: (agent: AgentType, profileId?: string) => Promise<CliQuota>;
 }
 
 /**
@@ -48,9 +54,9 @@ export function profileParam(profileId: string | undefined): {
 }
 
 /**
- * @param getLongClient Requester for `cli_auth.status` and `cli_auth.logout`,
- * which run the CLI while the client waits: up to 45s of the server's own
- * budget plus 20s queued behind another command on the same CLI
+ * @param getLongClient Requester for `cli_auth.status`, `cli_auth.logout` and
+ * `cli_quota.read`, which run the CLI while the client waits: up to 45s of the
+ * server's own budget plus 20s queued behind another command on the same CLI
  * (docs/code/cli-auth.md#timeouts). The default 30s would give up on a slow
  * Codex read the server is still going to answer. The `cli_auth.login.*`
  * methods run no CLI while waited on and keep the default.
@@ -75,6 +81,13 @@ export function createCliAuthActions(
 				getLongClient,
 			).request("cli_auth.logout", { agent, ...profileParam(profileId) });
 			return result.status;
+		},
+
+		cliQuotaRead: async (agent, profileId) => {
+			const result: CliQuotaReadResult = await requireClient(
+				getLongClient,
+			).request("cli_quota.read", { agent, ...profileParam(profileId) });
+			return result.quota;
 		},
 
 		cliLoginStart: async (agent, accountKind, profileId) => {

@@ -34,6 +34,7 @@ Pockode uses Zustand for state management, an item store and a pure presentation
 │  ├─ agentOptionsStore│ (one fetch per connection)           │   │
 │  ├─ settingsStore    │                                      │   │
 │  ├─ cliLoginStore    │ (status read, not pushed)            │   │
+│  ├─ cliQuotaStore    │ (follows cliLoginStore's reads)      │   │
 │  └─ authStore        │                                      │   │
 ├─────────────────────────────────────────────────────────────────┤
 │  Transport Layer                                                │
@@ -59,6 +60,7 @@ Pockode uses Zustand for state management, an item store and a pure presentation
 | agentOptionsStore | Selectable models and effort levels per agent | Fetched once per connection, not subscribed |
 | settingsStore | App settings, and why they are missing when they are | Holds the subscription's `refresh` too: the Retry is far below the hook that owns it |
 | cliLoginStore | Each AI CLI's sign-in status and update check on the server machine, and its latest sign-in flow and update or install ([cli-update.md](cli-update.md#the-web-client)) | Status is read on demand, never pushed ([why](cli-auth.md#no-subscription)); a flow outlives the sheet showing it. In memory only: a flow's link and codes are secrets |
+| cliQuotaStore | Each account's plan usage, as Settings → AI CLIs last read it ([cli-quota-ui.md](../cli-quota-ui.md#when-it-is-read)) | Filled only while that section follows the sign-in reads in cliLoginStore; a read outlives the sheet whose Refresh sent it |
 | authStore | The credential to connect with: the session token that survives a reload, or the password just typed | localStorage init; a leaf module written to by wsStore, never the other way round |
 | inputStore | The draft, per session: its text, the files picked for it with their uploads, and a prefill's one-shot reveal request (beside it, not in the state: the mounted composer's caret reader, for a prefill put in at the caret) | persist middleware for the text only — neither a `File` nor its `blob:` preview survives a reload. The files are here, not in the bar, because the bar is unmounted mid-draft and an upload outlives it. A surface outside the chat writes it only through `usePrefillComposer` ([why](../agent-handoff-ui.md#1-prefill-handoff)) |
 | questionDraftStore | What has been typed into each unanswered question, per session | persist middleware, plus a second map: what came out of storage waits there until the session's unanswered list vouches for it, so an answer to a withdrawn question can never reach the screen ([answering-ui.md §5](../answering-ui.md#5-drafts)) |

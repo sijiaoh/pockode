@@ -11,6 +11,11 @@ interface Props {
 	subtitle?: ReactNode;
 	/** At most one button. */
 	action?: ReactNode;
+	/**
+	 * A line under the row's own two, the width of its text and the action
+	 * beside them: a signed-in account's plan usage (`CliQuotaLine`).
+	 */
+	below?: ReactNode;
 	/** The row cannot act right now. */
 	dimmed?: boolean;
 	/**
@@ -34,7 +39,8 @@ export type CliRowState = Omit<Props, "notice" | "loadingLabel"> & {
  * (docs/cli-update-ui.md, "Where it lives"): the title and the subtitle are
  * always rendered and do not wrap, and the action sits beside them, so a value
  * arriving or a button appearing fills the box instead of reshaping the card.
- * Only an attention state adds height — `notice`, and a `wrap` title.
+ * Only an attention state adds height — `notice`, and a `wrap` title — and
+ * `below`, which is there for the whole of a state, not filled in later.
  */
 export default function CliRow({
 	icon,
@@ -42,6 +48,7 @@ export default function CliRow({
 	tag,
 	subtitle,
 	action,
+	below,
 	dimmed,
 	wrap,
 	loadingLabel,
@@ -106,6 +113,7 @@ export default function CliRow({
 					<div className="flex shrink-0 items-center gap-2">{action}</div>
 				)}
 			</div>
+			{!loading && below}
 			{notice}
 		</div>
 	);

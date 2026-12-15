@@ -6,6 +6,11 @@ import {
 	formatExactTokens,
 	totalTokens,
 } from "../../utils/tokens";
+import {
+	usageFillClass,
+	usageLevel,
+	usageTextClass,
+} from "../../utils/usageThreshold";
 import { PanelSection } from "../ui";
 
 interface Props {
@@ -13,22 +18,6 @@ interface Props {
 	usage?: SessionUsage;
 	/** A fork's counters start at zero, and the history above them does not. */
 	isForked: boolean;
-}
-
-/** Where the window has to be before its reading turns from a fact into a warning. */
-const WARNING_RATIO = 0.75;
-const ERROR_RATIO = 0.9;
-
-function contextColor(ratio: number): string {
-	if (ratio >= ERROR_RATIO) return "text-th-error";
-	if (ratio >= WARNING_RATIO) return "text-th-warning";
-	return "text-th-accent";
-}
-
-function contextFill(ratio: number): string {
-	if (ratio >= ERROR_RATIO) return "bg-th-error";
-	if (ratio >= WARNING_RATIO) return "bg-th-warning";
-	return "bg-th-accent";
 }
 
 function Note({ children }: { children: ReactNode }) {
@@ -98,7 +87,7 @@ function ContextBlock({ usage }: { usage: SessionUsage }) {
 			<Row
 				label="Context"
 				value={formatContextPercent(used, contextWindow)}
-				valueClass={contextColor(ratio)}
+				valueClass={usageTextClass(usageLevel(ratio))}
 			/>
 			{/* `progressbar`, not ARIA's `meter`: it is the role screen readers
 			    actually announce. The colour is never the only carrier — the
@@ -113,7 +102,7 @@ function ContextBlock({ usage }: { usage: SessionUsage }) {
 				aria-valuetext={spoken}
 			>
 				<div
-					className={`h-full rounded-full ${contextFill(ratio)}`}
+					className={`h-full rounded-full ${usageFillClass(usageLevel(ratio))}`}
 					style={{ width: `${Math.min(100, Math.max(0, ratio * 100))}%` }}
 				/>
 			</div>

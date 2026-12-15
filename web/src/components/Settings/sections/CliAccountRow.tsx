@@ -1,6 +1,7 @@
 import { AlertTriangle, Info } from "lucide-react";
 import { getAgentLabel } from "../../../lib/agentType";
 import { cliLoginActions } from "../../../lib/cliLoginStore";
+import { profileKey } from "../../../lib/cliProfiles";
 import type { CliAuthStatus } from "../../../types/cliAuth";
 import type { AgentType } from "../../../types/settings";
 import {
@@ -14,6 +15,7 @@ import {
 } from "../../CliLogin/loginParts";
 import { Spinner } from "../../ui";
 import Skeleton from "../../ui/Skeleton";
+import CliQuotaLine from "./CliQuotaLine";
 import CliRow, {
 	CliRowNotice,
 	Dot,
@@ -102,6 +104,7 @@ function accountState(props: Props): RowState {
 			...accountState({ ...props, updating: false }),
 			subtitle: "Wait for the update to finish.",
 			action: undefined,
+			below: undefined,
 			notice: undefined,
 		};
 	}
@@ -114,6 +117,12 @@ function accountState(props: Props): RowState {
 				icon: <Dot className="text-th-success" filled />,
 				title: "Signed in",
 				subtitle: accountSummary(status.account),
+				below: (
+					<CliQuotaLine
+						agent={agent}
+						profileId={profileKey(status.profile_id)}
+					/>
+				),
 				action: (
 					<button
 						type="button"

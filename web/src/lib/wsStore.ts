@@ -867,8 +867,8 @@ const CODEX_START_BUDGET_MS = 10000 + 45000;
 /**
  * Timeout for the RPCs that are given room to wait out an agent CLI start:
  * `chat.message` and `work.start`. `cli_auth.status`, `cli_auth.logout`,
- * `cli_profile.inspect` and `cli_profile.remove` borrow it: they run a CLI
- * while waited on too, for at most 65s (see lib/rpc/cliAuth.ts).
+ * `cli_quota.read`, `cli_profile.inspect` and `cli_profile.remove` borrow it:
+ * they run a CLI while waited on too, for at most 65s (see lib/rpc/cliAuth.ts).
  *
  * Both reach `GetOrCreateProcess` -> `Agent.Start` on their own request path —
  * `chat.message` directly, `work.start` through the kickoff (or restart) message

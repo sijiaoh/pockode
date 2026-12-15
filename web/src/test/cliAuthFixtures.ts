@@ -1,6 +1,7 @@
 import { act } from "@testing-library/react";
 import { vi } from "vitest";
 import { useCliLoginStore } from "../lib/cliLoginStore";
+import { useCliQuotaStore } from "../lib/cliQuotaStore";
 import type {
 	CliAuthStatus,
 	CliLogin,
@@ -11,6 +12,7 @@ import type {
 	CliProfileInspection,
 	CliProfileOverview,
 } from "../types/cliProfile";
+import type { CliQuota } from "../types/cliQuota";
 import type {
 	CliUpdate,
 	CliUpdateChangedNotification,
@@ -66,6 +68,7 @@ export function resetCliLoginStore() {
 		updatesStartedHere: [],
 		updatesSeenEnding: [],
 	});
+	useCliQuotaStore.setState({ reads: {} });
 }
 
 export function makeOverview(
@@ -85,7 +88,8 @@ export function makeOverview(
  * The `cli_auth.*`, `cli_profile.*` and `cli_update.*` side of wsStore's
  * actions, with a server behind it that answers from what the test set:
  * statuses for status reads, inspections for profile reads, checks for update
- * checks, a sign-in, update or profile list for subscribe snapshots, and
+ * checks, quotas for quota reads (`ok` with no windows unless set), a
+ * sign-in, update or profile list for subscribe snapshots, and
  * `push` / `pushUpdate` / `pushProfiles` for the notifications.
  */
 export function createFakeCliAuth() {
@@ -110,19 +114,28 @@ export function createFakeCliAuth() {
 	let nextId = 0;
 	let overview = makeOverview();
 	let inspections: CliProfileInspection[] = [];
+	const quotas = new Map<string, CliQuota>();
 	const profileListeners = new Map<
 		string,
 		(params: CliProfileChangedNotification) => void
 	>();
 
 	const actions = {
+		// Copies, as every reply off the wire is: a read is told apart from the
+		// last one by identity (cliQuotaStore's followSignIns).
 		cliAuthStatus: vi.fn(async (agent?: AgentType) =>
-			agent ? statuses.filter((s) => s.agent === agent) : statuses,
+			structuredClone(
+				agent ? statuses.filter((s) => s.agent === agent) : statuses,
+			),
 		),
 		cliAuthLogout: vi.fn(),
 		cliLoginStart: vi.fn(),
 		cliLoginSubmitCode: vi.fn(),
 		cliLoginCancel: vi.fn(),
+		cliQuotaRead: vi.fn(
+			async (agent: AgentType, profileId?: string): Promise<CliQuota> =>
+				quotas.get(`${agent}\u0000${profileId ?? ""}`) ?? { state: "ok" },
+		),
 		cliLoginSubscribe: vi.fn(
 			async (
 				agent: AgentType,
@@ -147,11 +160,13 @@ export function createFakeCliAuth() {
 			profileListeners.delete(id);
 		}),
 		cliProfileInspect: vi.fn(async (agent?: AgentType, profileId?: string) =>
-			inspections.filter(
-				(i) =>
-					(!agent || i.status.agent === agent) &&
-					(profileId === undefined ||
-						(i.status.profile_id ?? "") === profileId),
+			structuredClone(
+				inspections.filter(
+					(i) =>
+						(!agent || i.status.agent === agent) &&
+						(profileId === undefined ||
+							(i.status.profile_id ?? "") === profileId),
+				),
 			),
 		),
 		cliProfileAdd: vi.fn(),
@@ -185,6 +200,10 @@ export function createFakeCliAuth() {
 		actions,
 		setStatuses(next: CliAuthStatus[]) {
 			statuses = next;
+		},
+		/** What `cli_quota.read` answers for the account. */
+		setQuota(agent: AgentType, profileId: string, quota: CliQuota) {
+			quotas.set(`${agent}\u0000${profileId}`, quota);
 		},
 		/** What `cli_profile.inspect` answers from, every profile of every CLI. */
 		setInspections(next: CliProfileInspection[]) {

@@ -28,6 +28,7 @@ import {
 import { Spinner } from "../../ui";
 import Skeleton from "../../ui/Skeleton";
 import Tag from "../../ui/Tag";
+import CliQuotaLine from "./CliQuotaLine";
 import CliRow, { CliRowNotice, Dot } from "./CliRow";
 
 /**
@@ -221,6 +222,12 @@ interface Props {
 	loginError?: string;
 	/** More said on the row, such as a refused removal. */
 	extraNotice?: ReactNode;
+	/**
+	 * Draws the plan-usage line while the account reads *Signed in*: only
+	 * Settings' list, since the quota belongs to the account's row there
+	 * (docs/cli-quota-ui.md#the-rules).
+	 */
+	showQuota?: boolean;
 }
 
 /** One account of a CLI, in a box of the card's row height. */
@@ -234,6 +241,7 @@ export default function CliProfileRow({
 	error,
 	loginError,
 	extraNotice,
+	showQuota,
 }: Props) {
 	const label = getAgentLabel(view.agent);
 	const { icon, subtitle, dimmed, notices } = describe(view, {
@@ -268,6 +276,15 @@ export default function CliProfileRow({
 			}
 			dimmed={dimmed}
 			action={slot}
+			below={
+				showQuota && !subtitleOverride && showsSignedIn(view) ? (
+					<CliQuotaLine
+						agent={view.agent}
+						profileId={view.id}
+						accountName={view.name}
+					/>
+				) : undefined
+			}
 			notice={
 				<>
 					{notices}
@@ -276,6 +293,20 @@ export default function CliProfileRow({
 				</>
 			}
 		/>
+	);
+}
+
+/**
+ * The row reads *Signed in* as itself: not while it waits for an update or
+ * another account's sign-in, whose held read it draws under "Wait for …".
+ */
+function showsSignedIn(view: ProfileView): boolean {
+	return (
+		!view.notInstalled &&
+		!view.signingInHere &&
+		!view.unusable &&
+		!view.wait &&
+		view.status?.state === "signed_in"
 	);
 }
 

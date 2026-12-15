@@ -309,10 +309,13 @@ the session whose reading most needs announcing. Growing the range caps nothing:
 the percentage, the `x of y tokens` line and `aria-valuetext` all still carry the
 real figures against the real window.
 
-The bar's fill and the percentage beside it are the only place the thresholds are
-read: `th-accent` below 75%, `th-warning` at 75–89%, `th-error` at 90% and up,
-where compaction is imminent. Colour is never the only carrier — the percentage
-and the `x of y tokens` line say the same thing in words.
+In this panel the bar's fill and the percentage beside it are the only place the
+thresholds are read: `th-accent` below 75%, `th-warning` at 75–89%, `th-error`
+at 90% and up, where compaction is imminent. Colour is never the only carrier —
+the percentage and the `x of y tokens` line say the same thing in words. The
+levels live in `web/src/utils/usageThreshold.ts`, which the plan-usage bars in
+Settings read too ([cli-quota-ui.md](cli-quota-ui.md#formatting)), so the two
+cannot turn colour at different figures.
 
 **The breakdown is not a fourth decision.** A sub-row shows when its counter is
 above zero, so a Codex session that fills two of the four shows two rows, and

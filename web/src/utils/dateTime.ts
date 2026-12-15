@@ -61,9 +61,11 @@ const calendarDays = (from: WallClock, to: WallClock) =>
 			DAY_MS,
 	);
 
+const weekdayName = (at: WallClock) =>
+	DAY_SHORT[new Date(Date.UTC(at.year, at.month, at.day)).getUTCDay()];
+
 function formatDate(at: WallClock, withYear: boolean): string {
-	const weekday = new Date(Date.UTC(at.year, at.month, at.day)).getUTCDay();
-	const date = `${DAY_SHORT[weekday]} ${at.day} ${MONTH_SHORT[at.month]}`;
+	const date = `${weekdayName(at)} ${at.day} ${MONTH_SHORT[at.month]}`;
 	return withYear ? `${date} ${at.year}` : date;
 }
 
@@ -94,6 +96,17 @@ export function formatTime(iso: string, timeZone?: string): string {
 	if (!date) return iso;
 	const at = wallClock(date, timeZone);
 	return formatClock(at.hour, at.minute);
+}
+
+/**
+ * `Mon 09:00` — for an instant within the coming week, which the weekday alone
+ * names without a date (a plan limit's reset, docs/cli-quota-ui.md).
+ */
+export function formatWeekdayTime(iso: string, timeZone?: string): string {
+	const date = parseInstant(iso);
+	if (!date) return iso;
+	const at = wallClock(date, timeZone);
+	return `${weekdayName(at)} ${formatClock(at.hour, at.minute)}`;
 }
 
 /** `Mon 3 Nov 2025 14:02`, the year always — where the instant is the record. */

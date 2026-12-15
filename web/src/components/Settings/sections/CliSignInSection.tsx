@@ -8,6 +8,7 @@ import {
 	profileIdsOf,
 	unavailableText,
 } from "../../../lib/cliProfiles";
+import { cliQuotaActions } from "../../../lib/cliQuotaStore";
 import { useWSStore } from "../../../lib/wsStore";
 import type { AgentType } from "../../../types/settings";
 import CliLoginSheet from "../../CliLogin/CliLoginSheet";
@@ -40,7 +41,8 @@ function refresh() {
  * them unseen — so both are read on mount, whenever the page comes back into
  * view, and on Refresh. They are separate requests, so a slow registry never
  * holds up the sign-in line, nor the other way round; and each account is read
- * on its own, so a slow one never holds up the others.
+ * on its own, so a slow one never holds up the others. Each account's plan
+ * usage follows its sign-in read (`cliQuotaActions.followSignIns`).
  */
 export default function CliSignInSection() {
 	useCliProfileSubscription();
@@ -60,6 +62,8 @@ export default function CliSignInSection() {
 
 	// "Updated" is shown until the user leaves Settings (docs/cli-update-ui.md).
 	useEffect(() => cliLoginActions.forgetSeenUpdates, []);
+	// Before the reads below, so their answers are followed.
+	useEffect(() => cliQuotaActions.followSignIns(), []);
 
 	useEffect(() => {
 		if (!isConnected) return;
