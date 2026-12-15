@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { JSONRPCErrorException } from "json-rpc-2.0";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cliLoginActions } from "../../../lib/cliLoginStore";
 import {
 	createFakeCliAuth,
 	type FakeCliAuth,
@@ -314,6 +315,26 @@ describe("CliSignInSection", () => {
 		document.dispatchEvent(new Event("visibilitychange"));
 
 		expect(await claude.findByText("Signed in")).toBeInTheDocument();
+	});
+
+	// docs/cli-quota-ui.md, "When it is read": the quota follows each sign-in
+	// read, for as long as the section is open.
+	it("reads the plan usage of signed-in accounts while it is open", async () => {
+		const { unmount } = renderWith({ state: "signed_in" });
+		const claude = await card("Claude");
+		await claude.findByText("Signed in");
+		await vi.waitFor(() =>
+			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]),
+		);
+
+		document.dispatchEvent(new Event("visibilitychange"));
+		await vi.waitFor(() =>
+			expect(server.actions.cliQuotaRead).toHaveBeenCalledTimes(2),
+		);
+
+		unmount();
+		await cliLoginActions.refreshStatus();
+		expect(server.actions.cliQuotaRead).toHaveBeenCalledTimes(2);
 	});
 
 	describe("versions and updates", () => {

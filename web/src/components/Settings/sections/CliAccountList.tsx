@@ -487,6 +487,7 @@ function AccountRow({
 		<CliProfileRow
 			view={view}
 			sharedExternal={sharedExternal}
+			showQuota
 			// The server keeps the account as the choice until the removal
 			// succeeds but already starts new turns here on Default. A refusal
 			// clears `removing`, and success takes the row away.

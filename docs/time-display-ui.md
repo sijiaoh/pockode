@@ -12,7 +12,8 @@ Nothing else in `web/src` turns a `Date` into text or reads its fields — not
 
 Ages and waits (`4m ago`, `in 5h`) are durations, not wall-clock times, and
 stay in `web/src/utils/relativeTime.ts` (`formatRelativeDate`,
-`formatRelativeFuture`). A surface that shows both — the schedule head's
+`formatRelativeFuture`, and `formatTimeLeft` — `in 2h 18m` — where the wait
+is wanted to the minute). A surface that shows both — the schedule head's
 `Next run today 03:00 (in 5h)` — takes one half from each.
 
 **Why one module.** Each screen used to format its own times, so the session
@@ -35,6 +36,7 @@ the record itself.
 | `formatCompactDateTime` | `14:02` today, `Mon 3 Nov 14:02` otherwise | a list where most entries are recent — sessions, comments |
 | `formatDateTime` | `Mon 3 Nov 2025 14:02` | where the instant is the thing being shown — a commit |
 | `formatRelativeDay` | `today 03:00`, `tomorrow 03:00`, `Mon 27 Oct 03:00` | a schedule's firings, past and next |
+| `formatWeekdayTime` | `Mon 09:00` | an instant within the coming week, which the weekday names without a date — a plan limit's reset |
 | `formatWallDate` / `formatWallDateTime` | `Mon 3 Nov`, `Mon 3 Nov 07:05` | a wall-clock value that is not an instant — a one-time period's `at` |
 | `formatClock`, `dayShortName`, `pad2` | `09:00`, `Mon`, `05` | the parts a period's words and its time inputs are built from |
 

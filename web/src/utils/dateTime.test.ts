@@ -6,6 +6,7 @@ import {
 	formatTime,
 	formatWallDate,
 	formatWallDateTime,
+	formatWeekdayTime,
 	isInstant,
 } from "./dateTime";
 
@@ -119,5 +120,14 @@ describe("formatWallDate / formatWallDateTime", () => {
 		expect(formatWallDateTime({ ...wall, year: 2027 }, now, "UTC")).toBe(
 			"Wed 3 Nov 2027 07:05",
 		);
+	});
+});
+
+describe("formatWeekdayTime", () => {
+	it.each([
+		["2026-10-26T09:00:00Z", "UTC", "Mon 09:00"],
+		["2026-10-26T15:30:00Z", "Asia/Tokyo", "Tue 00:30"],
+	])("%s in %s reads %s", (iso, zone, expected) => {
+		expect(formatWeekdayTime(iso, zone)).toBe(expected);
 	});
 });

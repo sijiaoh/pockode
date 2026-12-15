@@ -123,7 +123,7 @@ unchanged. New words are listed where they appear.
 ```
 
 The single account row becomes one `CliRow` per account, same box, same
-fixed height:
+fixed height — plus, on a signed-in row, the plan usage line:
 
 - **Order** — Default first, then the stored accounts in the server's order
   (the order they were added). The current one is **not** moved to the top:

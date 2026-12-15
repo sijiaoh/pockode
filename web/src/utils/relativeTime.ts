@@ -45,3 +45,29 @@ export function formatRelativeFuture(isoDate: string): string {
 	if (diffHours < 24) return `in ${diffHours}h`;
 	return `in ${Math.round(diffHours / 24)}d`;
 }
+
+/**
+ * Renders a future timestamp as the time left to the minute ("in 2h 18m",
+ * "in 45m") — when a plan limit resets, where an hour rounded either way is a
+ * wrong answer to "can I use it yet". Rounded up, so it never says the wait
+ * is over before it is; and never "now", for `formatRelativeFuture`'s reason.
+ * For waits under a day: the caller switches to a wall-clock time beyond that.
+ */
+export function formatTimeLeft(
+	isoDate: string,
+	now: Date = new Date(),
+): string {
+	const date = new Date(isoDate);
+	if (Number.isNaN(date.getTime())) {
+		return isoDate;
+	}
+
+	const diffMins = Math.max(
+		1,
+		Math.ceil((date.getTime() - now.getTime()) / (1000 * 60)),
+	);
+	const hours = Math.floor(diffMins / 60);
+	const mins = diffMins % 60;
+	if (hours === 0) return `in ${mins}m`;
+	return mins === 0 ? `in ${hours}h` : `in ${hours}h ${mins}m`;
+}

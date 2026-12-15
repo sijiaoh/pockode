@@ -5,9 +5,10 @@ how far into each window it is, when the window resets, and whether it is
 already used up. One line under each account in Settings → AI CLIs, and a sheet
 with the detail.
 
-> **Status:** the server's `cli_quota.read` is built
-> ([code/cli-auth.md](code/cli-auth.md#plan-usage)); the web UI comes later and
-> follows this document, which is its only specification.
+> **Status:** built — the server's `cli_quota.read`
+> ([code/cli-auth.md](code/cli-auth.md#plan-usage)), and the web client's
+> formatting, reads, summary line and sheet. This document is their only
+> specification.
 
 Related: [cli-profiles-ui.md](cli-profiles-ui.md) — the account rows this adds
 a line to, and the `⋯` sheet shape the detail reuses;
@@ -223,14 +224,22 @@ and the one-account card's account row alike.
   and whole percentages: `5h 12% · Week 3%`. A scoped window joins them only at
   75% or more, or when reached — `Week (Opus) 81%` — so a plan with several
   models does not push the line past a phone's width while nothing is close.
+  A CLI that reports only scoped windows, none of them close, still gets
+  them all rather than an empty line.
 - **A reached window comes first.** When any window is reached, the line is
   that window alone: `<window> limit reached · resets <time>`, in
   `text-th-error`. With several reached, an all-models window wins over a scoped
   one, and among them the one that resets last — that is when the account can
-  be used again.
+  be used again; a reached window with no reset time counts as resetting
+  last, since nothing says the account is back before it.
 - **It opens the detail.** The line is a button, the whole line its hit area
-  (`min-h-11` on a coarse pointer), with a `ChevronRight`; its accessible name is
-  the line's text plus "Plan usage details".
+  (`min-h-9`, `min-h-11` on a coarse pointer — a control that writes its own
+  height meets both floors, [responsive-ui.md](responsive-ui.md)), with a
+  `ChevronRight`; its accessible name is the line's text plus "Plan usage
+  details" — "Work plan usage details" in the several-account list, where two
+  rows can carry the same words, as each row's buttons name their account.
+  The skeleton sits in the same box, so the row does not change height when
+  the read lands.
 - `text-xs`, `tabular-nums`, `truncate`. Colour is the reached state's only;
   the warning token does not reach text contrast on the light theme
   ([cli-login-ui.md](cli-login-ui.md#where-status-lives-settings--ai-clis)),
@@ -266,7 +275,7 @@ one-account card, which names no account, titles it "Claude".
 
 - **One block per window**, in the server's order: the name and the percentage
   on one row, the bar, then the reset time in `text-th-text-muted`. A reached
-  window says "Limit reached · resets …" there instead.
+  window says "Limit reached · resets …" there instead, in `text-th-error`.
 - **The bar** is the context bar of
   [usage-display-ui.md](usage-display-ui.md#the-panel-is-a-list-of-sections),
   written the same way: `h-1.5 w-full rounded-full bg-th-bg-tertiary` with an
@@ -279,6 +288,10 @@ one-account card, which names no account, titles it "Claude".
 - **The footer** — "Updated 2m ago" (`formatRelativeDate` of when this page
   received the read) and **Refresh**, which reads this account again; while it
   runs the blocks stay and the button shows a spinner.
+- **Nothing to draw** — `ok` with no windows says "No usage limits reported.",
+  `not_applicable` "This account has no plan usage limits to report.", and
+  `unavailable` "Couldn't read usage limits" with the error under it; the
+  footer's button is then **Retry**.
 
 ### Formatting
 
@@ -292,16 +305,33 @@ one-account card, which names no account, titles it "Claude".
   `100%` on a window that is not reached would contradict the line beside it.
 - **Thresholds** are usage-display-ui's: the bar's fill is `th-accent` below
   75%, `th-warning` at 75–89%, `th-error` at 90% and above, and `th-error` on a
-  reached window whatever its figure. Colour is never the only carrier — the
-  percentage and the "Limit reached" words say the same thing.
+  reached window whatever its figure — read on the whole percentage shown, so
+  the colour and the figure beside it change together. Colour is never the
+  only carrier — the percentage and the "Limit reached" words say the same
+  thing.
 - **Reset times** follow [time-display-ui.md](time-display-ui.md): within 24
-  hours, the time left, `in 2h 18m` (`in 45m` under an hour); further out, the
+  hours, the time left, `in 2h 18m` (`in 45m` under an hour), rounded up to
+  the minute so a user who waits that long finds it reset; further out, the
   weekday and the time on the device's clock, `Mon 09:00`. No window resets
   more than a week ahead, so the weekday names the day without a date. Both are new
   shapes and go into the modules that rule names — the duration into
   `utils/relativeTime.ts`, the weekday-and-time into `utils/dateTime.ts` — not
   into the call site. A missing `resets_at` leaves the reset words out.
 - **Numbers** are `tabular-nums`, in the line and in the sheet.
+- **Where it lives.** The names are `quotaWindowName` beside the RPC types in
+  `web/src/types/cliQuota.ts`; the percentage, the threshold level, the reset
+  time and the summary line are `web/src/utils/cliQuota.ts`; the thresholds
+  themselves are `web/src/utils/usageThreshold.ts`, which the context bar
+  reads too. The reads are `web/src/lib/cliQuotaStore.ts`: `useCliQuota(agent,
+  profileId)` is an account's last read (absent before the first — the
+  skeleton; `reading` beside a held `quota` — a re-read that keeps it;
+  `receivedAt` — the "Updated" time), and `cliQuotaActions.readQuota` is the
+  sheet's Refresh and Retry. The section starts `followSignIns`. The line and
+  the sheet are `Settings/sections/CliQuotaLine.tsx`, put under a row through
+  `CliRow`'s `below`: `CliAccountRow` passes it in its *Signed in* state (not
+  while updating), `CliProfileRow` when asked to with `showQuota` — Settings'
+  list does, the chat's switch sheet does not — and the row reads *Signed in*
+  as itself rather than under a wait.
 
 ### The states
 
@@ -310,7 +340,7 @@ one-account card, which names no account, titles it "Claude".
 | Reading | A skeleton bar. Reserved only for accounts read as *Signed in*, so the row's height does not jump when the answer lands |
 | `ok` with no windows | `No usage limits reported` |
 | `not_applicable` | `No plan usage limits` |
-| `unavailable` | `Couldn't read usage limits`; the detail shows the error in the section's notice style and **Retry** |
+| `unavailable` | `Couldn't read usage limits`; the detail shows the error under the same words, and **Retry** |
 | Not signed in, managed outside Pockode, not installed, being updated or installed, signing in, sign-in status unavailable | No line, and no request |
 
 A re-read — Refresh, the page coming back, a switch — keeps the line it has
@@ -335,6 +365,22 @@ percentage shown as if current is the failure the rules forbid.
   does ([cli-profiles-ui.md](cli-profiles-ui.md#implementation-notes)), so an
   answer cannot land on a different account after a switch elsewhere. The newest
   read per account wins, as for inspections.
+- **Only while the section is open.** The reads follow the sign-in reads only
+  while Settings → AI CLIs is mounted: the chat reads sign-in status too, and
+  a quota read there would start a CLI for a line nobody sees.
+- **Each layout follows the read it draws.** The one-account card follows the
+  CLI's status; the several-account list follows each row's inspection. The
+  list's current account is read both ways on Refresh, often seconds apart,
+  so there the CLI's status counts only when it names another account than
+  before — a switch, which re-reads nothing else. A read still out for an
+  account is as fresh as a new one, so none is added.
+- **What was read is dropped** when the account reads signed out, managed
+  outside Pockode or not installed, when a sign-in read names another email
+  than the one it was read under, and when the account leaves the list. Signed
+  in again, perhaps as someone else, the row starts from the skeleton rather
+  than from the last sign-in's figures. A sign-in status that is unavailable,
+  updating or signing in leaves it in place: the row hides the line then, and
+  the next *Signed in* reads it again.
 
 ## TODO
 
@@ -344,6 +390,19 @@ percentage shown as if current is the failure the rules forbid.
   when the CLI returns it again it appears with no change; if it comes back
   under another `group`, mapping that is the one change needed. The client
   already names a 300-minute window and places it first.
+- **Codex's workspace limits.** A `rateLimitReachedType` for a workspace's
+  credits or usage running out marks the fullest window reached even at,
+  say, 30%, so the line reads `5h limit reached`. That says what matters —
+  the account cannot be used now — but names a window that is not the cause.
+  Whether it deserves a state of its own is open.
+- **Times that do not advance.** "in 2h 18m" on the line and in the sheet,
+  and the sheet's "Updated 2m ago", are written when the row renders and stay
+  until something re-renders it — a read landing, the page coming back,
+  Refresh — as every age and wait on the web is (a schedule's `in 5h`, an
+  update's `Checked 4m ago`); only second-by-second countdowns tick. A page
+  left open shows a reset time that has drifted; a shared clock to re-render
+  on, if one is added, belongs in [time-display-ui.md](time-display-ui.md),
+  not here.
 - **`get_usage` leaving experimental.** When it is published under a stable
   name, follow it. Until then every surprise in it is `unavailable`, which costs
   one line per account and never the row.

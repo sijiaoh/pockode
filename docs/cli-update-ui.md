@@ -110,7 +110,11 @@ fixed box (`CliRow`, `web/src/components/Settings/sections/`) that values fill:
   known, and the row's height is held anyway. Refresh and the re-read on
   visibility never go back to skeletons; the last values stay while the
   spinner on Refresh turns.
-- A **notice** under a row is the only thing that adds height, and only for
+- Below the row's own box, two things add height. A signed-in account's
+  **plan usage line** ([cli-quota-ui.md](cli-quota-ui.md#the-summary-line)),
+  which belongs to the *Signed in* state as a whole — its skeleton holds the
+  line's box until the read lands, so it is there from the moment the state
+  is, not filled in later. And a **notice**, only for
   *attention* states: a failure, a refused action, an unreadable value, a
   reason, *Not yet available*, *Managed outside Pockode*. These are rare, and
   the extra height is the news. A reason is never left only in a `title`
@@ -428,7 +432,7 @@ out ([code/cli-update.md](code/cli-update.md#one-update-per-cli-per-os-user)).
 |-------|-------|------|
 | `cliLoginStore` | `web/src/lib/` | Also holds the check and the latest update per CLI, beside sign-in status and the latest sign-in, with the same revision rule. One store for one card: the card's states read both halves (*While it runs*), and splitting them would put that rule in two places |
 | `CliStatusCard` | `web/src/components/Settings/sections/` | The header and the two rows, follows its CLI's update (`useCliUpdateSubscription`) as it follows its sign-in, and owns the update and install dialogs as it owns the sign-out one |
-| `CliRow` | same | The fixed row box and its skeleton; `CliRowNotice`, the one region that adds height |
+| `CliRow` | same | The fixed row box and its skeleton; `below`, the slot a signed-in account's plan usage line goes in; `CliRowNotice`, the attention states' region |
 | `CliInstallRow` | same | The installation row's state table, *Installing a missing CLI* and *Failed* |
 | `CliAccountRow` | same | The account row: [cli-login-ui.md](cli-login-ui.md#the-card-states)'s state table |
 | `CliSignInSection` | same | Refresh also reads the check; its spinner covers both reads |

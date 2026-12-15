@@ -101,6 +101,10 @@ AI CLIS
   reach text contrast on the light theme. The box, its skeleton and the notice
   that holds a reason or an error are described once, in
   [cli-update-ui.md](cli-update-ui.md#where-it-lives-settings--ai-clis).
+  A signed-in account adds one line under the box, its plan usage
+  ([cli-quota-ui.md](cli-quota-ui.md#the-summary-line)); a skeleton holds that
+  line's place until the read lands, so the answer does not move the card
+  either.
 - **Actions** — `min-h-11` on every pointer, the floor the settings rows already
   hold. At most one primary action per card.
 - **Refresh** — a text button with a `RefreshCw` icon, the first row of the
