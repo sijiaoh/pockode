@@ -16,7 +16,8 @@ the auth-failure notice this extends, and whose words this keeps;
 every reason quoted below; [agent-event.md](agent-event.md) for
 `auth_failure` / `usage_limit` and their `profile_id`;
 [git-branches-ui.md](git-branches-ui.md#the-branchs-menu-) for the `⋯` menu
-shape reused here.
+shape reused here; [cli-quota-ui.md](cli-quota-ui.md) for the plan-usage line
+each signed-in account's row carries.
 
 ## The rules
 
@@ -99,7 +100,8 @@ unchanged. New words are listed where they appear.
   not told anything.
 - The account row, its states, its sign-out and the sign-in sheet are
   [cli-login-ui.md](cli-login-ui.md#the-card-states)'s, unchanged — except the
-  sign-out dialog's body ([below](#sign-out)).
+  sign-out dialog's body ([below](#sign-out)) and, when signed in, the plan
+  usage line under the subtitle ([cli-quota-ui.md](cli-quota-ui.md#the-summary-line)).
 
 ### Several accounts
 
@@ -139,6 +141,9 @@ fixed height:
   started earlier" when this page did not start it); "Couldn't read sign-in
   status". While its read is out, the subtitle alone is a skeleton — the name
   is known from the list at once.
+- **Plan usage** — a signed-in account has one more line under the subtitle,
+  its plan limits, which opens their detail
+  ([cli-quota-ui.md](cli-quota-ui.md#the-summary-line)).
 - **Action slot** — at most one button, by this priority:
   1. **Continue** (primary) — this account is the one signing in.
   2. **Sign in** (primary) — signed out and the CLI is not signing in.

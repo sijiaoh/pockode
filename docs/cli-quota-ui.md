@@ -1,0 +1,359 @@
+# AI CLI Plan Usage UI
+
+How a user sees, from a phone, how much of each account's plan limits is spent:
+how far into each window it is, when the window resets, and whether it is
+already used up. One line under each account in Settings → AI CLIs, and a sheet
+with the detail.
+
+> **Status:** the server's `cli_quota.read` is built
+> ([code/cli-auth.md](code/cli-auth.md#plan-usage)); the web UI comes later and
+> follows this document, which is its only specification.
+
+Related: [cli-profiles-ui.md](cli-profiles-ui.md) — the account rows this adds
+a line to, and the `⋯` sheet shape the detail reuses;
+[cli-login-ui.md](cli-login-ui.md) — the card, its row box and its states;
+[code/cli-auth.md](code/cli-auth.md) — the lock, the budgets and the work
+directory the read shares with `cli_auth.status`;
+[usage-display-ui.md](usage-display-ui.md) — the progress bar and the 75% / 90%
+thresholds; [time-display-ui.md](time-display-ui.md) — how a reset time is
+written.
+
+## The rules
+
+**Only what the CLI reported.** A window the CLI did not report is not drawn —
+never as 0%. A read that failed is `unavailable`, never "no plan limits": a
+failure folded into "nothing to show" tells the user their quota is untouched
+exactly when nobody knows. The same reason `cli_auth.status` keeps
+`unavailable` apart from `signed_out`
+([code/cli-auth.md](code/cli-auth.md#failure-is-its-own-state)).
+
+**Quota belongs to the account.** It is drawn only in the account's row in
+Settings → AI CLIs: no section of its own, nothing in the chat header, nothing
+in any list. A limit is a fact about one sign-in, and the row is where that
+sign-in already lives; anywhere else it would need an account named beside it
+to mean anything.
+
+**Read, never pushed.** The quota is read when the section mounts, when the page
+becomes visible again and on Refresh — never polled. The reason is
+`cli_auth.status`'s ([code/cli-auth.md](code/cli-auth.md#no-subscription)):
+the quota is spent where Pockode cannot see it — a terminal, another project,
+another machine signed in to the same account — so a push could only report
+this server's share and would read as current when it is not.
+
+**Never touch credentials.** The quota is read only through each CLI's own
+interface. Pockode does not open the credential files and does not call the
+quota endpoints itself: that would mean holding the tokens, and refreshing them
+behind the back of a CLI that refreshes them too.
+
+## The RPC
+
+```
+cli_quota.read { agent, profile_id? } -> { quota: CliQuota }
+```
+
+`profile_id` means what it means on `cli_auth.*`
+([code/cli-auth.md](code/cli-auth.md#the-rpc)): absent is the current account,
+`""` is Default, anything else a stored account. Like `cli_auth.status`, the
+call does not fail for a read that went wrong — that is `state: "unavailable"`
+with the reason — and only a request naming an unknown agent or profile is
+refused.
+
+```ts
+interface CliQuota {
+  state: "ok" | "not_applicable" | "unavailable";
+  windows?: QuotaWindow[];  // shortest window first, then scoped ones; only windows the CLI reported
+  credits?: { balance?: string; unlimited: boolean };  // Codex only
+  error?: string;           // unavailable
+}
+
+interface QuotaWindow {
+  duration_mins: number;    // 300 / 10080; the client derives the label from it
+  scope?: string;           // model name, e.g. "Opus"; absent for the all-models window
+  used_percent: number;     // for display, 0–100, not clamped
+  resets_at?: string;       // RFC3339
+  reached: boolean;         // decided by the server; the client never infers it from the percentage
+}
+```
+
+- **`state`** — `ok`: the CLI answered with its limits (`windows` may still be
+  empty). `not_applicable`: the account has no plan limits to report — an API
+  key, Bedrock, Vertex. `unavailable`: the read failed, with `error` saying why.
+- **`windows`** — ordered by the server: the all-models windows from shortest
+  to longest, then the scoped ones, so the client draws them in the order given.
+  The window's name is not sent: the client writes it from `duration_mins`
+  ([below](#formatting)), so the two CLIs' words for the same window cannot
+  disagree on screen.
+- **`used_percent`** — the figure to show. It is not clamped: a CLI reporting
+  more than 100 is shown as reported, as the context bar does
+  ([usage-display-ui.md](usage-display-ui.md#the-panel-is-a-list-of-sections)).
+- **`reached`** — whether the window is used up. The server decides it from the
+  CLI's own signal; the client never compares the percentage with 100, because
+  the percentage is not that signal on either CLI (below).
+- **`credits`** — Codex's prepaid balance, sent only when it is above zero or
+  unlimited; `balance` is the CLI's string, shown as given.
+
+The plan's name is not repeated here: it is `account.plan` on
+`cli_auth.status`, which the row already shows.
+
+## Claude
+
+**How it is read.** `claude -p --input-format stream-json --output-format
+stream-json --verbose`, handed `initialize` and then the control request
+`get_usage { skip_behaviors: true }` on stdin, which is then closed: the CLI
+answers both and exits on its own, rather than being killed while it may be
+writing back a refreshed token. `--strict-mcp-config` keeps the configured MCP
+servers from starting and `--no-session-persistence` makes sure no session is
+left behind. Measured on 2.1.346: about 2s, and no model call.
+
+**What is read.** Only `rate_limits.limits[]`. Every other field in the answer
+is an internal codename and is ignored, so a renamed or removed one changes
+nothing.
+
+- `group` gives the duration: `"weekly"` is 10080 minutes, as measured;
+  `"session"` is 300 minutes, the 5-hour window, under the name the CLI's own
+  schema gives its group ("e.g. 'session' or 'weekly'") — no measured version
+  returns one yet. No other name is guessed at: a limit whose `group` the
+  server does not know is left out and logged, not drawn under an invented
+  duration and not a failure of the whole read — unless every limit is left
+  out: limits the CLI reported, none of which can be drawn, are `unavailable`,
+  not "no usage limits reported".
+- `scope.model.display_name` is `scope`. A limit scoped to something other
+  than a model (the schema also has a `surface`) is left out and logged the
+  same way, rather than drawn as an all-models window.
+- `percent_precise` is `used_percent`.
+- `reached` is the integer `percent >= 100`, not `percent_precise`: accounts
+  already cut off have been reported with a precise value stuck at 99.x, so the
+  precise figure would say "not reached" to a user who cannot send anything.
+
+**Its states.**
+
+| Answer | `state` |
+|--------|---------|
+| `rate_limits_available: false` — API key, Bedrock, Vertex | `not_applicable` |
+| `rate_limits_available: true` with `rate_limits: null` — the CLI failed to fetch its own limits, which users have reported | `unavailable` |
+| A response subtype this version does not know, a shape that does not match, the time budget running out | `unavailable`, `error` naming which |
+| `rate_limits.limits[]` read — empty, or with at least one limit placed | `ok` |
+
+**An experimental API.** `get_usage` is not a public interface: the SDK names
+its method `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET`. That is
+why every surprise in its answer is `unavailable` with a reason rather than an
+error: when it changes, one line in each account row says it could not read
+the limits, and nothing else on the card is affected.
+
+## Codex
+
+**How it is read.** A fresh app-server per call, as every Codex auth call does
+([code/cli-auth.md](code/cli-auth.md#codex-a-fresh-app-server-per-call)). The
+handshake declares `experimentalApi`, then `account/rateLimits/read`. Measured on
+codex-cli 0.172.0: about 2s, the app-server's start included.
+
+**What is read.**
+
+- Windows come from the `primary` and `secondary` of every snapshot in
+  `rateLimitsByLimitId`. Each is classified by its `windowDurationMins`, never by
+  being `primary` or `secondary`: which slot a window is in is not a promise
+  about which window it is. A window without a duration is left out and
+  logged, as Claude's unknown groups are — and, as there, windows of which
+  none has a duration are `unavailable`.
+- The `codex` snapshot is the all-models one. Every other key is a model's own
+  limit, and its `scope` is the snapshot's `limitName`, else its
+  `normalModelSlug`, else the key. A version answering with `rateLimits` alone
+  (no `rateLimitsByLimitId`) has that one snapshot, read as `codex`.
+- `reached` comes from `rateLimitReachedType`, which is set on a snapshot, not
+  on a window: when it is set, the snapshot's fullest window is the reached
+  one (all of them, if they tie at the top). Whether anything is reached is
+  Codex's word alone — a window at 100% with no `rateLimitReachedType` is shown
+  at 100% and not reached; the percentage only says which window it was. That
+  holds for the workspace types too (credits or usage of a business workspace
+  run out), which stop the account short of 100%: the line then says a limit
+  is reached, which is what the user needs to know.
+- `credits` comes from the `codex` snapshot and is sent only when the balance
+  is above zero or unlimited: a zero balance on a plan that does not use
+  credits is not something to show. A balance that is not a number is not
+  shown either.
+- Never `not_applicable`: an account without a ChatGPT sign-in is refused the
+  read ("codex account authentication required to read rate limits",
+  measured), which is a failure like any other — and the client does not ask
+  for such an account.
+
+**When it goes wrong.**
+
+- An empty answer — `primary` and `secondary` null in every snapshot — is
+  asked again once on the same app-server, a second later and within the time
+  budget; still empty, it is `unavailable`. An empty answer drawn as "no
+  limits" would be the failure-as-nothing the rules forbid.
+- A version without the method (before 0.48.0) is `unavailable`, and `error`
+  says to update Codex. Codex answers a method it does not know with `-32600`
+  "Invalid request: unknown variant …", not JSON-RPC's `-32601` (measured on
+  0.172.0), so both are read as "no such method".
+
+## Common to both
+
+- **The lock.** The read runs under the per-profile lock every auth command
+  holds ([code/cli-auth.md](code/cli-auth.md#one-command-per-profile-at-a-time)):
+  starting the CLI may refresh the OAuth token and write the credentials back,
+  which must not race a sign-out of the same account.
+- **Time budgets.** Claude 15s, Codex 45s — the status read's budgets
+  ([code/cli-auth.md](code/cli-auth.md#timeouts)). The client sends
+  `cli_quota.read` on the longer requester `cli_auth.status` uses, so the 20s
+  lock wait on top of a slow Codex read still fits inside its timeout.
+- **Where it runs.** In the server's work directory, as the status read does
+  ([code/cli-auth.md](code/cli-auth.md#where-the-commands-run)): project-level
+  settings there can put an API key in front of the sign-in, and the quota read
+  has to describe the credentials the sessions actually use.
+
+## Settings → AI CLIs
+
+### The summary line
+
+Every account row that reads *Signed in* gets one more line under its subtitle:
+the several-account rows ([cli-profiles-ui.md](cli-profiles-ui.md#several-accounts))
+and the one-account card's account row alike.
+
+```
+│ ●  Work  Current                              ⋯   │
+│    ada@work.example · Max                         │
+│    5h 12% · Week 3%                           ›   │  summary line
+│ ●  Default                     [ Switch ]     ⋯   │
+│    ada@example.com · Pro                          │
+│    Week limit reached · resets Mon 09:00      ›   │  text-th-error
+```
+
+- **What it says.** The all-models windows, in the server's order, short names
+  and whole percentages: `5h 12% · Week 3%`. A scoped window joins them only at
+  75% or more, or when reached — `Week (Opus) 81%` — so a plan with several
+  models does not push the line past a phone's width while nothing is close.
+- **A reached window comes first.** When any window is reached, the line is
+  that window alone: `<window> limit reached · resets <time>`, in
+  `text-th-error`. With several reached, an all-models window wins over a scoped
+  one, and among them the one that resets last — that is when the account can
+  be used again.
+- **It opens the detail.** The line is a button, the whole line its hit area
+  (`min-h-11` on a coarse pointer), with a `ChevronRight`; its accessible name is
+  the line's text plus "Plan usage details".
+- `text-xs`, `tabular-nums`, `truncate`. Colour is the reached state's only;
+  the warning token does not reach text contrast on the light theme
+  ([cli-login-ui.md](cli-login-ui.md#where-status-lives-settings--ai-clis)),
+  so the thresholds are drawn on the bars in the detail, not on this text.
+
+### The detail sheet
+
+A `Sheet` titled with the CLI and the account — "Claude · Work", the account
+menu's shape ([cli-profiles-ui.md](cli-profiles-ui.md#the-accounts-menu-)); the
+one-account card, which names no account, titles it "Claude".
+
+```
+┌───────────────────────────────────────────────────┐
+│ Claude · Work                                  ✕  │
+│                                                   │
+│ 5-hour                                       12%  │
+│ ▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
+│ Resets in 2h 18m                                  │
+│                                                   │
+│ Weekly                                        3%  │
+│ ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
+│ Resets Mon 09:00                                  │
+│                                                   │
+│ Weekly · Opus                                81%  │
+│ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░░  │
+│ Resets Mon 09:00                                  │
+│                                                   │
+│ Credits                                      120  │  Codex, when sent
+│                                                   │
+│ Updated 2m ago                         ↻ Refresh  │
+└───────────────────────────────────────────────────┘
+```
+
+- **One block per window**, in the server's order: the name and the percentage
+  on one row, the bar, then the reset time in `text-th-text-muted`. A reached
+  window says "Limit reached · resets …" there instead.
+- **The bar** is the context bar of
+  [usage-display-ui.md](usage-display-ui.md#the-panel-is-a-list-of-sections),
+  written the same way: `h-1.5 w-full rounded-full bg-th-bg-tertiary` with an
+  inner fill, `role="progressbar"`, `aria-valuemin/max/now`, an
+  `aria-valuetext` of "12% used, resets in 2h 18m". Its fill saturates at full
+  width while the figure goes on past 100%, and `aria-valuemax` grows with an
+  overshooting value, for the reasons given there.
+- **Credits** — Codex only, when the server sends them: the balance as given,
+  or "Unlimited".
+- **The footer** — "Updated 2m ago" (`formatRelativeDate` of when this page
+  received the read) and **Refresh**, which reads this account again; while it
+  runs the blocks stay and the button shows a spinner.
+
+### Formatting
+
+- **Window names come from `duration_mins`.** 300 is `5h` in the summary and
+  `5-hour` in the detail; 10080 is `Week` and `Weekly`. Any other duration gets
+  the general form: whole days as `3d` / `3-day`, whole hours as `2h` /
+  `2-hour`, otherwise minutes as `90m` / `90-minute`. A scoped window adds its
+  model: `Week (Opus)` in the summary, `Weekly · Opus` in the detail. The words
+  live in one place, beside the type, so the line and the sheet cannot drift.
+- **Percentages** are whole numbers, rounded down: a figure that rounds up to
+  `100%` on a window that is not reached would contradict the line beside it.
+- **Thresholds** are usage-display-ui's: the bar's fill is `th-accent` below
+  75%, `th-warning` at 75–89%, `th-error` at 90% and above, and `th-error` on a
+  reached window whatever its figure. Colour is never the only carrier — the
+  percentage and the "Limit reached" words say the same thing.
+- **Reset times** follow [time-display-ui.md](time-display-ui.md): within 24
+  hours, the time left, `in 2h 18m` (`in 45m` under an hour); further out, the
+  weekday and the time on the device's clock, `Mon 09:00`. No window resets
+  more than a week ahead, so the weekday names the day without a date. Both are new
+  shapes and go into the modules that rule names — the duration into
+  `utils/relativeTime.ts`, the weekday-and-time into `utils/dateTime.ts` — not
+  into the call site. A missing `resets_at` leaves the reset words out.
+- **Numbers** are `tabular-nums`, in the line and in the sheet.
+
+### The states
+
+| Situation | Summary line |
+|-----------|--------------|
+| Reading | A skeleton bar. Reserved only for accounts read as *Signed in*, so the row's height does not jump when the answer lands |
+| `ok` with no windows | `No usage limits reported` |
+| `not_applicable` | `No plan usage limits` |
+| `unavailable` | `Couldn't read usage limits`; the detail shows the error in the section's notice style and **Retry** |
+| Not signed in, managed outside Pockode, not installed, being updated or installed, signing in, sign-in status unavailable | No line, and no request |
+
+A re-read — Refresh, the page coming back, a switch — keeps the line it has
+until the answer arrives; only an account with nothing read yet shows the
+skeleton. An `unavailable` answer to a re-read replaces the line: a stale
+percentage shown as if current is the failure the rules forbid.
+
+### When it is read
+
+- **Right after the account reads *Signed in*.** The status read decides
+  whether there is anything to ask: a quota read for an account that is signed
+  out, external or updating would start a CLI to learn nothing.
+- **One request per account**, sent together, each row filled when its own
+  answer lands — the same reason accounts are inspected one by one
+  ([cli-profiles-ui.md](cli-profiles-ui.md#the-rules)): a slow Codex read must
+  not hold up a fast Claude one.
+- **Again** when the page becomes visible, on the section's Refresh and after
+  a switch — each of which reads the sign-in state again, and the quota follows
+  it — and on the sheet's Refresh or Retry, which read that one account's quota
+  alone.
+- Each request names its account explicitly, as every call from an account row
+  does ([cli-profiles-ui.md](cli-profiles-ui.md#implementation-notes)), so an
+  answer cannot land on a different account after a switch elsewhere. The newest
+  read per account wins, as for inspections.
+
+## TODO
+
+- **Claude's 5-hour window.** `get_usage` on 2.1.325–2.1.346 does not return
+  `five_hour` (nor a `session` row in `limits[]`), so only the weekly limits
+  can be shown for now. The server already maps `session` to 300 minutes, so
+  when the CLI returns it again it appears with no change; if it comes back
+  under another `group`, mapping that is the one change needed. The client
+  already names a 300-minute window and places it first.
+- **`get_usage` leaving experimental.** When it is published under a stable
+  name, follow it. Until then every surprise in it is `unavailable`, which costs
+  one line per account and never the row.
+- **Live updates from a running session.** Claude's `rate_limit_event` differs
+  between versions, and Codex's `account/rateLimits/updated` sends only what
+  changed. Doing it needs a store holding the quota per account, which those
+  events update and the rows read — never quota read back out of a chat record
+  ("Events are events, state is state", [AGENTS.md](../AGENTS.md)).
+- **The quota in the chat's usage-limit notice.** Depends on the previous item.
+- **Codex's free limit reset.** Neither showing nor using it, for now.
+- **Claude's extra usage and overage billing.**
+- **web-cluster.** It has no AI CLIs section
+  ([cli-login-ui.md](cli-login-ui.md#cluster)).

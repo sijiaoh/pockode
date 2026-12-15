@@ -1476,6 +1476,23 @@ type CLIAuthLoginSubscribeResult struct {
 	Login *cliauth.Login `json:"login"`
 }
 
+// CLI quota namespace: each account's plan usage limits, read afresh on every
+// call (see docs/cli-quota-ui.md).
+
+// CLIQuotaReadParams names the account whose limits are read, as cli_auth.*
+// names it.
+type CLIQuotaReadParams struct {
+	Agent session.AgentType `json:"agent"`
+	CLIProfileParam
+}
+
+// CLIQuotaReadResult is the account's limits. A read that went wrong is
+// "unavailable" with the reason; the request itself only fails for an agent
+// the server does not know or a profile the CLI does not have.
+type CLIQuotaReadResult struct {
+	Quota cliauth.Quota `json:"quota"`
+}
+
 // CLI profile namespace: the accounts each AI CLI can run as, and which one is
 // current (see package cliprofile). Sign-in states stay with cli_auth.*.
 

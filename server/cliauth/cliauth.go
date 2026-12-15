@@ -2,7 +2,9 @@
 // signs it in, and signs it out — each as one of the CLI's profiles
 // (cliprofile), the current one unless the caller names another. Switching
 // and removing profiles go through it too (remove.go): a removal signs the
-// profile out, and has to be ordered against its sign-ins and switches.
+// profile out, and has to be ordered against its sign-ins and switches. So
+// does reading an account's plan usage limits (quota.go): it starts the CLI
+// as that profile, under the same lock.
 //
 // What a CLI is signed in as belongs to the CLI, not to Pockode: the credentials
 // sit in the CLI's own files, shared by every process of the OS user — other
@@ -208,13 +210,14 @@ type Service struct {
 	updating       map[session.AgentType]string
 	loginListeners []LoginListener
 	closed         bool
-	// baseCtx ends every sign-in, status read and sign-out; Close cancels it.
+	// baseCtx ends every sign-in, status or quota read and sign-out; Close
+	// cancels it.
 	baseCtx    context.Context
 	cancelBase context.CancelCauseFunc
 	loginWG    sync.WaitGroup
-	// commandWG counts running status reads and sign-outs. Their contexts are
-	// the connection's, and srv.Shutdown does not wait for a hijacked
-	// WebSocket, so without it their CLIs could outlive the server.
+	// commandWG counts running status and quota reads and sign-outs. Their
+	// contexts are the connection's, and srv.Shutdown does not wait for a
+	// hijacked WebSocket, so without it their CLIs could outlive the server.
 	commandWG sync.WaitGroup
 	// loginRevision is the last Login.Revision handed out.
 	loginRevision int64
@@ -453,8 +456,9 @@ func (s *Service) Logout(ctx context.Context, agentType session.AgentType, profi
 	return st, nil
 }
 
-// beginCommand ties a status read or a sign-out to the Service's lifetime as
-// well as to ctx, so that Close ends its CLI and waits for it to be gone.
+// beginCommand ties a status or quota read, or a sign-out, to the Service's
+// lifetime as well as to ctx, so that Close ends its CLI and waits for it to be
+// gone.
 func (s *Service) beginCommand(ctx context.Context) (context.Context, func(), error) {
 	s.loginsMu.Lock()
 	defer s.loginsMu.Unlock()

@@ -20,6 +20,8 @@ type Provider struct {
 	logoutErr   error
 	afterLogout *cliauth.Status
 	login       LoginFunc
+	quota       cliauth.Quota
+	quotaErr    error
 	// profiles are the profiles each call was for, in order.
 	profiles []string
 }
@@ -36,6 +38,9 @@ type State struct {
 	AfterLogout *cliauth.Status
 	// Login is how a sign-in goes; nil is DefaultLogin.
 	Login LoginFunc
+	// Quota and QuotaErr are what a plan usage read answers.
+	Quota    cliauth.Quota
+	QuotaErr error
 }
 
 func New(state State) *Provider {
@@ -49,6 +54,7 @@ func (p *Provider) Set(state State) {
 	p.stateMu.Lock()
 	defer p.stateMu.Unlock()
 	p.status, p.statusErr, p.logoutErr, p.afterLogout, p.login = state.Status, state.StatusErr, state.LogoutErr, state.AfterLogout, state.Login
+	p.quota, p.quotaErr = state.Quota, state.QuotaErr
 }
 
 // Binary names an executable no machine has, so the version the Service asks
@@ -56,7 +62,7 @@ func (p *Provider) Set(state State) {
 func (p *Provider) Binary() string { return "pockode-test-no-such-cli" }
 
 // Profiles are the profiles the Provider was asked to run as, one per Status,
-// Logout and Login, in order.
+// Logout, Login and Quota, in order.
 func (p *Provider) Profiles() []string {
 	p.stateMu.Lock()
 	defer p.stateMu.Unlock()
@@ -82,6 +88,13 @@ func (p *Provider) Logout(_ context.Context, profileID string) (cliauth.Status, 
 		p.status = *p.afterLogout
 	}
 	return p.status, nil
+}
+
+func (p *Provider) Quota(_ context.Context, profileID string) (cliauth.Quota, error) {
+	p.stateMu.Lock()
+	defer p.stateMu.Unlock()
+	p.profiles = append(p.profiles, profileID)
+	return p.quota, p.quotaErr
 }
 
 // AccountKinds offers both of Claude's, so that tests can pick one.

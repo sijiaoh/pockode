@@ -556,6 +556,9 @@ func (h *rpcMethodHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req 
 	case "cli_auth.login.unsubscribe":
 		h.handleWatcherUnsubscribe(ctx, conn, req, h.cliLoginWatcher, "cli auth login")
 		return
+	case "cli_quota.read":
+		h.handleCLIQuotaRead(ctx, conn, req)
+		return
 	case "cli_profile.subscribe":
 		h.handleCLIProfileSubscribe(ctx, conn, req)
 		return
