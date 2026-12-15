@@ -212,6 +212,56 @@ describe("plan usage, the one-account card", () => {
 		expect(sheet.getByText("120")).toBeInTheDocument();
 	});
 
+	it("says a workspace stopped the account, and who can lift it", async () => {
+		server.setQuota("codex", "", {
+			state: "ok",
+			windows: [
+				{ duration_mins: FIVE_HOUR, used_percent: 31, reached: false },
+				{ duration_mins: WEEK, used_percent: 8, reached: false },
+			],
+			workspace_limit: { kind: "credits", role: "member" },
+		});
+		renderCards({ state: "signed_out" }, signedIn());
+		const codex = await card("Codex");
+
+		const line = await summary(codex, "Workspace out of credits");
+		expect(line).toHaveClass("text-th-error");
+
+		await userEvent.click(line);
+		const sheet = within(await screen.findByRole("dialog", { name: "Codex" }));
+		expect(sheet.getByText("Workspace out of credits")).toHaveClass(
+			"text-th-error",
+		);
+		expect(
+			sheet.getByText("Ask your workspace owner to add credits."),
+		).toBeInTheDocument();
+		// The windows are still drawn as read, none of them reached for it.
+		expect(sheet.getByRole("progressbar", { name: "5-hour" })).toHaveAttribute(
+			"aria-valuetext",
+			"31% used",
+		);
+		expect(sheet.queryByText(/Limit reached/)).not.toBeInTheDocument();
+	});
+
+	it("says nothing of missing windows under a workspace limit", async () => {
+		server.setQuota("codex", "", {
+			state: "ok",
+			workspace_limit: { kind: "usage", role: "owner" },
+		});
+		renderCards({ state: "signed_out" }, signedIn());
+		await userEvent.click(
+			await summary(await card("Codex"), "Workspace usage limit reached"),
+		);
+
+		const sheet = within(await screen.findByRole("dialog", { name: "Codex" }));
+		expect(
+			sheet.getByText("Raise the workspace's usage limit to continue."),
+		).toBeInTheDocument();
+		expect(
+			sheet.queryByText("No usage limits reported."),
+		).not.toBeInTheDocument();
+	});
+
 	it("draws no line for an account that is not signed in", async () => {
 		renderCards({ state: "signed_out" });
 		const claude = await card("Claude");

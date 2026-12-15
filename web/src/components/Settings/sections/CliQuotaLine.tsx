@@ -6,13 +6,18 @@ import {
 	cliQuotaActions,
 	useCliQuota,
 } from "../../../lib/cliQuotaStore";
-import { type QuotaWindow, quotaWindowName } from "../../../types/cliQuota";
+import {
+	type QuotaWindow,
+	quotaWindowName,
+	type WorkspaceLimit,
+} from "../../../types/cliQuota";
 import type { AgentType } from "../../../types/settings";
 import {
 	formatQuotaPercent,
 	formatResetTime,
 	quotaLevel,
 	quotaSummary,
+	workspaceLimitWords,
 } from "../../../utils/cliQuota";
 import { formatRelativeDate } from "../../../utils/relativeTime";
 import { usageFillClass } from "../../../utils/usageThreshold";
@@ -163,6 +168,9 @@ function CliQuotaSheet({
 			}
 		>
 			<div className="space-y-4 p-4 text-sm">
+				{quota?.state === "ok" && quota.workspace_limit && (
+					<WorkspaceLimitBlock limit={quota.workspace_limit} />
+				)}
 				{!quota ? (
 					<Skeleton
 						className="h-12 w-full rounded"
@@ -182,7 +190,11 @@ function CliQuotaSheet({
 						This account has no plan usage limits to report.
 					</p>
 				) : (quota.windows ?? []).length === 0 ? (
-					<p className="text-th-text-muted">No usage limits reported.</p>
+					// Under a workspace limit, "none reported" would read as nothing
+					// stopping the account.
+					!quota.workspace_limit && (
+						<p className="text-th-text-muted">No usage limits reported.</p>
+					)
 				) : (
 					// The server's order is the identity: nothing promises two windows
 					// never share a duration and a scope.
@@ -206,6 +218,20 @@ function CliQuotaSheet({
 				)}
 			</div>
 		</Sheet>
+	);
+}
+
+/**
+ * What stops the account as a whole, above the windows: no bar and no figure,
+ * since Codex reports neither for it — only who can lift it.
+ */
+function WorkspaceLimitBlock({ limit }: { limit: WorkspaceLimit }) {
+	const { title, advice } = workspaceLimitWords(limit);
+	return (
+		<div className="space-y-1">
+			<p className="text-th-error">{title}</p>
+			<p className="text-xs text-th-text-muted">{advice}</p>
+		</div>
 	);
 }
 

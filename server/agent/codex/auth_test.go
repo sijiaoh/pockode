@@ -83,6 +83,18 @@ func TestCallError(t *testing.T) {
 		t.Errorf("method not found: got %q, want it to point at updating codex", err)
 	}
 
+	err = callError("account/read", &rpcError{Code: -32600, Message: "Invalid request: unknown variant `account/read`, expected one of `initialize`"})
+	if !strings.Contains(err.Error(), "update codex") {
+		t.Errorf("unknown variant: got %q, want it to point at updating codex", err)
+	}
+
+	// An unknown variant that is not the method — a value in its params, say —
+	// is not the method missing.
+	err = callError("account/login/start", &rpcError{Code: -32600, Message: "Invalid request: unknown variant `deviceCode`, expected one of `apiKey`, `chatgpt`"})
+	if strings.Contains(err.Error(), "update codex") {
+		t.Errorf("unknown variant of another name: got %q, want the app-server's own message", err)
+	}
+
 	err = callError("account/logout", &rpcError{Code: -32600, Message: "failed to remove auth.json"})
 	if !strings.Contains(err.Error(), "failed to remove auth.json") {
 		t.Errorf("other errors: got %q, want the app-server's own message", err)

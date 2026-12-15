@@ -136,7 +136,7 @@ func loginStartError(ctx context.Context, err error) error {
 	var callErr *accountCallError
 	if errors.As(err, &callErr) {
 		switch {
-		case callErr.rpc.Code == methodNotFound:
+		case callErr.unsupported():
 			return flowBroken(callErr.Error())
 		case strings.Contains(strings.ToLower(callErr.rpc.Message), loginDisabledText):
 			return &cliauth.LoginError{Reason: cliauth.FailureExternal, Detail: callErr.rpc.Message}

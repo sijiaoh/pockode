@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { JSONRPCErrorException } from "json-rpc-2.0";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cliLoginActions } from "../../../lib/cliLoginStore";
+import { cliQuotaActions } from "../../../lib/cliQuotaStore";
 import {
 	createFakeCliAuth,
 	type FakeCliAuth,
@@ -317,9 +318,11 @@ describe("CliSignInSection", () => {
 		expect(await claude.findByText("Signed in")).toBeInTheDocument();
 	});
 
-	// docs/cli-quota-ui.md, "When it is read": the quota follows each sign-in
-	// read, for as long as the section is open.
+	// docs/cli-quota-ui.md, "When it is read" and "How often": the quota
+	// follows each sign-in read for as long as the section is open, reusing a
+	// recent read unless the user asked with Refresh.
 	it("reads the plan usage of signed-in accounts while it is open", async () => {
+		const user = userEvent.setup();
 		const { unmount } = renderWith({ state: "signed_in" });
 		const claude = await card("Claude");
 		await claude.findByText("Signed in");
@@ -329,10 +332,21 @@ describe("CliSignInSection", () => {
 
 		document.dispatchEvent(new Event("visibilitychange"));
 		await vi.waitFor(() =>
+			expect(server.actions.cliAuthStatus).toHaveBeenCalledTimes(2),
+		);
+		// Let the re-read sign-in land, after which the quota would follow.
+		await act(async () => {
+			await server.actions.cliAuthStatus.mock.results[1]?.value;
+		});
+		expect(server.actions.cliQuotaRead).toHaveBeenCalledTimes(1);
+
+		await user.click(await screen.findByRole("button", { name: "Refresh" }));
+		await vi.waitFor(() =>
 			expect(server.actions.cliQuotaRead).toHaveBeenCalledTimes(2),
 		);
 
 		unmount();
+		cliQuotaActions.expireAll();
 		await cliLoginActions.refreshStatus();
 		expect(server.actions.cliQuotaRead).toHaveBeenCalledTimes(2);
 	});

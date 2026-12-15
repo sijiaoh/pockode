@@ -244,6 +244,7 @@ func TestAuth_Failures(t *testing.T) {
 		// What the app-server said on its way out is the only account of why.
 		{"app-server exits", fakeExits, "failed to load config.toml"},
 		{"no account API", fakeTooOld, "update codex"},
+		{"unknown variant", fakeUnknownMethod, "update codex"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

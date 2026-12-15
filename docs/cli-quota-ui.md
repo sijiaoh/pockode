@@ -35,7 +35,8 @@ sign-in already lives; anywhere else it would need an account named beside it
 to mean anything.
 
 **Read, never pushed.** The quota is read when the section mounts, when the page
-becomes visible again and on Refresh — never polled. The reason is
+becomes visible again and on Refresh — never polled, and not again within a
+minute unless the user asks ([How often](#how-often)). The reason is
 `cli_auth.status`'s ([code/cli-auth.md](code/cli-auth.md#no-subscription)):
 the quota is spent where Pockode cannot see it — a terminal, another project,
 another machine signed in to the same account — so a push could only report
@@ -64,7 +65,13 @@ interface CliQuota {
   state: "ok" | "not_applicable" | "unavailable";
   windows?: QuotaWindow[];  // shortest window first, then scoped ones; only windows the CLI reported
   credits?: { balance?: string; unlimited: boolean };  // Codex only
+  workspace_limit?: WorkspaceLimit;  // Codex only; ok
   error?: string;           // unavailable
+}
+
+interface WorkspaceLimit {
+  kind: "credits" | "usage";  // the workspace's credits ran out / a usage limit the workspace sets was reached
+  role: "owner" | "member";   // the signed-in user's place in the workspace: who can lift it
 }
 
 interface QuotaWindow {
@@ -92,6 +99,17 @@ interface QuotaWindow {
   the percentage is not that signal on either CLI (below).
 - **`credits`** — Codex's prepaid balance, sent only when it is above zero or
   unlimited; `balance` is the CLI's string, shown as given.
+- **`workspace_limit`** — the account is stopped by its business workspace,
+  not by a window: the workspace's credits ran out (`kind: "credits"`), or a
+  usage limit the workspace sets was reached (`kind: "usage"`). It is a fact
+  about the whole account, so it sits on `CliQuota` beside `windows` and no
+  window is marked `reached` for it. `role` is not decoration: it is what the
+  user can do — an owner can add credits or raise the limit, a member has to
+  ask the owner — the split Codex's own messages make. Absent while nothing
+  of the kind stops the account. It can come with no window at all: Codex
+  said what stops the account, so that is an answer, not the empty one. The
+  windows are still sent as read, with their real percentages: they are true,
+  and they are what is left once the workspace is unblocked.
 
 The plan's name is not repeated here: it is `account.plan` on
 `cli_auth.status`, which the row already shows.
@@ -160,14 +178,27 @@ codex-cli 0.172.0: about 2s, the app-server's start included.
   limit, and its `scope` is the snapshot's `limitName`, else its
   `normalModelSlug`, else the key. A version answering with `rateLimits` alone
   (no `rateLimitsByLimitId`) has that one snapshot, read as `codex`.
-- `reached` comes from `rateLimitReachedType`, which is set on a snapshot, not
-  on a window: when it is set, the snapshot's fullest window is the reached
-  one (all of them, if they tie at the top). Whether anything is reached is
-  Codex's word alone — a window at 100% with no `rateLimitReachedType` is shown
-  at 100% and not reached; the percentage only says which window it was. That
-  holds for the workspace types too (credits or usage of a business workspace
-  run out), which stop the account short of 100%: the line then says a limit
-  is reached, which is what the user needs to know.
+- `rateLimitReachedType` is set on a snapshot, not on a window, and says why
+  the account is stopped. Its values (the schema's closed enum on 0.172.0)
+  divide in two:
+  - `rate_limit_reached` — a window is used up. The snapshot's fullest window
+    is the reached one (all of them, if they tie at the top). Whether anything
+    is reached is Codex's word alone — a window at 100% with no
+    `rateLimitReachedType` is shown at 100% and not reached; the percentage
+    only says which window it was.
+  - `workspace_owner_credits_depleted`, `workspace_member_credits_depleted`,
+    `workspace_owner_usage_limit_reached`, `workspace_member_usage_limit_reached`
+    — the workspace stopped the account, usually short of 100% on every
+    window. These are `workspace_limit` with the `role` and `kind` the name
+    carries, and mark no window: marking the fullest one would name a window
+    that is not the cause ("5h limit reached" at 30%). The account's limit
+    is workspace-wide whichever snapshot carries it; if several carry one,
+    the `codex` snapshot's is taken, else the first by key, and any other
+    that differs from it is logged.
+  - Any other value is a type this server does not know. It still says the
+    account is stopped, so it is read as `rate_limit_reached` — the fullest
+    window marked — and logged: "a limit is reached" is what the user needs,
+    and a new reason should not turn a stopped account into an untouched one.
 - `credits` comes from the `codex` snapshot and is sent only when the balance
   is above zero or unlimited: a zero balance on a plan that does not use
   credits is not something to show. A balance that is not a number is not
@@ -181,8 +212,9 @@ codex-cli 0.172.0: about 2s, the app-server's start included.
 
 - An empty answer — `primary` and `secondary` null in every snapshot — is
   asked again once on the same app-server, a second later and within the time
-  budget; still empty, it is `unavailable`. An empty answer drawn as "no
-  limits" would be the failure-as-nothing the rules forbid.
+  budget; still empty, it is `unavailable`. One carrying a workspace limit is
+  not empty. An empty answer drawn as "no limits" would be the
+  failure-as-nothing the rules forbid.
 - A version without the method (before 0.48.0) is `unavailable`, and `error`
   says to update Codex. Codex answers a method it does not know with `-32600`
   "Invalid request: unknown variant …", not JSON-RPC's `-32601` (measured on
@@ -218,6 +250,9 @@ and the one-account card's account row alike.
 │ ●  Default                     [ Switch ]     ⋯   │
 │    ada@example.com · Pro                          │
 │    Week limit reached · resets Mon 09:00      ›   │  text-th-error
+│ ●  Team                        [ Switch ]     ⋯   │
+│    ada@corp.example · Business                    │
+│    Workspace out of credits                   ›   │  text-th-error
 ```
 
 - **What it says.** The all-models windows, in the server's order, short names
@@ -226,7 +261,14 @@ and the one-account card's account row alike.
   models does not push the line past a phone's width while nothing is close.
   A CLI that reports only scoped windows, none of them close, still gets
   them all rather than an empty line.
-- **A reached window comes first.** When any window is reached, the line is
+- **A workspace limit comes first.** When `workspace_limit` is sent, the line
+  is its title alone ([below](#formatting)) — `Workspace out of credits`,
+  `Workspace usage limit reached` — in `text-th-error`, with no reset time:
+  Codex gives none, and nothing lifts it but the workspace. It wins over a
+  reached window by the same rule that picks among those: the stop with no
+  known end is the one that says when the account is back. The role's advice
+  is left to the sheet; on the line it would push past a phone's width.
+- **Then a reached window.** When any window is reached, the line is
   that window alone: `<window> limit reached · resets <time>`, in
   `text-th-error`. With several reached, an all-models window wins over a scoped
   one, and among them the one that resets last — that is when the account can
@@ -273,6 +315,21 @@ one-account card, which names no account, titles it "Claude".
 └───────────────────────────────────────────────────┘
 ```
 
+- **A workspace limit** is the first block, above the windows, when sent:
+
+  ```
+  │ Workspace out of credits                          │  text-th-error
+  │ Ask your workspace owner to add credits.          │  text-th-text-muted
+  │                                                   │
+  │ 5-hour                                       31%  │  the windows as usual
+  ```
+
+  The title in `text-th-error`, then the role's advice in
+  `text-th-text-muted`, `text-xs`. No bar, no figure: Codex reports neither
+  for it. The windows under it are drawn as ever — figure, bar, thresholds,
+  reset — and none says "Limit reached" for it, so the sheet shows both what
+  stops the account and how much of each window is left for when it is
+  lifted.
 - **One block per window**, in the server's order: the name and the percentage
   on one row, the bar, then the reset time in `text-th-text-muted`. A reached
   window says "Limit reached · resets …" there instead, in `text-th-error`.
@@ -288,10 +345,11 @@ one-account card, which names no account, titles it "Claude".
 - **The footer** — "Updated 2m ago" (`formatRelativeDate` of when this page
   received the read) and **Refresh**, which reads this account again; while it
   runs the blocks stay and the button shows a spinner.
-- **Nothing to draw** — `ok` with no windows says "No usage limits reported.",
-  `not_applicable` "This account has no plan usage limits to report.", and
-  `unavailable` "Couldn't read usage limits" with the error under it; the
-  footer's button is then **Retry**.
+- **Nothing to draw** — `ok` with no windows says "No usage limits reported."
+  (not under a workspace limit, where it would read as nothing stopping the
+  account), `not_applicable` "This account has no plan usage limits to
+  report.", and `unavailable` "Couldn't read usage limits" with the error
+  under it; the footer's button is then **Retry**.
 
 ### Formatting
 
@@ -301,6 +359,17 @@ one-account card, which names no account, titles it "Claude".
   `2-hour`, otherwise minutes as `90m` / `90-minute`. A scoped window adds its
   model: `Week (Opus)` in the summary, `Weekly · Opus` in the detail. The words
   live in one place, beside the type, so the line and the sheet cannot drift.
+- **Workspace limit words** come from `kind` and `role`:
+
+  | `kind` | Title (line and sheet) | `role: "owner"` advice | `role: "member"` advice |
+  |--------|------------------------|------------------------|-------------------------|
+  | `credits` | `Workspace out of credits` | `Add credits to the workspace to continue.` | `Ask your workspace owner to add credits.` |
+  | `usage` | `Workspace usage limit reached` | `Raise the workspace's usage limit to continue.` | `Ask your workspace owner to raise your limit.` |
+
+  They say what Codex's own messages say, without naming Codex — the
+  contract is the CLI's to fill — and without a link: Pockode does not know
+  the workspace's admin page and does not guess one. They live in one place,
+  beside the summary line that uses the title.
 - **Percentages** are whole numbers, rounded down: a figure that rounds up to
   `100%` on a window that is not reached would contradict the line beside it.
 - **Thresholds** are usage-display-ui's: the bar's fill is `th-accent` below
@@ -320,9 +389,9 @@ one-account card, which names no account, titles it "Claude".
 - **Numbers** are `tabular-nums`, in the line and in the sheet.
 - **Where it lives.** The names are `quotaWindowName` beside the RPC types in
   `web/src/types/cliQuota.ts`; the percentage, the threshold level, the reset
-  time and the summary line are `web/src/utils/cliQuota.ts`; the thresholds
-  themselves are `web/src/utils/usageThreshold.ts`, which the context bar
-  reads too. The reads are `web/src/lib/cliQuotaStore.ts`: `useCliQuota(agent,
+  time, the workspace limit's words and the summary line are
+  `web/src/utils/cliQuota.ts`; the thresholds themselves are
+  `web/src/utils/usageThreshold.ts`, which the context bar reads too. The reads are `web/src/lib/cliQuotaStore.ts`: `useCliQuota(agent,
   profileId)` is an account's last read (absent before the first — the
   skeleton; `reading` beside a held `quota` — a re-read that keeps it;
   `receivedAt` — the "Updated" time), and `cliQuotaActions.readQuota` is the
@@ -339,14 +408,16 @@ one-account card, which names no account, titles it "Claude".
 |-----------|--------------|
 | Reading | A skeleton bar. Reserved only for accounts read as *Signed in*, so the row's height does not jump when the answer lands |
 | `ok` with no windows | `No usage limits reported` |
+| `ok` with `workspace_limit` | Its title, in `text-th-error` — whatever the windows say |
 | `not_applicable` | `No plan usage limits` |
 | `unavailable` | `Couldn't read usage limits`; the detail shows the error under the same words, and **Retry** |
 | Not signed in, managed outside Pockode, not installed, being updated or installed, signing in, sign-in status unavailable | No line, and no request |
 
-A re-read — Refresh, the page coming back, a switch — keeps the line it has
-until the answer arrives; only an account with nothing read yet shows the
-skeleton. An `unavailable` answer to a re-read replaces the line: a stale
-percentage shown as if current is the failure the rules forbid.
+A re-read — Refresh, the page coming back, a switch, when it reads at all
+([How often](#how-often)) — keeps the line it has until the answer arrives;
+only an account with nothing read yet shows the skeleton. An `unavailable`
+answer to a re-read replaces the line: a stale percentage shown as if current
+is the failure the rules forbid.
 
 ### When it is read
 
@@ -360,7 +431,8 @@ percentage shown as if current is the failure the rules forbid.
 - **Again** when the page becomes visible, on the section's Refresh and after
   a switch — each of which reads the sign-in state again, and the quota follows
   it — and on the sheet's Refresh or Retry, which read that one account's quota
-  alone.
+  alone. All but the two Refreshes and Retry reuse a read under a minute old
+  ([How often](#how-often)).
 - Each request names its account explicitly, as every call from an account row
   does ([cli-profiles-ui.md](cli-profiles-ui.md#implementation-notes)), so an
   answer cannot land on a different account after a switch elsewhere. The newest
@@ -382,6 +454,48 @@ percentage shown as if current is the failure the rules forbid.
   updating or signing in leaves it in place: the row hides the line then, and
   the next *Signed in* reads it again.
 
+### How often
+
+Every quota read starts a CLI, and the CLI asks its provider's usage endpoint,
+which rate-limits: Claude's `get_usage` answers `rate_limits: null` once
+claude.ai has answered it 429, and the row then reads *Couldn't read usage
+limits*. A phone triggers the page-comes-back read every time the user flicks
+back from another app, once per signed-in account, so the reads are limited:
+
+- **A read under a minute old answers for the account.** When a sign-in read
+  lands for an account whose quota was read less than `QUOTA_REUSE_MS`
+  (60 seconds) ago, no request is sent and the held read stays, its "Updated"
+  time saying how old it is. This covers the section mounting again, the page
+  coming back, and a switch for every account whose email it leaves as it
+  was. A minute because the windows run from five hours to a week: a figure
+  a minute old is not misleading beside its age, while app-switching on a
+  phone happens well inside it. A read that seems to have landed in the
+  future — the device's clock set back since — is not reused: it would
+  otherwise stand in until the clock caught up.
+- **Refresh and Retry always read.** The section's Refresh expires every held
+  read (`cliQuotaActions.expireAll`) before reading the sign-ins again, so each
+  account's quota follows them as on first mount; the sheet's Refresh and Retry
+  call `readQuota`, which never reuses. The user asked: answering with a held
+  read would be the button doing nothing.
+- **A failure is never reused.** An `unavailable` read is read again on the
+  next trigger: what failed may have passed — a sign-in that was running, a
+  rate limit — and holding it would hide figures the next read can show.
+- **The other rules still come first.** A sign-in read naming another email
+  drops the held read and reads anew whatever its age; a signed-out account has
+  nothing held to reuse.
+
+**Why the client and not the server.** The client is the only side that knows
+which re-reads the user asked for: on the server, a Refresh and a page coming
+back are the same `cli_quota.read`, and telling them apart would need a flag on
+the RPC carrying exactly what the client already knows. The client also already
+ties each held read to the email it was read under and drops it on a switch or
+a sign-out, while a server cache keyed by profile could not see an account
+changed in a terminal and would answer with another account's figures. What the
+client cannot cover is two pages reading the same account — a phone and a
+laptop, or two tabs — each within its own minute; that is two reads where the
+server could make one, but not the burst a phone switching apps makes, which
+is what ran into the rate limit.
+
 ## TODO
 
 - **Claude's 5-hour window.** `get_usage` on 2.1.325–2.1.346 does not return
@@ -390,11 +504,6 @@ percentage shown as if current is the failure the rules forbid.
   when the CLI returns it again it appears with no change; if it comes back
   under another `group`, mapping that is the one change needed. The client
   already names a 300-minute window and places it first.
-- **Codex's workspace limits.** A `rateLimitReachedType` for a workspace's
-  credits or usage running out marks the fullest window reached even at,
-  say, 30%, so the line reads `5h limit reached`. That says what matters —
-  the account cannot be used now — but names a window that is not the cause.
-  Whether it deserves a state of its own is open.
 - **Times that do not advance.** "in 2h 18m" on the line and in the sheet,
   and the sheet's "Updated 2m ago", are written when the row renders and stay
   until something re-renders it — a read landing, the page coming back,

@@ -10,7 +10,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/pockode/server/cliauth"
@@ -65,26 +64,12 @@ func (a *Auth) Quota(ctx context.Context, profileID string) (cliauth.Quota, erro
 func (a *Auth) readRateLimits(ctx context.Context, c *authClient) (cliauth.Quota, error) {
 	result, err := c.call(ctx, methodRateLimitsRead, map[string]any{})
 	if err != nil {
-		if isUnsupportedMethod(err, methodRateLimitsRead) {
+		if isUnsupportedMethod(err) {
 			return cliauth.Quota{}, errors.New("this codex CLI cannot report its plan usage limits (account/rateLimits/read arrived in codex 0.48.0); update codex and try again")
 		}
 		return cliauth.Quota{}, cliauth.TimeoutError(ctx, err, "codex "+methodRateLimitsRead, authTimeout)
 	}
 	return parseRateLimits(a.log, result)
-}
-
-// isUnsupportedMethod reports whether err is the app-server saying it has no
-// such method. Besides JSON-RPC's own code, Codex answers a method it does not
-// know with -32600 "Invalid request: unknown variant `<method>`, expected one
-// of ..." (measured on codex-cli 0.172.0): it parses every request into one
-// enum, and an unknown method fails that parse.
-func isUnsupportedMethod(err error, method string) bool {
-	var callErr *accountCallError
-	if !errors.As(err, &callErr) {
-		return false
-	}
-	return callErr.rpc.Code == methodNotFound ||
-		strings.Contains(callErr.rpc.Message, "unknown variant `"+method+"`")
 }
 
 // rateLimitsResponse is account/rateLimits/read's answer, as of codex-cli
@@ -103,8 +88,25 @@ type rateLimitSnapshot struct {
 	Secondary       *rateLimitWindow `json:"secondary"`
 	Credits         *creditsSnapshot `json:"credits"`
 	// RateLimitReachedType is set while this snapshot's limits stop the account:
-	// "rate_limit_reached", or a workspace's credits or usage running out.
+	// rateLimitReached, or one of workspaceLimits.
 	RateLimitReachedType *string `json:"rateLimitReachedType"`
+}
+
+// rateLimitReached is the rateLimitReachedType of a window used up. Any type
+// this server does not know is read as it too: it still says the account is
+// stopped, and a new reason must not turn a stopped account into an untouched
+// one.
+const rateLimitReached = "rate_limit_reached"
+
+// workspaceLimits are the rateLimitReachedTypes of a business workspace
+// stopping the account (the schema's closed enum on codex-cli 0.172.0). They
+// mark no window: the account is usually short of 100% on every one, and
+// marking the fullest would name a window that is not the cause.
+var workspaceLimits = map[string]cliauth.QuotaWorkspaceLimit{
+	"workspace_owner_credits_depleted":     {Kind: cliauth.QuotaWorkspaceCredits, Role: cliauth.QuotaWorkspaceOwner},
+	"workspace_member_credits_depleted":    {Kind: cliauth.QuotaWorkspaceCredits, Role: cliauth.QuotaWorkspaceMember},
+	"workspace_owner_usage_limit_reached":  {Kind: cliauth.QuotaWorkspaceUsage, Role: cliauth.QuotaWorkspaceOwner},
+	"workspace_member_usage_limit_reached": {Kind: cliauth.QuotaWorkspaceUsage, Role: cliauth.QuotaWorkspaceMember},
 }
 
 type rateLimitWindow struct {
@@ -123,7 +125,8 @@ var errRateLimitsShape = errors.New("codex's account/rateLimits/read answer does
 
 // parseRateLimits turns account/rateLimits/read's answer into a Quota. Every
 // failure is an error — the Service's "unavailable" — and an answer with no
-// window at all is errNoRateLimits, never an empty QuotaOK.
+// window at all is errNoRateLimits, never an empty QuotaOK, unless it carries
+// a workspace limit.
 //
 // A window is classified by its windowDurationMins alone, never by being
 // primary or secondary: which slot a window is in is not a promise about which
@@ -184,12 +187,31 @@ func parseRateLimits(log *slog.Logger, result json.RawMessage) (cliauth.Quota, e
 			windows = append(windows, qw)
 		}
 		if snap.RateLimitReachedType != nil && *snap.RateLimitReachedType != "" {
-			if len(windows) == 0 {
-				log.Warn("a Codex usage limit is reached but has no window to show it on", "limitId", id, "type", *snap.RateLimitReachedType)
+			reachedType := *snap.RateLimitReachedType
+			if limit, ok := workspaceLimits[reachedType]; ok {
+				// The default snapshot comes first, so it is the one kept.
+				if q.WorkspaceLimit == nil {
+					q.WorkspaceLimit = &limit
+				} else if *q.WorkspaceLimit != limit {
+					log.Warn("a second Codex workspace limit is not shown", "limitId", id, "type", reachedType)
+				}
+			} else {
+				if reachedType != rateLimitReached {
+					log.Warn("an unknown Codex rateLimitReachedType is read as a reached window", "limitId", id, "type", reachedType)
+				}
+				if len(windows) == 0 {
+					log.Warn("a Codex usage limit is reached but has no window to show it on", "limitId", id, "type", reachedType)
+				}
+				markReached(windows)
 			}
-			markReached(windows)
 		}
 		q.Windows = append(q.Windows, windows...)
+	}
+	// A workspace limit is an answer even with no window beside it: Codex has
+	// said what stops the account, so it is not the empty answer that leaves
+	// the quota unknown.
+	if q.WorkspaceLimit != nil {
+		return q, nil
 	}
 	if !reported {
 		return cliauth.Quota{}, errNoRateLimits

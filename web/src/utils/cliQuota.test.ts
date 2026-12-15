@@ -5,6 +5,7 @@ import {
 	formatResetTime,
 	quotaLevel,
 	quotaSummary,
+	workspaceLimitWords,
 } from "./cliQuota";
 
 // Thursday. Every case names its zone, as dateTime.test.ts explains.
@@ -147,6 +148,24 @@ describe("quotaSummary", () => {
 		);
 	});
 
+	it("is the workspace limit alone, over a reached window", () => {
+		expect(
+			summary({
+				...ok(FIVE_HOURS, { ...WEEK, reached: true }),
+				workspace_limit: { kind: "credits", role: "member" },
+			}),
+		).toEqual({ text: "Workspace out of credits", reached: true });
+	});
+
+	it("names a workspace limit even with no window to draw", () => {
+		expect(
+			summary({
+				state: "ok",
+				workspace_limit: { kind: "usage", role: "owner" },
+			}),
+		).toEqual({ text: "Workspace usage limit reached", reached: true });
+	});
+
 	it.each<[CliQuota, string]>([
 		[{ state: "ok" }, "No usage limits reported"],
 		[{ state: "ok", windows: [] }, "No usage limits reported"],
@@ -155,4 +174,38 @@ describe("quotaSummary", () => {
 	])("says what %o came to", (quota, text) => {
 		expect(summary(quota)).toEqual({ text, reached: false });
 	});
+});
+
+describe("workspaceLimitWords", () => {
+	it.each([
+		[
+			"credits",
+			"owner",
+			"Workspace out of credits",
+			"Add credits to the workspace to continue.",
+		],
+		[
+			"credits",
+			"member",
+			"Workspace out of credits",
+			"Ask your workspace owner to add credits.",
+		],
+		[
+			"usage",
+			"owner",
+			"Workspace usage limit reached",
+			"Raise the workspace's usage limit to continue.",
+		],
+		[
+			"usage",
+			"member",
+			"Workspace usage limit reached",
+			"Ask your workspace owner to raise your limit.",
+		],
+	] as const)(
+		"%s / %s: who can lift it decides the advice",
+		(kind, role, title, advice) => {
+			expect(workspaceLimitWords({ kind, role })).toEqual({ title, advice });
+		},
+	);
 });

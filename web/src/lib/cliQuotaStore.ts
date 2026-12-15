@@ -90,6 +90,33 @@ function forget(agent: AgentType, profileId: string) {
 	setRead(agent, profileId, undefined);
 }
 
+/**
+ * How long a quota read that landed answers for the account without starting
+ * its CLI again (docs/cli-quota-ui.md, "How often"). A minute covers a phone
+ * flicking between apps; the windows are hours to a week long, so a figure
+ * this old is not misleading beside its "Updated" time.
+ */
+export const QUOTA_REUSE_MS = 60_000;
+
+// Reads that landed at or before this are not reused: the section's Refresh
+// asked for every account afresh.
+let staleBefore = 0;
+
+/**
+ * Whether the account's held read can stand in for a new one. A failure never
+ * does: it may have been passing — a sign-in that was running, a rate limit —
+ * and showing it longer hides the figures the next read could give.
+ */
+function isFresh(held: CliQuotaRead | undefined): boolean {
+	if (!held?.quota || !held.receivedAt) return false;
+	if (held.quota.state === "unavailable") return false;
+	const received = Date.parse(held.receivedAt);
+	// A negative age is a device clock set back, not a read from the future:
+	// without the floor the read would be reused until the clock caught up.
+	const age = Date.now() - received;
+	return received > staleBefore && age >= 0 && age < QUOTA_REUSE_MS;
+}
+
 /** States in which the account has no plan usage to show, whatever it had. */
 const NOT_SIGNED_IN: readonly CliAuthStatus["state"][] = [
 	"signed_out",
@@ -168,6 +195,8 @@ function followSignIn(status: CliAuthStatus) {
 		// Already being read since the sign-in was last asked about: the read
 		// out is as fresh.
 		return;
+	} else if (isFresh(held)) {
+		return;
 	}
 	void cliQuotaActions.readQuota(agent, profileId, email);
 }
@@ -189,7 +218,8 @@ export const cliQuotaActions = {
 	 * Reads one account's plan usage, naming the account so the answer cannot
 	 * land on another after a switch. Never rejects: a failed request is
 	 * `unavailable` with its reason. What was read before stays while it runs.
-	 * The detail sheet's Refresh and Retry call it directly.
+	 * Always starts a read, however recent the last one: the detail sheet's
+	 * Refresh and Retry call it directly.
 	 *
 	 * @param email The account's email as its sign-in read last said, when
 	 * known; otherwise the one held is kept.
@@ -223,12 +253,22 @@ export const cliQuotaActions = {
 	},
 
 	/**
+	 * Makes the next sign-in read of every account read its quota again, even
+	 * one read moments ago. The section's Refresh calls it before re-reading
+	 * the sign-ins; the page coming back into view does not.
+	 */
+	expireAll: (): void => {
+		staleBefore = Date.now();
+	},
+
+	/**
 	 * Reads each account's quota right after its sign-in reads *Signed in*,
 	 * and drops it once the account reads signed out, external or not
 	 * installed, or leaves the list (docs/cli-quota-ui.md, "When it is read").
 	 * Every re-read of the sign-in — the page coming back, Refresh, a switch —
-	 * so reads the quota again. For as long as Settings → AI CLIs is open;
-	 * returns the function that stops it.
+	 * so reads the quota again, unless what is held is under `QUOTA_REUSE_MS`
+	 * old and Refresh has not expired it. For as long as Settings → AI CLIs is
+	 * open; returns the function that stops it.
 	 */
 	followSignIns: (): (() => void) => {
 		let previous = signInReads();
