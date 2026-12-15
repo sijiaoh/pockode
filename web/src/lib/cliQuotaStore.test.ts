@@ -8,7 +8,11 @@ import {
 import type { CliAuthStatus } from "../types/cliAuth";
 import type { CliQuota } from "../types/cliQuota";
 import { cliLoginActions } from "./cliLoginStore";
-import { cliQuotaActions, useCliQuotaStore } from "./cliQuotaStore";
+import {
+	cliQuotaActions,
+	QUOTA_REUSE_MS,
+	useCliQuotaStore,
+} from "./cliQuotaStore";
 
 const ws = vi.hoisted(() => ({ actions: {} as Record<string, unknown> }));
 
@@ -243,6 +247,7 @@ describe("cliQuotaStore", () => {
 			await readOnce(WEEK);
 
 			const answer = holdQuotaRead();
+			cliQuotaActions.expireAll();
 			await cliLoginActions.refreshStatus("claude");
 			expect(read("claude")).toMatchObject({ quota: WEEK, reading: true });
 
@@ -300,6 +305,99 @@ describe("cliQuotaStore", () => {
 			await first;
 
 			expect(read("claude")?.quota).toEqual(newest);
+		});
+	});
+
+	// docs/cli-quota-ui.md, "How often": a phone flicking between apps brings
+	// the page back again and again, and each read starts a CLI that asks the
+	// account's usage endpoint, which rate-limits.
+	describe("reuse", () => {
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		/**
+		 * Reads the account once, then stops the clock at the moment the read
+		 * landed — after the wait, since `vi.waitFor` runs a fake clock on.
+		 */
+		async function readAt(quota: CliQuota) {
+			follow();
+			server.setStatuses([signedIn("claude")]);
+			server.setQuota("claude", "", quota);
+			await cliLoginActions.refreshStatus("claude");
+			await vi.waitFor(() => expect(read("claude")?.reading).toBe(false));
+			vi.useFakeTimers({
+				toFake: ["Date"],
+				now: Date.parse(read("claude")?.receivedAt ?? ""),
+			});
+			server.actions.cliQuotaRead.mockClear();
+		}
+
+		it("reuses a read under a minute old when the sign-in is read again", async () => {
+			await readAt(WEEK);
+
+			vi.advanceTimersByTime(QUOTA_REUSE_MS - 1);
+			await cliLoginActions.refreshStatus("claude");
+
+			expect(server.actions.cliQuotaRead).not.toHaveBeenCalled();
+			expect(read("claude")).toMatchObject({ quota: WEEK, reading: false });
+		});
+
+		it("reads again when the clock was set back", async () => {
+			await readAt(WEEK);
+
+			vi.setSystemTime(Date.now() - 60 * 60_000);
+			await cliLoginActions.refreshStatus("claude");
+
+			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
+		});
+
+		it("reads again once the read is a minute old", async () => {
+			await readAt(WEEK);
+
+			vi.advanceTimersByTime(QUOTA_REUSE_MS);
+			await cliLoginActions.refreshStatus("claude");
+
+			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
+		});
+
+		// The section's Refresh.
+		it("reads again however recent the read, once expired", async () => {
+			await readAt(WEEK);
+
+			vi.advanceTimersByTime(1);
+			cliQuotaActions.expireAll();
+			await cliLoginActions.refreshStatus("claude");
+
+			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
+		});
+
+		// The sheet's Refresh and Retry.
+		it("reads again whenever asked for one account", async () => {
+			await readAt(WEEK);
+
+			await cliQuotaActions.readQuota("claude", "");
+
+			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
+		});
+
+		// A failure may have been passing — a rate limit, a sign-in that was
+		// running — and holding it would hide what the next read can show.
+		it("never reuses an unavailable read", async () => {
+			await readAt({ state: "unavailable", error: "rate limited" });
+
+			await cliLoginActions.refreshStatus("claude");
+
+			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
+		});
+
+		it("reads an account signed in as someone else, however recent the read", async () => {
+			await readAt(WEEK);
+
+			server.setStatuses([signedIn("claude", "grace@example.com")]);
+			await cliLoginActions.refreshStatus("claude");
+
+			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
 		});
 	});
 

@@ -95,7 +95,9 @@ cli_quota.read { agent, profile_id? }  ->  { quota: Quota }
 
 One account's plan usage limits, read afresh by starting its CLI — for the
 same [reason](#no-subscription) a status is: the limits are spent wherever the
-account is used, mostly where this server cannot see. `profile_id` is
+account is used, mostly where this server cannot see. The server keeps no
+copy: how often a page asks, and when it reuses what it read, is the client's
+([cli-quota-ui.md](../cli-quota-ui.md#how-often)). `profile_id` is
 `cli_auth.*`'s. The `Quota` shape, what each CLI is asked and how its answer is
 read are in [cli-quota-ui.md](../cli-quota-ui.md#the-rpc), the one
 specification of the contract; the Go types carry it in `cliauth/quota.go`.
@@ -537,7 +539,9 @@ is the likely way one of them stops working.
 `account/login/completed` notification. That API is built for programs, so
 Pockode reads fields rather than text. `codex app-server` is still marked
 `[experimental]` in `codex --help`, though. A method a later codex removes
-answers `-32601`, and Pockode reports that as the CLI lacking a method it needs
+answers `-32601`, or — as Codex does for a method it has never heard of —
+`-32600` "Invalid request: unknown variant `<method>` …" (measured on
+codex-cli 0.172.0). Pockode reads both as the CLI lacking a method it needs
 and says to update codex. A response Pockode cannot read is `flow_broken` for a
 sign-in and `unavailable` for a status read.
 

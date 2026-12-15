@@ -68,6 +68,7 @@ func TestLogin_Failures(t *testing.T) {
 		{"the code expires", fakeLoginExpires, cliauth.FailureExpired, "timed out"},
 		{"sign-in disabled by config", fakeLoginDisabled, cliauth.FailureExternal, "ChatGPT login is disabled"},
 		{"no account API", fakeTooOld, cliauth.FailureFlowBroken, "update codex"},
+		{"unknown variant", fakeUnknownMethod, cliauth.FailureFlowBroken, "update codex"},
 		// Not dropped and waited out until the deadline: the end came.
 		{"a completion of the wrong shape", fakeLoginUnreadable, cliauth.FailureFlowBroken, "cannot read"},
 	}

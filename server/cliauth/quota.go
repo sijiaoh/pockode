@@ -38,6 +38,9 @@ type Quota struct {
 	// Credits is a prepaid balance, sent only when it is above zero or
 	// unlimited.
 	Credits *QuotaCredits `json:"credits,omitempty"`
+	// WorkspaceLimit is set while the account's business workspace stops it —
+	// a fact about the whole account, so no window is Reached for it.
+	WorkspaceLimit *QuotaWorkspaceLimit `json:"workspace_limit,omitempty"`
 	// Error is why, with QuotaUnavailable.
 	Error string `json:"error,omitempty"`
 }
@@ -65,6 +68,32 @@ type QuotaCredits struct {
 	// Balance is the CLI's string, shown as given.
 	Balance   string `json:"balance,omitempty"`
 	Unlimited bool   `json:"unlimited"`
+}
+
+// QuotaWorkspaceLimitKind is what ran out in the workspace.
+type QuotaWorkspaceLimitKind string
+
+const (
+	// QuotaWorkspaceCredits is the workspace's credits running out.
+	QuotaWorkspaceCredits QuotaWorkspaceLimitKind = "credits"
+	// QuotaWorkspaceUsage is a usage limit the workspace sets being reached.
+	QuotaWorkspaceUsage QuotaWorkspaceLimitKind = "usage"
+)
+
+// QuotaWorkspaceRole is the signed-in user's place in the workspace, which
+// says who can lift the limit: an owner themselves, a member only by asking
+// the owner.
+type QuotaWorkspaceRole string
+
+const (
+	QuotaWorkspaceOwner  QuotaWorkspaceRole = "owner"
+	QuotaWorkspaceMember QuotaWorkspaceRole = "member"
+)
+
+// QuotaWorkspaceLimit is a business workspace stopping the account.
+type QuotaWorkspaceLimit struct {
+	Kind QuotaWorkspaceLimitKind `json:"kind"`
+	Role QuotaWorkspaceRole      `json:"role"`
 }
 
 // QuotaReader is a Provider that can read its account's plan usage limits.

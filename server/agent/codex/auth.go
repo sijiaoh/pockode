@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -357,8 +358,18 @@ type accountCallError struct {
 	rpc    *rpcError
 }
 
+// unsupported reports whether the app-server answered that it has no such
+// method. Besides JSON-RPC's own code, Codex answers a method it does not know
+// with -32600 "Invalid request: unknown variant `<method>`, expected one of
+// ..." (measured on codex-cli 0.172.0): it parses every request into one enum,
+// and an unknown method fails that parse.
+func (e *accountCallError) unsupported() bool {
+	return e.rpc.Code == methodNotFound ||
+		strings.Contains(e.rpc.Message, "unknown variant `"+e.method+"`")
+}
+
 func (e *accountCallError) Error() string {
-	if e.rpc.Code == methodNotFound {
+	if e.unsupported() {
 		return fmt.Sprintf("this codex CLI does not support %s, which Pockode needs to read and change its sign-in; update codex and try again", e.method)
 	}
 	return fmt.Sprintf("codex %s: %s", e.method, e.rpc.Message)
@@ -366,6 +377,13 @@ func (e *accountCallError) Error() string {
 
 func callError(method string, err *rpcError) error {
 	return &accountCallError{method: method, rpc: err}
+}
+
+// isUnsupportedMethod reports whether err is the app-server saying it has no
+// such method.
+func isUnsupportedMethod(err error) bool {
+	var callErr *accountCallError
+	return errors.As(err, &callErr) && callErr.unsupported()
 }
 
 // exitError says the app-server went away before answering, with the last thing

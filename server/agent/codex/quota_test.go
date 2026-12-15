@@ -90,12 +90,65 @@ func TestParseRateLimits(t *testing.T) {
 			}},
 		},
 		{
-			// A workspace out of credits stops the account short of 100%.
-			name:   "reached short of 100%",
+			// A workspace stop is the account's, not a window's: the windows keep
+			// their real figures and none is reached.
+			name:   "a workspace limit marks no window",
 			result: `{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":30,"windowDurationMins":300,"resetsAt":null},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":null},"rateLimitReachedType":"workspace_member_credits_depleted"}}}`,
 			want: cliauth.Quota{State: cliauth.QuotaOK, Windows: []cliauth.QuotaWindow{
-				{DurationMins: 300, UsedPercent: 30, Reached: true},
+				{DurationMins: 300, UsedPercent: 30},
 				{DurationMins: 10080, UsedPercent: 8},
+			}, WorkspaceLimit: &cliauth.QuotaWorkspaceLimit{Kind: cliauth.QuotaWorkspaceCredits, Role: cliauth.QuotaWorkspaceMember}},
+		},
+		{
+			name:   "a workspace limit on a model's snapshot is the account's",
+			result: `{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":30,"windowDurationMins":300,"resetsAt":null}},"spark":{"limitName":"Spark","primary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":null},"rateLimitReachedType":"workspace_owner_usage_limit_reached"}}}`,
+			want: cliauth.Quota{State: cliauth.QuotaOK, Windows: []cliauth.QuotaWindow{
+				{DurationMins: 300, UsedPercent: 30},
+				{DurationMins: 10080, Scope: "Spark", UsedPercent: 100},
+			}, WorkspaceLimit: &cliauth.QuotaWorkspaceLimit{Kind: cliauth.QuotaWorkspaceUsage, Role: cliauth.QuotaWorkspaceOwner}},
+		},
+		{
+			// The default snapshot's wins over another's, whatever the keys.
+			name:   "the default snapshot's workspace limit is taken",
+			result: `{"rateLimitsByLimitId":{"a_model":{"primary":{"usedPercent":1,"windowDurationMins":300,"resetsAt":null},"rateLimitReachedType":"workspace_member_usage_limit_reached"},"codex":{"primary":{"usedPercent":2,"windowDurationMins":300,"resetsAt":null},"rateLimitReachedType":"workspace_owner_credits_depleted"}}}`,
+			want: cliauth.Quota{State: cliauth.QuotaOK, Windows: []cliauth.QuotaWindow{
+				{DurationMins: 300, UsedPercent: 2},
+				{DurationMins: 300, Scope: "a_model", UsedPercent: 1},
+			}, WorkspaceLimit: &cliauth.QuotaWorkspaceLimit{Kind: cliauth.QuotaWorkspaceCredits, Role: cliauth.QuotaWorkspaceOwner}},
+		},
+		{
+			name:   "else the first by key",
+			result: `{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":2,"windowDurationMins":300,"resetsAt":null}},"b_model":{"primary":{"usedPercent":1,"windowDurationMins":300,"resetsAt":null},"rateLimitReachedType":"workspace_owner_credits_depleted"},"a_model":{"primary":{"usedPercent":1,"windowDurationMins":300,"resetsAt":null},"rateLimitReachedType":"workspace_member_usage_limit_reached"}}}`,
+			want: cliauth.Quota{State: cliauth.QuotaOK, Windows: []cliauth.QuotaWindow{
+				{DurationMins: 300, UsedPercent: 2},
+				{DurationMins: 300, Scope: "a_model", UsedPercent: 1},
+				{DurationMins: 300, Scope: "b_model", UsedPercent: 1},
+			}, WorkspaceLimit: &cliauth.QuotaWorkspaceLimit{Kind: cliauth.QuotaWorkspaceUsage, Role: cliauth.QuotaWorkspaceMember}},
+		},
+		{
+			// One snapshot's workspace stop does not hide another's used-up window.
+			name:   "a workspace limit beside a reached window",
+			result: `{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":30,"windowDurationMins":300,"resetsAt":null},"rateLimitReachedType":"workspace_owner_credits_depleted"},"spark":{"limitName":"Spark","primary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":null},"rateLimitReachedType":"rate_limit_reached"}}}`,
+			want: cliauth.Quota{State: cliauth.QuotaOK, Windows: []cliauth.QuotaWindow{
+				{DurationMins: 300, UsedPercent: 30},
+				{DurationMins: 10080, Scope: "Spark", UsedPercent: 100, Reached: true},
+			}, WorkspaceLimit: &cliauth.QuotaWorkspaceLimit{Kind: cliauth.QuotaWorkspaceCredits, Role: cliauth.QuotaWorkspaceOwner}},
+		},
+		{
+			// Codex said what stops the account; that is not an empty answer.
+			name:   "a workspace limit with no window to draw",
+			result: `{"rateLimitsByLimitId":{"codex":{"primary":null,"secondary":null,"rateLimitReachedType":"workspace_owner_credits_depleted"}}}`,
+			want: cliauth.Quota{State: cliauth.QuotaOK, Windows: []cliauth.QuotaWindow{},
+				WorkspaceLimit: &cliauth.QuotaWorkspaceLimit{Kind: cliauth.QuotaWorkspaceCredits, Role: cliauth.QuotaWorkspaceOwner}},
+		},
+		{
+			// A reason this server does not know still says the account is
+			// stopped, so it is read as a used-up window rather than dropped.
+			name:   "an unknown rateLimitReachedType marks the fullest window",
+			result: `{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":40,"windowDurationMins":300,"resetsAt":null},"secondary":{"usedPercent":10,"windowDurationMins":10080,"resetsAt":null},"rateLimitReachedType":"some_new_reason"}}}`,
+			want: cliauth.Quota{State: cliauth.QuotaOK, Windows: []cliauth.QuotaWindow{
+				{DurationMins: 300, UsedPercent: 40, Reached: true},
+				{DurationMins: 10080, UsedPercent: 10},
 			}},
 		},
 		{

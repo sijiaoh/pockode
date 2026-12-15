@@ -23,7 +23,7 @@ type SectionSheet =
 	| { kind: "add"; agent: AgentType }
 	| { kind: "rename"; agent: AgentType; account: SignInAccount };
 
-function refresh() {
+function reread() {
 	void cliLoginActions.refreshStatus();
 	void cliLoginActions.refreshCheck();
 	const { profiles } = useCliLoginStore.getState();
@@ -32,6 +32,12 @@ function refresh() {
 			void cliLoginActions.inspectProfiles(agent);
 		}
 	}
+}
+
+/** The section's Refresh: the plan usage too, however recently it was read. */
+function refresh() {
+	cliQuotaActions.expireAll();
+	reread();
 }
 
 /**
@@ -67,10 +73,10 @@ export default function CliSignInSection() {
 
 	useEffect(() => {
 		if (!isConnected) return;
-		refresh();
+		reread();
 
 		const onVisible = () => {
-			if (document.visibilityState === "visible") refresh();
+			if (document.visibilityState === "visible") reread();
 		};
 		document.addEventListener("visibilitychange", onVisible);
 		return () => document.removeEventListener("visibilitychange", onVisible);

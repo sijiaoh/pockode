@@ -21,6 +21,17 @@ export interface QuotaCredits {
 	unlimited: boolean;
 }
 
+/**
+ * A business workspace stopping the account as a whole — no window is
+ * `reached` for it.
+ */
+export interface WorkspaceLimit {
+	/** The workspace's credits ran out, or a usage limit it sets was reached. */
+	kind: "credits" | "usage";
+	/** The signed-in user's place in the workspace: who can lift the limit. */
+	role: "owner" | "member";
+}
+
 export interface CliQuota {
 	state: CliQuotaState;
 	/**
@@ -30,6 +41,8 @@ export interface CliQuota {
 	windows?: QuotaWindow[];
 	/** Codex, when above zero or unlimited. */
 	credits?: QuotaCredits;
+	/** Codex, ok: the account's business workspace stops it. */
+	workspace_limit?: WorkspaceLimit;
 	/** unavailable */
 	error?: string;
 }

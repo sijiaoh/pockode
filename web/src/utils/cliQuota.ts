@@ -2,6 +2,7 @@ import {
 	type CliQuota,
 	type QuotaWindow,
 	quotaWindowName,
+	type WorkspaceLimit,
 } from "../types/cliQuota";
 import { formatWeekdayTime, isInstant } from "./dateTime";
 import { formatTimeLeft } from "./relativeTime";
@@ -24,8 +25,7 @@ export const formatQuotaPercent = (window: QuotaWindow) =>
 
 /**
  * usage-display-ui's thresholds on the figure shown, and `error` on a reached
- * window whatever its figure — a workspace limit can stop an account short of
- * 100%.
+ * window whatever its figure: reached is Codex's word, and 100% is not.
  */
 export const quotaLevel = (window: QuotaWindow): UsageLevel =>
 	window.reached ? "error" : usageLevel(quotaPercent(window) / 100);
@@ -44,6 +44,34 @@ export function formatResetTime(
 	return new Date(resetsAt).getTime() - now.getTime() < DAY_MS
 		? formatTimeLeft(resetsAt, now)
 		: formatWeekdayTime(resetsAt, timeZone);
+}
+
+const WORKSPACE_LIMIT_WORDS: Record<
+	WorkspaceLimit["kind"],
+	{ title: string } & Record<WorkspaceLimit["role"], string>
+> = {
+	credits: {
+		title: "Workspace out of credits",
+		owner: "Add credits to the workspace to continue.",
+		member: "Ask your workspace owner to add credits.",
+	},
+	usage: {
+		title: "Workspace usage limit reached",
+		owner: "Raise the workspace's usage limit to continue.",
+		member: "Ask your workspace owner to raise your limit.",
+	},
+};
+
+/**
+ * A workspace limit's title, for the line and the sheet, and the advice for
+ * who the user is in the workspace — what they can do about it.
+ */
+export function workspaceLimitWords(limit: WorkspaceLimit): {
+	title: string;
+	advice: string;
+} {
+	const words = WORKSPACE_LIMIT_WORDS[limit.kind];
+	return { title: words.title, advice: words[limit.role] };
 }
 
 export interface QuotaSummary {
@@ -92,6 +120,14 @@ export function quotaSummary(
 	}
 	if (quota.state === "unavailable") {
 		return { text: "Couldn't read usage limits", reached: false };
+	}
+	// The stop with no known end is the one that says when the account is
+	// back, so it wins over any reached window.
+	if (quota.workspace_limit) {
+		return {
+			text: workspaceLimitWords(quota.workspace_limit).title,
+			reached: true,
+		};
 	}
 	const windows = quota.windows ?? [];
 	if (windows.length === 0) {
