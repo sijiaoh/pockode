@@ -11,9 +11,9 @@ import (
 // cliLock is one CLI's lock, taken around everything that runs one of its auth
 // commands. Its state is guarded by Service.loginsMu.
 //
-// A command — a status read or a sign-out — holds one profile of the CLI. A
-// sign-out and a sign-in rewrite the profile's credential file, and so may a
-// status read: Claude refreshes expired credentials when asked for its status.
+// A command — a status read, a quota read or a sign-out — holds one profile of
+// the CLI. A sign-out and a sign-in rewrite the profile's credential file, and
+// so may a read: Claude refreshes expired credentials when it is started.
 // Nothing inside a CLI coordinates two of its own processes doing that, so a
 // read racing a sign-out could write back the credentials it just removed. Two
 // profiles keep their credentials apart (their own directories, their own

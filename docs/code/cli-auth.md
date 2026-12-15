@@ -1,26 +1,32 @@
 # AI CLI Sign-in
 
 How the server tells a client whether Claude Code and Codex are signed in on the
-machine it runs on, signs them in from a phone, and signs them out. The screens
-that read this are in [cli-login-ui.md](../cli-login-ui.md).
+machine it runs on, signs them in from a phone, and signs them out — and reads
+how much of a signed-in account's plan limits is spent. The screens that read
+this are in [cli-login-ui.md](../cli-login-ui.md) and
+[cli-quota-ui.md](../cli-quota-ui.md).
 
 Verified against Claude Code 2.1.283 and codex-cli 0.153.0; Claude's sign-in
-link also against 2.1.330.
+link also against 2.1.330; the plan usage read against Claude Code 2.1.346 and
+codex-cli 0.172.0.
 
 ## Where it lives
 
 | Path | Holds |
 |------|-------|
-| `server/cliauth/` | `Service`, the status vocabulary (`State`, `Account`, `External`), the `Provider` interface; `login.go`, the sign-in flows (`Login`, one per CLI) |
+| `server/cliauth/` | `Service`, the status vocabulary (`State`, `Account`, `External`), the `Provider` interface; `login.go`, the sign-in flows (`Login`, one per CLI); `quota.go`, the plan usage read (`Quota`, the optional `QuotaReader`) |
 | `server/agent/claude/auth.go` | Claude's provider: `claude auth status --json`, `claude auth logout` |
 | `server/agent/claude/login.go` | Claude's sign-in: `claude auth login` over pipes |
+| `server/agent/claude/quota.go` | Claude's plan usage: the `get_usage` control request over `--print` stream-json |
 | `server/agent/codex/auth.go` | Codex's provider: the app-server's `account/read` and `account/logout` |
 | `server/agent/codex/login.go` | Codex's sign-in: the app-server's device-code `account/login/*` |
+| `server/agent/codex/quota.go` | Codex's plan usage: the app-server's `account/rateLimits/read` |
 | `server/watch/cli_login.go` | `CLILoginWatcher`, which pushes sign-in changes; the mechanism is `watch/cli_record.go`, shared with [updates](cli-update.md) |
 | `server/cliauth/cliauthtest/` | a `Provider` for tests that need a CLI's sign-in without running one |
 | `server/agent/run.go` | `agent.Run` / `agent.RunEnv`, the one-shot command runner: Claude's commands and every `--version` |
 | `server/agent/version.go` | `agent.Version`, the `--version` read, shared with [updates](cli-update.md) |
 | `server/ws/rpc_cli_auth.go` | the `cli_auth.*` methods |
+| `server/ws/rpc_cli_quota.go` | `cli_quota.read` |
 | `server/cliauth/lock.go` | the per-CLI lock: one profile per command, the whole CLI for a sign-in or an update ([below](#one-command-per-profile-at-a-time)) |
 | `server/cliauth/remove.go` | switching and removing a profile, which go through here because they have to exclude the sign-in commands ([cli-profiles.md](cli-profiles.md#removing-a-profile)) |
 | `server/cliprofile/` | the CLI's profiles (accounts): which one a command runs as, and what it is started with ([cli-profiles.md](cli-profiles.md)) |
@@ -49,7 +55,8 @@ current profile, as it was before there were profiles. The profile list itself, 
 reading every profile with its conflicts, are
 [`cli_profile.*`](cli-profiles.md#the-rpc).
 
-The sign-in methods are [below](#signing-in).
+The sign-in methods are [below](#signing-in), and the plan usage read is in
+[Plan usage](#plan-usage).
 
 ```jsonc
 // Status
@@ -79,6 +86,40 @@ never carries a value.
 CLI's default profile first and then its stored ones in their order. Every
 status in it is read concurrently, profiles included: a Codex read takes 3–12s,
 and reading a CLI's profiles one after another would add them up.
+
+## Plan usage
+
+```
+cli_quota.read { agent, profile_id? }  ->  { quota: Quota }
+```
+
+One account's plan usage limits, read afresh by starting its CLI — for the
+same [reason](#no-subscription) a status is: the limits are spent wherever the
+account is used, mostly where this server cannot see. `profile_id` is
+`cli_auth.*`'s. The `Quota` shape, what each CLI is asked and how its answer is
+read are in [cli-quota-ui.md](../cli-quota-ui.md#the-rpc), the one
+specification of the contract; the Go types carry it in `cliauth/quota.go`.
+
+It is a namespace of its own, not a `cli_auth` method, because it is not about
+sign-in — but it lives in `cliauth.Service`, because everything that starts a
+CLI as a profile has to go through the [lock](#one-command-per-profile-at-a-time)
+there: starting Claude may refresh its OAuth token and write the credentials
+back.
+
+The read is an optional interface, `QuotaReader`, that a `Provider` implements
+beside `Status`; `Service.Quota` finds it by type assertion. A CLI without one
+answers `unavailable` ("cannot read … yet") rather than failing to build or
+refusing the request, so adding a CLI never has to add its quota first.
+
+The [failure rule](#failure-is-its-own-state) holds here too, and more
+strictly: a provider returns only states it actually read (`ok`,
+`not_applicable`) and every failure as an error, which `Service` turns into
+`unavailable` with the error's text. So does a lock wait that timed out, and
+a sign-in or update that holds the CLI — the client does not ask then, but one
+can start between its status read and the quota read. The request itself is
+refused only for an agent the server does not know, a profile the CLI does not
+have, or a server shutting down. `Service` also puts the windows in the order the client
+draws them (`OrderWindows`), so neither provider has to.
 
 ## No subscription
 
@@ -173,6 +214,8 @@ RPC timeout.
 | Claude status | 15s |
 | Claude sign-out | 30s for `auth logout`, then 15s for the status after it |
 | Codex status or sign-out | 45s for everything, `--help` probe and handshake included |
+| Claude plan usage | 15s |
+| Codex plan usage | 45s for everything, the one retry of an empty answer included |
 | `--version` | 10s, beside the rest, not after it |
 
 Codex sets the number: `initialize` took 2.3–4.9s and `account/read` 3–12s
@@ -190,6 +233,9 @@ margin, so the two grow together. Waiting for another command on the same profil
 the 75s that timeout allows; a call that waited that long without its turn is
 answered as `unavailable` (or, for a sign-out, an error) saying another command
 was still running.
+
+`cli_quota.read` has the same worst case — the same budgets, the same lock
+wait — and the client is to send it on the same longer timeout.
 
 `cli_profile.inspect` is a status read of every profile and
 `cli_profile.remove` waits for the same lock — and stops the CLIs running as
@@ -246,7 +292,10 @@ its credentials in the profile's `auth.json`
 
 Claude's commands go through `agent.RunEnv`, with what the profile adds, and
 every `--version` through `agent.Run` — both `agent.StartProcess` run to
-completion; Codex's app-server goes through
+completion; Claude's plan usage read goes through `agent.RunStream`, which
+writes its control requests to stdin and reads the answer line by line, and
+lets the CLI exit on its own once stdin is closed rather than kill it while it
+may be writing back a refreshed token. Codex's app-server goes through
 `agent.StartProcess` directly. Not `exec.CommandContext`: on a timeout the whole
 tree is killed
 (an npm-installed CLI on Windows is a grandchild of the `cmd.exe` wrapper), and
@@ -261,10 +310,10 @@ and a sign-in both rewrite the same credential file, and so may a status read:
 Claude refreshes expired credentials when asked for its status. Nothing inside a CLI coordinates two of its own processes doing that, so
 a read racing a sign-out could write back the credentials it just removed.
 
-A status read or a sign-out holds one profile of the CLI, so commands for
-different profiles — which keep their credentials apart, down to the Keychain
-item — run side by side; a sign-in or an update holds the whole CLI and waits
-for every command to finish.
+A status read, a plan usage read or a sign-out holds one profile of the CLI,
+so commands for different profiles — which keep their credentials apart, down
+to the Keychain item — run side by side; a sign-in or an update holds the
+whole CLI and waits for every command to finish.
 
 The lock is not a `sync.Mutex`: waiters watch a channel closed whenever it is
 released, so a caller can stop waiting for it:
@@ -296,10 +345,11 @@ An [install](cli-update.md#installing-a-missing-cli) goes through
 `BeginUpdate` too and is, to this package, an update: a status read answers
 `updating`, with the install's id.
 
-Server shutdown ends status reads and sign-outs too, and `Service.Close` waits
-for their CLIs to be gone. Their context is the connection's, and the HTTP
-server's shutdown does not wait for a WebSocket, so nothing else would stop a
-`claude auth logout` or a Codex app-server from outliving the server.
+Server shutdown ends status reads, plan usage reads and sign-outs too, and
+`Service.Close` waits for their CLIs to be gone. Their context is the
+connection's, and the HTTP server's shutdown does not wait for a WebSocket, so
+nothing else would stop a `claude auth logout` or a Codex app-server from
+outliving the server.
 
 ## Signing in
 
@@ -592,8 +642,11 @@ is the server's current copy — which is also how a reconnect catches up.
 
 ## Logged and not logged
 
-A sign-out and a failed read are logged with the CLI's name; a read abandoned
-because its client went away is not a failure and is not logged. Account details
+A sign-out and a failed read — a status or a plan usage read — are logged with
+the CLI's name; a limit a provider leaves out because it cannot place it (an
+unknown group or scope, a window without a duration) is logged too, so a CLI
+that changed its answer shows up there; a read abandoned because its client
+went away is not a failure and is not logged. Account details
 (email, organization) are not: they go to the client that asked and nowhere
 else.
 

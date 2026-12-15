@@ -34,6 +34,15 @@ const (
 	fakeSilent = "silent"
 	// fakeTooOld has no account API.
 	fakeTooOld = "too_old"
+	// fakeUnknownMethod answers every call after the handshake as Codex does
+	// a method it does not know: -32600, "unknown variant".
+	fakeUnknownMethod = "unknown_method"
+	// fakeRateLimitsEmptyOnce answers its first account/rateLimits/read with
+	// empty snapshots, and every later one with fakeRateLimits.
+	fakeRateLimitsEmptyOnce = "rate_limits_empty_once"
+	// fakeRateLimitsEmpty answers account/rateLimits/read with empty
+	// snapshots, always.
+	fakeRateLimitsEmpty = "rate_limits_empty"
 
 	// The sign-in roles answer account/login/start with a device code, then
 	// end the sign-in as their name says. Each first announces the end of a
@@ -125,6 +134,7 @@ func runFakeCodex(role string) {
 		data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 		fmt.Println(string(data))
 	}
+	rateLimitReads := 0
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() {
 		var req rpcMessage
@@ -144,6 +154,9 @@ func runFakeCodex(role string) {
 			continue
 		case fakeTooOld:
 			fmt.Printf(`{"jsonrpc":"2.0","id":%d,"error":{"code":-32601,"message":"method not found"}}`+"\n", *req.ID)
+			continue
+		case fakeUnknownMethod:
+			fmt.Printf(`{"jsonrpc":"2.0","id":%d,"error":{"code":-32600,"message":"Invalid request: unknown variant `+"`%s`"+`, expected one of `+"`initialize`, `account/read`"+`"}}`+"\n", *req.ID, req.Method)
 			continue
 		}
 
@@ -167,6 +180,14 @@ func runFakeCodex(role string) {
 		case "account/logout":
 			signedIn = false
 			reply(*req.ID, map[string]any{})
+		case methodRateLimitsRead:
+			rateLimitReads++
+			empty := role == fakeRateLimitsEmpty || (role == fakeRateLimitsEmptyOnce && rateLimitReads == 1)
+			if empty {
+				fmt.Printf(`{"jsonrpc":"2.0","id":%d,"result":%s}`+"\n", *req.ID, fakeRateLimitsEmptyResult)
+			} else {
+				fmt.Printf(`{"jsonrpc":"2.0","id":%d,"result":%s}`+"\n", *req.ID, fakeRateLimitsResult)
+			}
 		}
 	}
 	os.Exit(0)
