@@ -48,7 +48,8 @@ function refresh() {
  * view, and on Refresh. They are separate requests, so a slow registry never
  * holds up the sign-in line, nor the other way round; and each account is read
  * on its own, so a slow one never holds up the others. Each account's plan
- * usage follows its sign-in read (`cliQuotaActions.followSignIns`).
+ * usage follows its sign-in read, as the card that draws it decides
+ * (`CliStatusCard`).
  */
 export default function CliSignInSection() {
 	useCliProfileSubscription();
@@ -68,8 +69,11 @@ export default function CliSignInSection() {
 
 	// "Updated" is shown until the user leaves Settings (docs/cli-update-ui.md).
 	useEffect(() => cliLoginActions.forgetSeenUpdates, []);
-	// Before the reads below, so their answers are followed.
-	useEffect(() => cliQuotaActions.followSignIns(), []);
+	// The cards keep each account's plan usage in step with its sign-in reads
+	// (CliStatusCard); an account removed has no row left to drop it.
+	useEffect(() => {
+		if (overview) cliQuotaActions.forgetUnlisted(overview);
+	}, [overview]);
 
 	useEffect(() => {
 		if (!isConnected) return;

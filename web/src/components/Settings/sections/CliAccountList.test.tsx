@@ -4,6 +4,7 @@ import { JSONRPCErrorException } from "json-rpc-2.0";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useCliLoginStore } from "../../../lib/cliLoginStore";
 import { SWITCH_SCOPE_CAPTION } from "../../../lib/cliProfiles";
+import { useCliQuotaStore } from "../../../lib/cliQuotaStore";
 import {
 	createFakeCliAuth,
 	type FakeCliAuth,
@@ -1069,6 +1070,134 @@ describe("Settings → AI CLIs, accounts", () => {
 			expect(
 				spare.getByText("history.jsonl · /x/p-spare/history.jsonl"),
 			).toBeInTheDocument();
+		});
+	});
+
+	// docs/cli-quota-ui.md, "When it is read": the list draws each account
+	// from its own inspection, and its plan usage follows that read.
+	describe("plan usage", () => {
+		const quotaCalls = () => server.actions.cliQuotaRead.mock.calls;
+		const quota = (id: string) =>
+			useCliQuotaStore.getState().reads.claude?.[id];
+
+		/** Every sign-in read out has landed, and every quota read it set off. */
+		async function settle() {
+			await vi.waitFor(() => {
+				const s = useCliLoginStore.getState();
+				expect(s.reading.claude).toBeFalsy();
+				expect(Object.keys(s.inspecting.claude ?? {})).toEqual([]);
+				for (const read of Object.values(
+					useCliQuotaStore.getState().reads.claude ?? {},
+				)) {
+					expect(read.reading).toBe(false);
+				}
+			});
+		}
+
+		it("reads each signed-in account by its own id, the current one once", async () => {
+			setUpAccounts();
+			render(<CliSignInSection />);
+
+			await vi.waitFor(() => expect(quotaCalls()).toHaveLength(2));
+			await settle();
+			expect(quotaCalls()).toEqual(
+				expect.arrayContaining([
+					["claude", WORK],
+					["claude", ""],
+				]),
+			);
+			expect(quotaCalls()).toHaveLength(2);
+		});
+
+		// Refresh reads the current account twice — as the CLI's status and as
+		// its row's inspection — and the two can land seconds apart. One CLI
+		// started for its quota is enough, even one that could not read it.
+		it("reads the current account once on Refresh", async () => {
+			const user = userEvent.setup();
+			setUpAccounts();
+			render(<CliSignInSection />);
+			await vi.waitFor(() => expect(quotaCalls()).toHaveLength(2));
+			await settle();
+
+			server.setQuota("claude", WORK, {
+				state: "unavailable",
+				error: "rate limited",
+			});
+			const readStatus = server.actions.cliAuthStatus.getMockImplementation();
+			let answerStatus = () => {};
+			server.actions.cliAuthStatus.mockImplementationOnce(
+				(agent?: AgentType) =>
+					new Promise((resolve) => {
+						answerStatus = () => resolve(readStatus?.(agent) ?? []);
+					}),
+			);
+			await user.click(screen.getByRole("button", { name: "Refresh" }));
+			await vi.waitFor(() =>
+				expect(quota(WORK)).toMatchObject({
+					quota: { state: "unavailable" },
+					reading: false,
+				}),
+			);
+			await act(async () => answerStatus());
+			await settle();
+
+			const work = quotaCalls().filter(([, id]) => id === WORK);
+			expect(work).toHaveLength(2);
+		});
+
+		// A switch re-reads the sign-in of the account switched to, and nothing
+		// else: the quota follows that read.
+		it("reads the account a switch made current", async () => {
+			setUpAccounts();
+			const inspect = server.actions.cliProfileInspect.getMockImplementation();
+			server.actions.cliProfileInspect.mockImplementation(
+				async (agent?: AgentType, id?: string) =>
+					id === "" ? new Promise(() => {}) : (inspect?.(agent, id) ?? []),
+			);
+			render(<CliSignInSection />);
+			await vi.waitFor(() => expect(quota(WORK)?.reading).toBe(false));
+			expect(quotaCalls()).toEqual([["claude", WORK]]);
+
+			server.setStatuses([
+				claudeStatus("", signedIn("ada@example.com")),
+				{ agent: "codex", state: "signed_out" },
+			]);
+			server.pushProfiles(overview({}, ""));
+
+			await vi.waitFor(() =>
+				expect(quotaCalls()).toEqual([
+					["claude", WORK],
+					["claude", ""],
+				]),
+			);
+		});
+
+		it("drops the plan usage of an account taken off the list", async () => {
+			setUpAccounts();
+			render(<CliSignInSection />);
+			await vi.waitFor(() => expect(quotaCalls()).toHaveLength(2));
+			await settle();
+			expect(quota(WORK)?.quota).toBeDefined();
+
+			server.setStatuses([
+				claudeStatus(SPARE, { state: "signed_out" }),
+				{ agent: "codex", state: "signed_out" },
+			]);
+			server.pushProfiles(
+				makeOverview({
+					clis: [
+						{
+							agent: "claude",
+							current_profile_id: SPARE,
+							profiles: [{ id: SPARE, name: "Spare" }],
+						},
+						{ agent: "codex", profiles: [] },
+					],
+				}),
+			);
+
+			await vi.waitFor(() => expect(quota(WORK)).toBeUndefined());
+			expect(quota("")?.quota).toBeDefined();
 		});
 	});
 });

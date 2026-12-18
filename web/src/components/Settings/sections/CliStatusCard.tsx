@@ -1,6 +1,6 @@
 import { ConfirmDialog } from "@pockode/shared";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useCliLoginSubscription } from "../../../hooks/useCliLoginSubscription";
 import { useCliUpdateSubscription } from "../../../hooks/useCliUpdateSubscription";
 import { getAgentLabel } from "../../../lib/agentType";
@@ -8,9 +8,12 @@ import {
 	cliLoginActions,
 	isLoginEnded,
 	isStaleRead,
+	onSignInRead,
+	type SignInRead,
 	useCliLoginStore,
 } from "../../../lib/cliLoginStore";
-import { hasStoredProfiles } from "../../../lib/cliProfiles";
+import { hasStoredProfiles, profileKey } from "../../../lib/cliProfiles";
+import { cliQuotaActions } from "../../../lib/cliQuotaStore";
 import { cliInstallRefusedReason } from "../../../lib/rpc";
 import type {
 	CliInstallRefusedReason,
@@ -33,6 +36,23 @@ interface Props {
 	onAddAccount: () => void;
 	/** Opens the sheet that renames an account. */
 	onRename: (account: SignInAccount) => void;
+}
+
+/**
+ * Whether `read` is the one the card draws an account's plan usage from, as
+ * `hasAccounts` lays it out. The one-account card draws the CLI's status; the
+ * list draws each account's inspection, and takes the current account's
+ * status only when it names another account than before — a switch, which
+ * re-reads nothing else. Otherwise Refresh, which reads both, would read that
+ * account's quota twice.
+ */
+function drawsQuotaFrom(read: SignInRead, hasAccounts: boolean): boolean {
+	if (!hasAccounts) return read.held === "status";
+	if (read.held === "inspection") return true;
+	return (
+		!!read.replaced &&
+		profileKey(read.replaced.profile_id) !== profileKey(read.status.profile_id)
+	);
 }
 
 /**
@@ -91,6 +111,21 @@ export default function CliStatusCard({
 	const label = getAgentLabel(agent);
 	const hasAccounts = useCliLoginStore((s) =>
 		hasStoredProfiles(s.profiles, agent),
+	);
+
+	// The plan usage follows each read of the sign-in the card draws it under
+	// (docs/cli-quota-ui.md, "When it is read"). Subscribed before the section
+	// starts its first reads: a child's effects run before its parent's.
+	useEffect(
+		() =>
+			onSignInRead((read) => {
+				if (read.status.agent !== agent) return;
+				const { profiles } = useCliLoginStore.getState();
+				if (drawsQuotaFrom(read, hasStoredProfiles(profiles, agent))) {
+					cliQuotaActions.followSignIn(read.status);
+				}
+			}),
+		[agent],
 	);
 
 	const [signingOut, setSigningOut] = useState(false);

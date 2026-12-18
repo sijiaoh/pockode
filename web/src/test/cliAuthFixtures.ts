@@ -121,8 +121,7 @@ export function createFakeCliAuth() {
 	>();
 
 	const actions = {
-		// Copies, as every reply off the wire is: a read is told apart from the
-		// last one by identity (cliQuotaStore's followSignIns).
+		// Copies, as every reply off the wire is.
 		cliAuthStatus: vi.fn(async (agent?: AgentType) =>
 			structuredClone(
 				agent ? statuses.filter((s) => s.agent === agent) : statuses,
