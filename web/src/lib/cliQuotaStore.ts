@@ -1,11 +1,11 @@
 import { create } from "zustand";
 import type { CliAuthStatus } from "../types/cliAuth";
+import type { CliProfileOverview } from "../types/cliProfile";
 import type { CliQuota } from "../types/cliQuota";
 import type { AgentType } from "../types/settings";
 import { errorMessage } from "../utils/errorMessage";
 import { AGENT_TYPES } from "./agentType";
-import { useCliLoginStore } from "./cliLoginStore";
-import { hasStoredProfiles, profileIdsOf, profileKey } from "./cliProfiles";
+import { profileIdsOf, profileKey } from "./cliProfiles";
 import { useWSStore } from "./wsStore";
 
 /** One account's plan usage, as this page last read it. */
@@ -36,8 +36,8 @@ interface CliQuotaState {
  * The plan usage of every account Settings → AI CLIs shows
  * (docs/cli-quota-ui.md). A store, not the rows' state: the summary line and
  * the detail sheet show the same read, and a read the sheet's Refresh sent
- * outlives the sheet. Filled only while `followSignIns` runs — nothing outside
- * that section shows the quota, and a read starts a CLI on the server.
+ * outlives the sheet. Filled only from that section's components — nothing
+ * outside it shows the quota, and a read starts a CLI on the server.
  */
 export const useCliQuotaStore = create<CliQuotaState>(() => ({ reads: {} }));
 
@@ -124,95 +124,6 @@ const NOT_SIGNED_IN: readonly CliAuthStatus["state"][] = [
 	"not_installed",
 ];
 
-type SignInReads = Map<
-	string,
-	{ agent: AgentType; status: CliAuthStatus; current: boolean }
->;
-
-/**
- * Every sign-in read the store holds now, by where it is held: the current
- * account's status and each account's inspection.
- */
-function signInReads(): SignInReads {
-	const { statuses, inspections } = useCliLoginStore.getState();
-	const reads: SignInReads = new Map();
-	for (const agent of AGENT_TYPES) {
-		const status = statuses[agent];
-		if (status)
-			reads.set(`status\u0000${agent}`, { agent, status, current: true });
-		for (const [id, inspection] of Object.entries(inspections[agent] ?? {})) {
-			reads.set(`inspection\u0000${keyOf(agent, id)}`, {
-				agent,
-				status: inspection.status,
-				current: false,
-			});
-		}
-	}
-	return reads;
-}
-
-/**
- * The sign-in reads that landed since `previous`, as the rows show them. The
- * one-account card shows the current account's status; the several-account
- * list shows each account's inspection, and the current account's status
- * counts there only when it names another account than before — a switch,
- * which re-reads nothing else. Otherwise Refresh, which reads both, would
- * read that account's quota twice.
- */
-function landedSince(previous: SignInReads, next: SignInReads) {
-	const { profiles } = useCliLoginStore.getState();
-	const landed = new Set<CliAuthStatus>();
-	for (const [key, { agent, status, current }] of next) {
-		const before = previous.get(key)?.status;
-		if (before === status) continue;
-		if (
-			current &&
-			hasStoredProfiles(profiles, agent) &&
-			(!before ||
-				profileKey(before.profile_id) === profileKey(status.profile_id))
-		) {
-			continue;
-		}
-		landed.add(status);
-	}
-	return landed;
-}
-
-/** What a sign-in read that just landed means for the account's quota. */
-function followSignIn(status: CliAuthStatus) {
-	const { agent } = status;
-	const profileId = profileKey(status.profile_id);
-	if (NOT_SIGNED_IN.includes(status.state)) {
-		forget(agent, profileId);
-		return;
-	}
-	if (status.state !== "signed_in") return;
-	const email = status.account?.email;
-	const held = heldRead(agent, profileId);
-	if (held?.email && email && held.email !== email) {
-		forget(agent, profileId);
-	} else if (held?.reading) {
-		// Already being read since the sign-in was last asked about: the read
-		// out is as fresh.
-		return;
-	} else if (isFresh(held)) {
-		return;
-	}
-	void cliQuotaActions.readQuota(agent, profileId, email);
-}
-
-function pruneRemoved() {
-	const { profiles } = useCliLoginStore.getState();
-	if (!profiles) return;
-	const { reads } = useCliQuotaStore.getState();
-	for (const agent of AGENT_TYPES) {
-		const listed = new Set(profileIdsOf(profiles, agent));
-		for (const id of Object.keys(reads[agent] ?? {})) {
-			if (!listed.has(id)) forget(agent, id);
-		}
-	}
-}
-
 export const cliQuotaActions = {
 	/**
 	 * Reads one account's plan usage, naming the account so the answer cannot
@@ -262,26 +173,43 @@ export const cliQuotaActions = {
 	},
 
 	/**
-	 * Reads each account's quota right after its sign-in reads *Signed in*,
-	 * and drops it once the account reads signed out, external or not
-	 * installed, or leaves the list (docs/cli-quota-ui.md, "When it is read").
-	 * Every re-read of the sign-in — the page coming back, Refresh, a switch —
-	 * so reads the quota again, unless what is held is under `QUOTA_REUSE_MS`
-	 * old and Refresh has not expired it. For as long as Settings → AI CLIs is
-	 * open; returns the function that stops it.
+	 * What a sign-in read that just landed means for the account's quota
+	 * (docs/cli-quota-ui.md, "When it is read"): *Signed in* reads it — again,
+	 * unless what is held is under `QUOTA_REUSE_MS` old, Refresh has not
+	 * expired it and it is of the same email — and signed out, external or not
+	 * installed drops it. The component drawing the account calls it with each
+	 * read of the sign-in it draws, for as long as Settings → AI CLIs is open.
 	 */
-	followSignIns: (): (() => void) => {
-		let previous = signInReads();
-		let previousProfiles = useCliLoginStore.getState().profiles;
-		return useCliLoginStore.subscribe((state) => {
-			const next = signInReads();
-			const landed = landedSince(previous, next);
-			previous = next;
-			for (const status of landed) followSignIn(status);
-			if (state.profiles !== previousProfiles) {
-				previousProfiles = state.profiles;
-				pruneRemoved();
+	followSignIn: (status: CliAuthStatus): void => {
+		const { agent } = status;
+		const profileId = profileKey(status.profile_id);
+		if (NOT_SIGNED_IN.includes(status.state)) {
+			forget(agent, profileId);
+			return;
+		}
+		if (status.state !== "signed_in") return;
+		const email = status.account?.email;
+		const held = heldRead(agent, profileId);
+		if (held?.email && email && held.email !== email) {
+			forget(agent, profileId);
+		} else if (held?.reading) {
+			// Already being read since the sign-in was last asked about: the read
+			// out is as fresh.
+			return;
+		} else if (isFresh(held)) {
+			return;
+		}
+		void cliQuotaActions.readQuota(agent, profileId, email);
+	},
+
+	/** Drops what was read of every account `profiles` no longer lists. */
+	forgetUnlisted: (profiles: CliProfileOverview): void => {
+		const { reads } = useCliQuotaStore.getState();
+		for (const agent of AGENT_TYPES) {
+			const listed = new Set(profileIdsOf(profiles, agent));
+			for (const id of Object.keys(reads[agent] ?? {})) {
+				if (!listed.has(id)) forget(agent, id);
 			}
-		});
+		}
 	},
 };

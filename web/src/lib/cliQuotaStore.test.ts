@@ -7,7 +7,6 @@ import {
 } from "../test/cliAuthFixtures";
 import type { CliAuthStatus } from "../types/cliAuth";
 import type { CliQuota } from "../types/cliQuota";
-import { cliLoginActions } from "./cliLoginStore";
 import {
 	cliQuotaActions,
 	QUOTA_REUSE_MS,
@@ -28,7 +27,6 @@ const WEEK: CliQuota = {
 };
 
 let server: FakeCliAuth;
-let stopFollowing: (() => void) | undefined;
 
 beforeEach(() => {
 	resetCliLoginStore();
@@ -36,13 +34,9 @@ beforeEach(() => {
 	ws.actions = server.actions;
 });
 
-afterEach(() => {
-	stopFollowing?.();
-	stopFollowing = undefined;
-});
-
-function follow() {
-	stopFollowing = cliQuotaActions.followSignIns();
+/** A sign-in read landing where a row draws it (CliStatusCard). */
+function land(status: CliAuthStatus) {
+	cliQuotaActions.followSignIn(status);
 }
 
 function signedIn(
@@ -78,59 +72,41 @@ describe("cliQuotaStore", () => {
 	// A quota read for an account that is not signed in would start a CLI to
 	// learn nothing (docs/cli-quota-ui.md, "When it is read").
 	it("reads only accounts whose sign-in reads Signed in", async () => {
-		follow();
-		server.setStatuses([
+		const notSignedIn: CliAuthStatus[] = [
 			{ agent: "claude", state: "signed_out" },
-			{
-				agent: "codex",
-				state: "external",
-				external: { kind: "api_key" },
-			},
-		]);
-		await cliLoginActions.refreshStatus();
-		server.setStatuses([
+			{ agent: "codex", state: "external", external: { kind: "api_key" } },
 			{ agent: "claude", state: "updating", update_id: "u" },
 			{ agent: "codex", state: "unavailable", error: "timed out" },
-		]);
-		await cliLoginActions.refreshStatus();
-		server.setStatuses([
 			{ agent: "claude", state: "not_installed" },
 			{ agent: "codex", state: "signing_in", login_id: "l" },
-		]);
-		await cliLoginActions.refreshStatus();
+		];
+		for (const status of notSignedIn) land(status);
 		expect(server.actions.cliQuotaRead).not.toHaveBeenCalled();
 
-		server.setStatuses([signedIn("claude")]);
 		server.setQuota("claude", "", WEEK);
-		await cliLoginActions.refreshStatus("claude");
+		land(signedIn("claude"));
 
 		await vi.waitFor(() => expect(read("claude")?.quota).toEqual(WEEK));
 		// Named explicitly, so a switch elsewhere cannot redirect it.
 		expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
 	});
 
-	// Only Settings → AI CLIs shows the quota; the chat's status reads must not
-	// start a CLI each for it.
-	it("reads nothing while not followed", async () => {
-		server.setStatuses([signedIn("claude")]);
-		await cliLoginActions.refreshStatus();
+	it("reads an account of a list by its own id", async () => {
+		server.setQuota("codex", WORK, WEEK);
 
-		follow();
-		stopFollowing?.();
-		stopFollowing = undefined;
-		await cliLoginActions.refreshStatus();
+		land(signedIn("codex", "ada@work.example", WORK));
 
-		expect(server.actions.cliQuotaRead).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(read("codex", WORK)?.quota).toEqual(WEEK));
+		expect(server.actions.cliQuotaRead.mock.calls).toEqual([["codex", WORK]]);
 	});
 
 	// A slow Codex read must not hold up a fast Claude one.
 	it("lands each account's read on its own", async () => {
-		follow();
 		const answerCodex = holdQuotaRead();
-		server.setStatuses([signedIn("codex"), signedIn("claude")]);
 		server.setQuota("claude", "", WEEK);
 
-		await cliLoginActions.refreshStatus();
+		land(signedIn("codex"));
+		land(signedIn("claude"));
 
 		await vi.waitFor(() => expect(read("claude")?.quota).toEqual(WEEK));
 		expect(read("codex")).toMatchObject({ reading: true });
@@ -142,103 +118,10 @@ describe("cliQuotaStore", () => {
 		);
 	});
 
-	it("reads each account of a list, by its own id", async () => {
-		follow();
-		cliLoginActions.applyProfiles(
-			makeOverview({
-				clis: [
-					{ agent: "claude", profiles: [] },
-					{
-						agent: "codex",
-						current_profile_id: WORK,
-						profiles: [{ id: WORK, name: "Work" }],
-					},
-				],
-			}),
-		);
-		server.setInspections([
-			{ status: signedIn("codex", "ada@example.com") },
-			{ status: signedIn("codex", "ada@work.example", WORK) },
-		]);
-		server.setQuota("codex", WORK, WEEK);
-
-		await cliLoginActions.inspectProfiles("codex");
-
-		await vi.waitFor(() => expect(read("codex", WORK)?.quota).toEqual(WEEK));
-		expect(read("codex", "")?.quota).toEqual({ state: "ok" });
-		expect(server.actions.cliQuotaRead.mock.calls).toEqual(
-			expect.arrayContaining([
-				["codex", ""],
-				["codex", WORK],
-			]),
-		);
-	});
-
-	// Refresh reads the list's current account twice — as the CLI's status and
-	// as its row's inspection — and the two can land seconds apart. One CLI
-	// started for its quota is enough.
-	it("reads a list's current account once on Refresh", async () => {
-		follow();
-		cliLoginActions.applyProfiles(
-			makeOverview({
-				clis: [
-					{ agent: "claude", profiles: [] },
-					{
-						agent: "codex",
-						current_profile_id: WORK,
-						profiles: [{ id: WORK, name: "Work" }],
-					},
-				],
-			}),
-		);
-		server.setStatuses([signedIn("codex", "ada@work.example", WORK)]);
-		server.setInspections([
-			{ status: signedIn("codex", "ada@work.example", WORK) },
-		]);
-
-		await cliLoginActions.inspectProfile("codex", WORK);
-		await vi.waitFor(() => expect(read("codex", WORK)?.reading).toBe(false));
-		await cliLoginActions.refreshStatus("codex");
-
-		expect(server.actions.cliQuotaRead.mock.calls).toEqual([["codex", WORK]]);
-	});
-
-	// A switch re-reads the sign-in of the account switched to, and the quota
-	// follows it.
-	it("reads the account a switch made current", async () => {
-		follow();
-		server.setStatuses([signedIn("codex")]);
-		await cliLoginActions.refreshStatus("codex");
-		await vi.waitFor(() => expect(read("codex")?.reading).toBe(false));
-
-		server.setStatuses([signedIn("codex", "ada@work.example", WORK)]);
-		cliLoginActions.applyProfiles(
-			makeOverview({
-				clis: [
-					{ agent: "claude", profiles: [] },
-					{
-						agent: "codex",
-						current_profile_id: WORK,
-						profiles: [{ id: WORK, name: "Work" }],
-					},
-				],
-			}),
-		);
-
-		await vi.waitFor(() =>
-			expect(server.actions.cliQuotaRead).toHaveBeenLastCalledWith(
-				"codex",
-				WORK,
-			),
-		);
-	});
-
 	describe("re-reads", () => {
 		async function readOnce(quota: CliQuota) {
-			follow();
-			server.setStatuses([signedIn("claude")]);
 			server.setQuota("claude", "", quota);
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude"));
 			await vi.waitFor(() => expect(read("claude")?.quota).toEqual(quota));
 		}
 
@@ -248,7 +131,7 @@ describe("cliQuotaStore", () => {
 
 			const answer = holdQuotaRead();
 			cliQuotaActions.expireAll();
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude"));
 			expect(read("claude")).toMatchObject({ quota: WEEK, reading: true });
 
 			const answeredAt = Date.now();
@@ -321,10 +204,8 @@ describe("cliQuotaStore", () => {
 		 * landed — after the wait, since `vi.waitFor` runs a fake clock on.
 		 */
 		async function readAt(quota: CliQuota) {
-			follow();
-			server.setStatuses([signedIn("claude")]);
 			server.setQuota("claude", "", quota);
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude"));
 			await vi.waitFor(() => expect(read("claude")?.reading).toBe(false));
 			vi.useFakeTimers({
 				toFake: ["Date"],
@@ -337,7 +218,7 @@ describe("cliQuotaStore", () => {
 			await readAt(WEEK);
 
 			vi.advanceTimersByTime(QUOTA_REUSE_MS - 1);
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude"));
 
 			expect(server.actions.cliQuotaRead).not.toHaveBeenCalled();
 			expect(read("claude")).toMatchObject({ quota: WEEK, reading: false });
@@ -347,7 +228,7 @@ describe("cliQuotaStore", () => {
 			await readAt(WEEK);
 
 			vi.setSystemTime(Date.now() - 60 * 60_000);
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude"));
 
 			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
 		});
@@ -356,7 +237,7 @@ describe("cliQuotaStore", () => {
 			await readAt(WEEK);
 
 			vi.advanceTimersByTime(QUOTA_REUSE_MS);
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude"));
 
 			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
 		});
@@ -367,7 +248,7 @@ describe("cliQuotaStore", () => {
 
 			vi.advanceTimersByTime(1);
 			cliQuotaActions.expireAll();
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude"));
 
 			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
 		});
@@ -386,7 +267,7 @@ describe("cliQuotaStore", () => {
 		it("never reuses an unavailable read", async () => {
 			await readAt({ state: "unavailable", error: "rate limited" });
 
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude"));
 
 			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
 		});
@@ -394,8 +275,7 @@ describe("cliQuotaStore", () => {
 		it("reads an account signed in as someone else, however recent the read", async () => {
 			await readAt(WEEK);
 
-			server.setStatuses([signedIn("claude", "grace@example.com")]);
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude", "grace@example.com"));
 
 			expect(server.actions.cliQuotaRead.mock.calls).toEqual([["claude", ""]]);
 		});
@@ -404,32 +284,30 @@ describe("cliQuotaStore", () => {
 	describe("forgetting", () => {
 		// Signed in again — perhaps as someone else — the account starts from the
 		// skeleton, not from the last sign-in's figures.
-		it("drops the quota of an account signed out", async () => {
-			follow();
-			server.setStatuses([signedIn("claude")]);
+		it("drops the quota of an account no longer signed in", async () => {
+			const gone: CliAuthStatus[] = [
+				{ agent: "claude", state: "signed_out" },
+				{ agent: "claude", state: "external", external: { kind: "api_key" } },
+				{ agent: "claude", state: "not_installed" },
+			];
 			server.setQuota("claude", "", WEEK);
-			await cliLoginActions.refreshStatus("claude");
-			await vi.waitFor(() => expect(read("claude")?.quota).toEqual(WEEK));
+			for (const status of gone) {
+				land(signedIn("claude"));
+				await vi.waitFor(() => expect(read("claude")?.quota).toEqual(WEEK));
 
-			server.actions.cliAuthLogout.mockResolvedValueOnce({
-				agent: "claude",
-				state: "signed_out",
-			});
-			await cliLoginActions.logout("claude");
+				land(status);
 
-			expect(read("claude")).toBeUndefined();
+				expect(read("claude")).toBeUndefined();
+			}
 		});
 
 		it("drops the quota read for another email", async () => {
-			follow();
-			server.setStatuses([signedIn("claude", "ada@example.com")]);
 			server.setQuota("claude", "", WEEK);
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude", "ada@example.com"));
 			await vi.waitFor(() => expect(read("claude")?.quota).toEqual(WEEK));
 
 			holdQuotaRead();
-			server.setStatuses([signedIn("claude", "grace@example.com")]);
-			await cliLoginActions.refreshStatus("claude");
+			land(signedIn("claude", "grace@example.com"));
 
 			expect(read("claude")).toMatchObject({
 				reading: true,
@@ -439,21 +317,20 @@ describe("cliQuotaStore", () => {
 		});
 
 		it("drops the quota of an account taken off the list", async () => {
-			follow();
-			const withWork = makeOverview({
-				clis: [
-					{ agent: "claude", profiles: [] },
-					{ agent: "codex", profiles: [{ id: WORK, name: "Work" }] },
-				],
-			});
-			cliLoginActions.applyProfiles(withWork);
-			server.setInspections([
-				{ status: signedIn("codex", "ada@work.example", WORK) },
-			]);
-			await cliLoginActions.inspectProfile("codex", WORK);
+			land(signedIn("codex", "ada@work.example", WORK));
 			await vi.waitFor(() => expect(read("codex", WORK)?.reading).toBe(false));
 
-			cliLoginActions.applyProfiles(makeOverview());
+			cliQuotaActions.forgetUnlisted(
+				makeOverview({
+					clis: [
+						{ agent: "claude", profiles: [] },
+						{ agent: "codex", profiles: [{ id: WORK, name: "Work" }] },
+					],
+				}),
+			);
+			expect(read("codex", WORK)?.quota).toBeDefined();
+
+			cliQuotaActions.forgetUnlisted(makeOverview());
 
 			expect(read("codex", WORK)).toBeUndefined();
 		});

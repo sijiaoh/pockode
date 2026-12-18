@@ -189,10 +189,43 @@ function beginRead(kind: ReadKind, agents: readonly AgentType[]) {
 }
 
 /**
+ * A sign-in read the store has just taken, and where it holds it: `statuses`
+ * for the CLI's current profile, or `inspections` for one profile of a list.
+ * `replaced` is the status `statuses` held until then.
+ */
+export type SignInRead =
+	| {
+			held: "status";
+			status: CliAuthStatus;
+			replaced: CliAuthStatus | undefined;
+	  }
+	| { held: "inspection"; status: CliAuthStatus };
+
+const signInReadListeners = new Set<(read: SignInRead) => void>();
+
+/**
+ * Calls `listener` with every sign-in read as the store takes it — a failed
+ * request's `unavailable` included — until the returned function is called.
+ * For what has to follow each read rather than the state it leaves: a read
+ * that changes nothing is still one.
+ */
+export function onSignInRead(listener: (read: SignInRead) => void): () => void {
+	signInReadListeners.add(listener);
+	return () => {
+		signInReadListeners.delete(listener);
+	};
+}
+
+function announce(read: SignInRead) {
+	for (const listener of signInReadListeners) listener(read);
+}
+
+/**
  * `requestFailed` marks a status made up for a request that failed: it is
  * about the request, not the sign-in, so it is not one the card can hold.
  */
 function setStatus(status: CliAuthStatus, requestFailed = false) {
+	const replaced = useCliLoginStore.getState().statuses[status.agent];
 	useCliLoginStore.setState((s) => {
 		const settledStatuses = { ...s.settledStatuses };
 		const settled = settledStatuses[status.agent];
@@ -212,6 +245,7 @@ function setStatus(status: CliAuthStatus, requestFailed = false) {
 			settledStatuses,
 		};
 	});
+	announce({ held: "status", status, replaced });
 }
 
 function isUpdateEnded(update: CliUpdate): boolean {
@@ -362,6 +396,7 @@ function setInspection(
 				}
 			: {}),
 	}));
+	announce({ held: "inspection", status });
 }
 
 // Inspections a stale read was retried for, once each, as `staleRetries`.

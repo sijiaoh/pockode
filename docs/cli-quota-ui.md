@@ -395,7 +395,14 @@ one-account card, which names no account, titles it "Claude".
   profileId)` is an account's last read (absent before the first — the
   skeleton; `reading` beside a held `quota` — a re-read that keeps it;
   `receivedAt` — the "Updated" time), and `cliQuotaActions.readQuota` is the
-  sheet's Refresh and Retry. The section starts `followSignIns`. The line and
+  sheet's Refresh and Retry. What follows the sign-in reads is the card that
+  draws the accounts, `Settings/sections/CliStatusCard.tsx`: it listens to
+  `cliLoginStore`'s `onSignInRead` — every read the store takes, an unchanged
+  one included — keeps those its layout draws (`drawsQuotaFrom`, [Each layout
+  follows the read it draws](#when-it-is-read)) and hands each to
+  `cliQuotaActions.followSignIn`, which reads, reuses or drops. The section
+  calls `cliQuotaActions.forgetUnlisted` with each profile list, since an
+  account removed has no row left to drop its read. The line and
   the sheet are `Settings/sections/CliQuotaLine.tsx`, put under a row through
   `CliRow`'s `below`: `CliAccountRow` passes it in its *Signed in* state (not
   while updating), `CliProfileRow` when asked to with `showQuota` — Settings'
@@ -438,8 +445,9 @@ is the failure the rules forbid.
   answer cannot land on a different account after a switch elsewhere. The newest
   read per account wins, as for inspections.
 - **Only while the section is open.** The reads follow the sign-in reads only
-  while Settings → AI CLIs is mounted: the chat reads sign-in status too, and
-  a quota read there would start a CLI for a line nobody sees.
+  while Settings → AI CLIs is mounted — the card listening to them is drawn
+  nowhere else: the chat reads sign-in status too, and a quota read there would
+  start a CLI for a line nobody sees.
 - **Each layout follows the read it draws.** The one-account card follows the
   CLI's status; the several-account list follows each row's inspection. The
   list's current account is read both ways on Refresh, often seconds apart,
