@@ -44,7 +44,7 @@ import {
 	themedWrapperStyle,
 } from "../../lib/pageTheme";
 import { subscribeThemeRegistry } from "../../lib/registries/themeRegistry";
-import type { RawTarget } from "../../lib/rpc/raw";
+import { pageRawUrl, type RawTarget } from "../../lib/rpc/raw";
 import { useSessionView } from "../../lib/sessionView";
 import { useThemeStore } from "../../lib/themeStore";
 import {
@@ -149,14 +149,18 @@ const OWN_BASE = /<base\b[^>]*\bhref\s*=/i;
  * The page as the frame draws it: the policy at byte 0, before anything the
  * agent wrote — a `srcdoc` document is never in quirks mode, so a doctype
  * after it changes nothing — then the base its relative URLs resolve
- * against, the root of the worktree, unless it sets its own, then the
+ * against, unless it sets its own: its directory under the root of the
+ * worktree, the root itself for a page the agent wrote inline. A `../`
+ * resolves up from there as it would beside the file, and one that climbs
+ * past the root leaves the capability, which neither the policy nor the
+ * server lets through. Then the
  * reporter, so it hears what the head is refused, then — in a page that
  * sends or follows the theme — the bridge, so markup the parser inserts is
  * seen by it, then — in a page that follows the theme — the base stylesheet,
  * below anything the agent wrote, then the page as written.
  */
 function pageDocument(
-	{ html, sized, sends, themed }: Source,
+	{ html, dir, sized, sends, themed }: Source,
 	theme: PageTheme,
 	hosts: readonly string[],
 	project: Project | null,
@@ -165,9 +169,9 @@ function pageDocument(
 	// take its place, the first `<base href>` being the one that counts.
 	const base =
 		project && !OWN_BASE.test(html)
-			? `<base href="${escapeAttribute(project.root)}">`
+			? `<base href="${escapeAttribute(dir ? `${pageRawUrl(project.root, dir)}/` : project.root)}">`
 			: "";
-	const page = project ? projectRelativeHtml(html, project.workDir) : html;
+	const page = project ? projectRelativeHtml(html, project.workDir, dir) : html;
 	const bridge =
 		sends || themed ? pageBridgeScript(APP_FROM_PAGE, { sends, themed }) : "";
 	const baseStyle = themed ? pageBaseStylesheet(theme) : "";
@@ -208,6 +212,8 @@ function sandboxOf(source: Source): string {
 /** What a page is drawn from; another of any of these is another document. */
 interface Source {
 	html: string;
+	/** Where its relative URLs resolve from (`HtmlPage.dir`); empty: the root. */
+	dir: string;
 	title: string;
 	pageKey: string;
 	sized: boolean;
@@ -256,6 +262,7 @@ function drawn(source: Source, id: number, byLoad: boolean): DrawnDocument {
 function sameSource(a: Source, b: Source): boolean {
 	return (
 		a.html === b.html &&
+		a.dir === b.dir &&
 		a.title === b.title &&
 		a.pageKey === b.pageKey &&
 		a.sized === b.sized &&
@@ -266,6 +273,12 @@ function sameSource(a: Source, b: Source): boolean {
 
 interface Props {
 	html: string;
+	/**
+	 * The directory, under the worktree root, the page's relative URLs resolve
+	 * from (`HtmlPage.dir`): a page drawn from a project file is drawn as that
+	 * file opened on its own. Absent for the root.
+	 */
+	dir?: string;
 	title: string;
 	/**
 	 * The page the reader's allowance is for: one `html_render` or `html_edit`
@@ -310,6 +323,7 @@ interface Props {
  */
 export function HtmlFrame({
 	html,
+	dir = "",
 	title,
 	pageKey,
 	page,
@@ -327,7 +341,7 @@ export function HtmlFrame({
 	const sends = page !== undefined && page !== "" && sendsToAgent(html);
 	const allowed = useAllowedPageHosts(pageKey);
 	const themed = followsTheme(html);
-	const source: Source = { html, title, pageKey, sized, sends, themed };
+	const source: Source = { html, dir, title, pageKey, sized, sends, themed };
 	const sender = usePageSender();
 	const readOnly = useSessionView() !== null;
 	// Read by the send handler, which outlives the render it was made in.

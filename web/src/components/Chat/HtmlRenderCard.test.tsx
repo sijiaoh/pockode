@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { JSONRPCErrorException } from "json-rpc-2.0";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionViewProvider } from "../../lib/sessionView";
-import { useWSStore } from "../../lib/wsStore";
+import { useWSStore, wsActions } from "../../lib/wsStore";
 import { reportEverythingInView } from "../../test/imageFixtures";
 import type { ToolRun } from "../../types/message";
 import { HtmlRenderCard } from "./HtmlRenderCard";
@@ -87,6 +87,52 @@ describe("HtmlRenderCard page id", () => {
 		expect(getHtmlPage).toHaveBeenCalledWith("session-1", "p3");
 		expect(within(card).getByText("p3 · from p2")).toBeInTheDocument();
 		expect(within(card).getByTitle("Latency (p50)")).toBeInTheDocument();
+	});
+
+	// The file may have changed since: the page is the snapshot the call took.
+	it("reads a render by path by its id, and resolves it from the file's directory", async () => {
+		vi.spyOn(wsActions, "rawCapability").mockResolvedValue({
+			path: "/api/raw/root/",
+			expiresAt: Date.now() + 60 * 60 * 1000,
+			worktree: "",
+		});
+		useWSStore.setState({ status: "connected" });
+		getHtmlPage.mockResolvedValue({
+			id: "p4",
+			title: "Run report",
+			html: '<img src="chart.png">',
+			dir: "out/run 1",
+			created_at: "2026-11-02T00:00:00Z",
+		});
+		try {
+			renderCard({
+				id: "tool-path",
+				name: "pockode:html_render",
+				input: { title: "Run report", path: "out/run 1/report.html" },
+				status: "success",
+				htmlPage: "p4",
+			});
+			const card = await screen.findByRole("region", { name: "Run report" });
+			expect(getHtmlPage).toHaveBeenCalledWith("session-1", "p4");
+
+			const baseOf = () => {
+				const wrapper = within(card).getByTitle("Run report");
+				const page = new DOMParser()
+					.parseFromString(wrapper.getAttribute("srcdoc") ?? "", "text/html")
+					.querySelector("iframe")
+					?.getAttribute("srcdoc");
+				return new DOMParser()
+					.parseFromString(page ?? "", "text/html")
+					.querySelector("base")
+					?.getAttribute("href");
+			};
+			await waitFor(() =>
+				expect(baseOf()).toBe(`${location.origin}/api/raw/root/out/run%201/`),
+			);
+		} finally {
+			useWSStore.setState({ status: "disconnected" });
+			vi.restoreAllMocks();
+		}
 	});
 
 	it("reads an edit's page from the worktree a viewed transcript belongs to", async () => {

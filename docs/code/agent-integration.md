@@ -1568,7 +1568,10 @@ Pockode", with what has to be known before that tool is loaded: reach for
 `html_render` (loading it through tool search first) when a comparison, a chart
 or a structured report is shown better by something richer than Markdown; a
 page can show project files by path, so the screenshots, recordings and data an
-agent just produced are referenced rather than inlined; and do not repeat or
+agent just produced are referenced rather than inlined; an HTML file already in
+the project is shown by passing its `path` instead of `html` — left unsaid, an
+agent reaches for an iframe of it, which the page's policy refuses, or reads it
+into `innerHTML`, which breaks every relative path in it; and do not repeat or
 summarize in the reply what was rendered, since the user already sees it. The
 reply's own format is left to the agent and its CLI:
 Pockode says when a page is worth rendering and what the reply should then

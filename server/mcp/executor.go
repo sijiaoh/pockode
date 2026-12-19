@@ -107,6 +107,7 @@ type Executor struct {
 	workEngine     WorkEngine
 	pages          *htmlpage.Store
 	pageDirs       PageDirs
+	pageFiles      PageFiles
 	reviews        PermissionReviews
 }
 

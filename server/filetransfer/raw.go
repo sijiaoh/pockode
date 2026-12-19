@@ -746,19 +746,6 @@ func (h *RawHandler) serveFolder(w *rawResponseWriter, r *http.Request, grant Ra
 // check — cannot lead out of the work directory: the root refuses to follow it
 // there.
 func (h *RawHandler) serveWorkDirFile(w *rawResponseWriter, r *http.Request, grant RawGrant, rel string) {
-	workDir, apiErr := h.files.resolveWorkDir(grant.Worktree)
-	if apiErr != nil {
-		h.files.writeError(w, apiErr, nil)
-		return
-	}
-
-	root, err := os.OpenRoot(workDir)
-	if err != nil {
-		h.files.writeError(w, h.files.internalFailure("open", "the work directory", err), nil)
-		return
-	}
-	defer root.Close()
-
 	// A file scope is held to the work directory alone: the file is what the
 	// user opened, and if it is a link to elsewhere in the project, that is
 	// the file they asked for.
@@ -766,25 +753,90 @@ func (h *RawHandler) serveWorkDirFile(w *rawResponseWriter, r *http.Request, gra
 	if grant.Scope == RawScopeRoot {
 		name = filepath.FromSlash(rel)
 	}
-
-	f, fi, apiErr := h.files.openRegular(root, name, rel, outsideScope)
+	f, fi, apiErr := h.openWorkDirFile(grant.Worktree, name, rel, grant.Scope == RawScopeRoot)
 	if apiErr != nil {
 		h.files.writeError(w, apiErr, nil)
 		return
 	}
 	defer f.Close()
 
-	if grant.Scope == RawScopeRoot {
-		if apiErr := h.withinRootScope(root, workDir, grant.Worktree, name, rel, f); apiErr != nil {
-			h.files.writeError(w, apiErr, nil)
-			return
-		}
-	}
 	// The file's contents.Version, the one its description carries: an
 	// unchanged file's revalidation is answered 304, to the nanosecond rather
 	// than to Last-Modified's second. It validates; what keeps an image from
 	// being shown stale is the version in its URL (RawVersionParam).
 	h.serveContent(w, r, rel, fi.ModTime(), `"`+contents.Version(fi)+`"`, f)
+}
+
+// openWorkDirFile opens name, a regular file in worktree's work directory,
+// through an os.Root; rootScoped holds it to withinRootScope as well. rel is
+// how a failure names it.
+func (h *RawHandler) openWorkDirFile(worktree, name, rel string, rootScoped bool) (*os.File, os.FileInfo, *apiError) {
+	workDir, apiErr := h.files.resolveWorkDir(worktree)
+	if apiErr != nil {
+		return nil, nil, apiErr
+	}
+	root, err := os.OpenRoot(workDir)
+	if err != nil {
+		return nil, nil, h.files.internalFailure("open", "the work directory", err)
+	}
+	defer root.Close()
+
+	f, fi, apiErr := h.files.openRegular(root, name, rel, outsideScope)
+	if apiErr != nil {
+		return nil, nil, apiErr
+	}
+	if rootScoped {
+		if apiErr := h.withinRootScope(root, workDir, worktree, name, rel, f); apiErr != nil {
+			f.Close()
+			return nil, nil, apiErr
+		}
+	}
+	return f, fi, nil
+}
+
+// Refusal is why ReadRootScoped will not read a file when the reason lies with
+// what the caller asked for: Code is one of the Code* constants, CodeInvalidPath
+// and CodeOutsideScope among them, and Message is phrased for a client.
+// Anything else it returns is a fault on this side.
+type Refusal struct {
+	Code    string
+	Message string
+}
+
+func (r *Refusal) Error() string { return r.Message }
+
+// ReadRootScoped reads rel, a slash path in worktree's work directory, under
+// exactly the rules a root capability serves a page's files by — the
+// sensitive names, Pockode's data directory and the other worktrees withheld
+// — so that what a page could not load, it cannot be drawn from either. A
+// file over limit bytes is refused without being read.
+func (h *RawHandler) ReadRootScoped(worktree, rel string, limit int64) ([]byte, error) {
+	if rel == "" || !filepath.IsLocal(filepath.FromSlash(rel)) {
+		return nil, &Refusal{Code: CodeInvalidPath, Message: "invalid path: " + rel}
+	}
+	if hasSensitiveComponent(rel) {
+		return nil, &Refusal{Code: CodeOutsideScope, Message: rel + " is withheld from pages"}
+	}
+	f, fi, apiErr := h.openWorkDirFile(worktree, filepath.FromSlash(rel), rel, true)
+	if apiErr != nil {
+		if apiErr.status >= http.StatusInternalServerError || apiErr.code == CodeWorktreeUnknown {
+			return nil, apiErr
+		}
+		return nil, &Refusal{Code: apiErr.code, Message: apiErr.message}
+	}
+	defer f.Close()
+	if fi.Size() > limit {
+		return nil, &Refusal{Code: CodeTooLarge, Message: fmt.Sprintf("%s is %d bytes, over the %d-byte limit", rel, fi.Size(), limit)}
+	}
+	// Bounded again while reading: the file can grow after the stat.
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, h.files.internalFailure("read", rel, err)
+	}
+	if int64(len(data)) > limit {
+		return nil, &Refusal{Code: CodeTooLarge, Message: fmt.Sprintf("%s is over the %d-byte limit", rel, limit)}
+	}
+	return data, nil
 }
 
 // withinRootScope refuses f, opened in root (workDir) as name, if what the file

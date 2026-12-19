@@ -287,20 +287,21 @@ var toolDefinitions = []toolDefinition{
 	},
 	{
 		Name: "html_render",
-		Description: "Show the user what Markdown carries badly — a comparison, a chart, a structured report — as an HTML page. " +
-			"It renders as written in a sandboxed iframe in the chat. Scripts run; requests to other hosts (CDN scripts, fonts, images, APIs) are blocked until the user allows the host, so prefer a self-contained page or project files. " +
-			"It can reference project files (images, media, stylesheets, scripts, data, fetch()), which load without asking: a relative path resolves from the worktree root; an absolute one under the work directory works in an attribute or CSS url(), not in a script; .git, .env, .env.*, .envrc, .envrc.*, Pockode's data directory and other worktrees are never served. " +
-			"The user sees the result: do not repeat or summarize it in your reply. " +
-			"The result names the page's id (p1, p2, …): html_get reads it back by id, html_edit derives a changed version without resending it.\n\n" +
+		Description: "Show the user what Markdown carries badly — a comparison, a chart, a structured report — as an HTML page, sandboxed, in the chat; or pass path to show a project HTML file as is (not via iframe or fetch() into innerHTML). " +
+			"Scripts run; other hosts (CDNs, fonts, APIs) are blocked until the user allows them; prefer a self-contained page or project files. " +
+			"It can reference project files (media, styles, scripts, data, fetch()), which load without asking: a relative path resolves from the worktree root, or with path, from the file's directory; an absolute one under the work directory, in an attribute or CSS url() only; .git, .env, .env.*, .envrc, .envrc.*, Pockode's data directory and other worktrees are never served. " +
+			"The user sees it: do not repeat or summarize it. " +
+			"The result names the page's id (p1, p2, …): html_get reads it back, html_edit derives a changed one without resending it.\n\n" +
 			pageWidth + "\n\n" +
 			pageSendingAndTheme,
 		InputSchema: inputSchema{
 			Type: "object",
 			Properties: map[string]propertySchema{
 				"title": {Type: "string", Description: "A short title for what the page shows."},
-				"html":  {Type: "string", Description: "The HTML to render: a full document or a fragment. At most 256KB."},
+				"html":  {Type: "string", Description: "The HTML to render: a full document or a fragment. At most 256KB. Give html or path, not both."},
+				"path":  {Type: "string", Description: "An existing project HTML file to render instead of html, relative to the worktree root, such as out/report.html. It renders as if opened on its own: its relative URLs resolve from its own directory, so nothing needs rewriting or inlining. Read once, now: the page is a snapshot, which regenerating the file later does not change. Held to the rules a page's project files are (the never-served ones refused) and to html's limits: not empty, at most 256KB."},
 			},
-			Required: []string{"title", "html"},
+			Required: []string{"title"},
 		},
 	},
 	{

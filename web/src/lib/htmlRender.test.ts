@@ -7,10 +7,11 @@ describe("isHtmlRenderCard", () => {
 		name: string,
 		status: ToolRunStatus,
 		htmlPage?: string,
+		input: object = {},
 	): ContentPart =>
 		({
 			type: "tool_call",
-			tool: { id: "t", name, input: {}, status, htmlPage },
+			tool: { id: "t", name, input, status, htmlPage },
 		}) as ContentPart;
 
 	it.each([
@@ -31,6 +32,19 @@ describe("isHtmlRenderCard", () => {
 			expect(isHtmlRenderCard(part(name, status, page))).toBe(card);
 		},
 	);
+
+	// A render by path draws the page the server read, reached only by its id.
+	it("needs the page id of a render by path", () => {
+		const input = { title: "Report", path: "out/report.html" };
+		expect(
+			isHtmlRenderCard(part("pockode:html_render", "success", "p1", input)),
+		).toBe(true);
+		expect(
+			isHtmlRenderCard(
+				part("pockode:html_render", "success", undefined, input),
+			),
+		).toBe(false);
+	});
 });
 
 describe("projectRelativeHtml", () => {
@@ -46,6 +60,14 @@ describe("projectRelativeHtml", () => {
 		const html = `<p>Saved to /home/me/project/a.png</p><pre>git add "/home/me/project/x.go"</pre><code>PATH=/home/me/project/bin</code><script>const files = ["/home/me/project/a.go"];</script><img src="/home/me/project2/a.png"><img src="/home/me/a.png"><img src="/HOME/me/project/a.png">`;
 
 		expect(projectRelativeHtml(html, "/home/me/project/")).toBe(html);
+	});
+
+	it("climbs from a page's own directory to the root, for a page drawn from a file", () => {
+		const html = `<img src="/home/me/project/media/a.png"><img src="b.png">`;
+
+		expect(projectRelativeHtml(html, "/home/me/project", "out/run 1")).toBe(
+			`<img src="../../media/a.png"><img src="b.png">`,
+		);
 	});
 
 	it("takes a Windows path with either separator, in any case", () => {

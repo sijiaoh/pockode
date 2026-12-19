@@ -558,7 +558,6 @@ Flags:
 	// A question an agent posts, and an answer another agent gives, are both
 	// things that happen to a work item; the engine is what they are reported to.
 	mcpExecutor.SetWorkEngine(workEngine)
-	mcpExecutor.SetPages(htmlpage.NewStore(), worktreeManager)
 	mcpExecutor.SetPermissionReviews(func(name string) (mcp.PermissionReviewService, func(), error) {
 		return worktreeManager.ResolvePermissionReviews(name)
 	})
@@ -574,6 +573,8 @@ Flags:
 	attachmentHandler := filetransfer.NewAttachmentHandler(worktreeManager, worktree.ErrWorktreeNotFound, worktree.ErrSessionNotFound, slog.Default())
 	// Issued over the WebSocket and resolved over HTTP: one instance for both.
 	rawHandler := filetransfer.NewRawHandler(sessions, transferHandler, attachmentHandler)
+	// html_render's path is read by the rules a page's own files are served by.
+	mcpExecutor.SetPages(htmlpage.NewStore(), worktreeManager, rawHandler)
 
 	// The remote URL is read live wherever it is exposed: renewing the relay
 	// credentials mid-run can move the server to a new subdomain.
