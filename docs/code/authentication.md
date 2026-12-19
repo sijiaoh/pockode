@@ -506,8 +506,9 @@ inside it. So a capability a player or a page holds reaches one of two things:
   name ([file.md](../file.md#html-pages)). A page an agent shows with
   `html_render` is drawn from `srcdoc` and has no path, so it gets the same
   capability as its `<base>` instead: its relative URLs resolve from the
-  root, and its policy, which the app writes, names the capability's path
-  ([tool-call-ui.md](../tool-call-ui.md#project-files)).
+  root — or, for a page drawn from a project file, from that file's directory
+  beneath it — and its policy, which the app writes, names the capability's
+  path ([tool-call-ui.md](../tool-call-ui.md#project-files)).
 - An attachment is always one file. An attachment store is flat, not a tree of
   files that refer to each other.
 

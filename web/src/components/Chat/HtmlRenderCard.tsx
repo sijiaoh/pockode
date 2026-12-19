@@ -15,6 +15,7 @@ import {
 	htmlEditInput,
 	htmlRenderInput,
 	isHtmlEditTool,
+	readsStoredPage,
 } from "../../lib/htmlRender";
 import { formatCount } from "../../lib/hugeContent";
 import { outputLineCount, outputLines } from "../../lib/textLines";
@@ -64,9 +65,12 @@ const measuredHeights = new Map<string, number>();
  * the user, drawn as part of the reply rather than as a row
  * (docs/tool-call-ui.md).
  *
- * A render's input is its page. An edit's holds only the edits, so its page is
- * read from the server by the id its result carries — once, since a page never
- * changes — and the card that drew the page it started from stays as it was.
+ * An inline render's input is its page. An edit's holds only the edits, and a
+ * render by `path` names a file the server read at the call, so their page is
+ * read from the server by the id the result carries — once, since a page never
+ * changes — and the card that drew the page an edit started from stays as it
+ * was. A page drawn from a file resolves its relative URLs from the file's
+ * directory, as do the pages edited from it.
  *
  * Full screen is the card itself drawn over the viewport (`InPlaceFullScreen`)
  * rather than a second frame: the page is the one the reader was using, its
@@ -82,7 +86,7 @@ export function HtmlRenderCard({
 	wide = false,
 }: {
 	run: ToolRun;
-	/** The session the page was stored under, for an edit's to be read. */
+	/** The session the page was stored under, for a stored page to be read. */
 	sessionId: string;
 	/**
 	 * Drawn to the transcript's width rather than the reading column's: a page
@@ -92,32 +96,41 @@ export function HtmlRenderCard({
 	wide?: boolean;
 }) {
 	const edit = isHtmlEditTool(run.name);
+	const stores = readsStoredPage(edit ? "html_edit" : "html_render", run.input);
 	const pageId = run.htmlPage;
 	const view = useTranscriptView();
 	const [showSource, setShowSource] = useState(false);
 	// Mounted once near the viewport and never unmounted after: a long session
 	// does not run every old page at once, and a page the user has used keeps
-	// its state. An edit's page is not even read before then.
+	// its state. A stored page is not even read before then.
 	const { ref: inViewRef, inView } = useInView<HTMLDivElement>();
 	const stored = useHtmlPage(
 		sessionId,
 		pageId ?? "",
-		edit && !!pageId && inView,
+		stores && !!pageId && inView,
 	);
-	const { title, html, base } = useMemo(() => {
-		if (!edit) return { ...htmlRenderInput(run.input), base: undefined };
-		const asked = htmlEditInput(run.input);
+	const { title, html, base, dir } = useMemo(() => {
+		const asked = edit
+			? htmlEditInput(run.input)
+			: { ...htmlRenderInput(run.input), base: undefined };
+		if (!stores) return { ...asked, dir: undefined };
 		// Undefined html is a page not here yet: an empty page is still a page.
 		return stored.data
 			? {
 					title: stored.data.title,
 					html: stored.data.html,
 					base: stored.data.base ?? asked.base,
+					dir: stored.data.dir,
 				}
-			: { title: asked.title, html: undefined, base: asked.base };
-	}, [edit, run.input, stored.data]);
+			: {
+					title: asked.title,
+					html: undefined,
+					base: asked.base,
+					dir: undefined,
+				};
+	}, [edit, stores, run.input, stored.data]);
 	// A retry in flight is loading again, not still failed.
-	const failed = edit && !stored.data && stored.isError && !stored.isFetching;
+	const failed = stores && !stored.data && stored.isError && !stored.isFetching;
 	const name =
 		title ||
 		(html !== undefined
@@ -406,6 +419,7 @@ export function HtmlRenderCard({
 						) : inView && html !== undefined ? (
 							<HtmlFrame
 								html={html}
+								dir={dir}
 								title={name}
 								pageKey={run.id}
 								page={pageId}

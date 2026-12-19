@@ -10,6 +10,13 @@ export interface HtmlPage {
 	html: string;
 	/** The page this one was derived from, for a page `html_edit` made. */
 	base?: string;
+	/**
+	 * The directory the page's relative URLs resolve from, relative to the
+	 * worktree root with `/` separators; absent for the root itself. Set for a
+	 * page drawn from a project file (`html_render`'s `path`), and kept by a
+	 * page derived from one.
+	 */
+	dir?: string;
 	created_at: string;
 }
 

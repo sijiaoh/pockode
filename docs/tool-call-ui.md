@@ -4522,7 +4522,9 @@ loaded at all.
 ## A page the agent drew (`html_render`)
 
 `html_render` is Pockode's own MCP tool: the agent passes a `title` and an
-`html` document (or fragment) to show the user something richer than Markdown.
+`html` document (or fragment) to show the user something richer than Markdown,
+or, in place of `html`, the `path` of an HTML file already in the project, to
+show it as it would look opened on its own.
 It arrives as an ordinary tool call — `mcp__pockode__html_render` from Claude,
 `pockode:html_render` from Codex — with no event of its own. Both names of each
 of the three page tools (`html_render`, `html_edit`, `html_get`), and which
@@ -4542,21 +4544,23 @@ card is drawn from its call's input, as it always was.
 
 **Two tools draw a card, the third only a row.** `html_edit` derives a new page
 from an earlier one, and its input holds only the edits (`base`, `title?`,
-`edits`), so its card reads the page from the server by the id on its result —
+`edits`), and an `html_render` given a `path` holds only the file's name, its
+content read once on the server — so each of these cards reads the page from
+the server by the id on its result (`readsStoredPage`, `lib/htmlRender.ts`) —
 `html_page.get`, or `session_view.html_page` in a
 [viewed transcript](cross-worktree-session-ui.md) — through `useHtmlPage`,
 never refetched while cached and never subscribed to, since a page never
-changes. An `html_render` card still draws from its input, which is the stored
-page byte for byte. The base's card is left as it was: both pages stand in the
-chat, each in its own card. An `html_edit` that succeeded without an id has no
-way to its page and stays a row. `html_get` only reads a page back for the
-agent and is always a row, its detail the id it read.
+changes. An `html_render` card given `html` still draws from its input, which
+is the stored page byte for byte. The base's card is left as it was: both pages
+stand in the chat, each in its own card. A call that reads its page and
+succeeded without an id has no way to it and stays a row. `html_get` only reads
+a page back for the agent and is always a row, its detail the id it read.
 
 - **The id is in the header**, muted mono after the title — `p3`, or `p4 · from
   p2` for a derived page — because it is how the reader asks for a change
   ("make p3's bars blue"), and the agent understands nothing else as precisely.
   A card from before ids has none.
-- **An edit's page loads as an attachment's thumbnail does**: not before the
+- **A stored page loads as an attachment's thumbnail does**: not before the
   card is near the viewport, and the grey placeholder until it arrives, titled
   with the input's `title`, else *Loading page…*; `</>` and ⤢ wait for the
   page, since there is nothing yet to show or open.
@@ -4823,8 +4827,17 @@ path instead of carrying their bytes, which the transcript would keep for good
   root scope withholds — `.git`, `.env`, `.envrc` and their `.*` variants,
   other worktrees, Pockode's data — does not load; any other dot path does,
   as any file would.
-- **Absolute paths under the work directory** are made relative before the
-  page is drawn (`projectRelativeHtml`, `lib/htmlRender.ts`), since an agent
+- **A page drawn from a file resolves from the file's directory.** Its stored
+  page carries that directory (`dir`, which a page derived from it keeps), and
+  the frame's `<base href>` is that directory beneath the same capability —
+  `…/api/raw/<capability>/out/run%201/` — so its relative URLs, `../`
+  included, resolve as the file's do opened in Files. The policy is the
+  root's, unchanged: a `../` that climbs past the root leaves the capability
+  and is refused, as the server would refuse it. The page and its directory
+  are one document's source, so another `dir` is another document.
+- **Absolute paths under the work directory** are made relative to the page's
+  base — from a file's directory, one `../` per level — before the page is
+  drawn (`projectRelativeHtml`, `lib/htmlRender.ts`), since an agent
   names the file it saved by its full path as often as not: bare, as a
   `file://` URL, and on Windows with either separator and in any case. Only a
   path right after `src=`, `href=`, `poster=`, `data=`, `srcset=` (its first
@@ -5831,6 +5844,11 @@ the virtualizer measures it.
     (`docs/.vitepress/dist/logo.png`); a `.env`, `.env.local`, `.envrc` or
     `.git/config` it fetches does not. A `#section` link scrolls the page.
     Offline, the page draws without them and the strip names the app's host.
+    Ask for a page saved as `out/run 1/report.html`, naming an image beside it
+    and one by `../`, and shown by `path`: both load, as when the file is
+    opened in Files, and a `../../` past the root does not. Regenerate the
+    file: the card still shows what it showed. Ask the agent to change it: the
+    derived page's images load too.
 57. Ask for a page, then for a change to it, from Claude and from Codex: the
     first card says `p1`, the second `p2 · from p1`, and both stand, the first
     unchanged. Reopen the session: both draw, the second loaded from the

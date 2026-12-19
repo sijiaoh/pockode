@@ -414,7 +414,8 @@ form-action 'none'                         (workspace: <own>)
   page reaches its project, less what the root scope withholds
   ([why](code/authentication.md#raw-capabilities-urls-a-browser-element-loads-by-itself)),
   and none of the rest of the server. A workspace page is loaded through it; an
-  agent page is drawn with it as its `<base>`, and with no `<own>` at all when
+  agent page is drawn with it (or, for one drawn from a project file, that
+  file's directory beneath it) as its `<base>`, and with no `<own>` at all when
   there is no capability to be had
   ([project files](tool-call-ui.md#project-files)). No `'self'`
   anywhere: in the opaque origin the sandbox gives the document it names

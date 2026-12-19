@@ -704,7 +704,7 @@ See [Posted Questions](agent-integration.md#posted-questions).
 
 | Tool | Purpose | Key Parameters |
 |------|---------|----------------|
-| `html_render` | Show the user an HTML page — a comparison, a chart, a structured report — that Markdown carries badly | `title`, `html` |
+| `html_render` | Show the user an HTML page — a comparison, a chart, a structured report — that Markdown carries badly, or an HTML file already in the project | `title`, `html` or `path` |
 | `html_get` | Read back one of the session's pages, with the list of all of them | `id` |
 | `html_edit` | Show a changed version of a page as a new page, without sending the whole page again | `base`, `title?`, `edits` |
 
@@ -714,19 +714,32 @@ next page (`server/htmlpage`), and answers with the page's id. The input schema
 is still what the agent writes:
 
 - `title` — required; a short name for what the page shows.
-- `html` — required; a full document or a fragment, rendered as written in a
+- `html` — a full document or a fragment, rendered as written in a
   sandboxed iframe, where it reaches no other host until the user allows it
   ([page-external-hosts-ui.md](../page-external-hosts-ui.md)) but does reach
   project files, by a relative path from the worktree root or an absolute one
   under the work directory
   ([tool-call-ui.md](../tool-call-ui.md#project-files)).
+- `path` — instead of `html`, never with it: a project HTML file, relative to
+  the worktree root. It is read once, at the call, into a page like any other
+  — a snapshot, which regenerating the file later does not change — and the
+  page records the file's directory (`htmlpage.Page.Dir`, a slash path from
+  the worktree root, empty for the root), which a page derived from it keeps,
+  so its relative URLs resolve from where the file is. The file is read by
+  `filetransfer.RawHandler.ReadRootScoped`, under the very rules a page's own
+  project files are served by (the never-served names, Pockode's data
+  directory, other worktrees, symlinks to any of them): a page cannot be drawn
+  from what it could not load. A refused, missing, empty, oversized or
+  non-UTF-8 file is a user error saying which; a leading byte order mark is
+  dropped, since in the frame it would be text before the doctype.
 
-Either one empty or whitespace-only is refused as a user error — blank HTML is
-a blank frame, not a page, and a page with no title leaves the user nothing to
-tell it by. `html` over 256KB (`htmlpage.MaxHTMLBytes`) is refused too, naming
-the size: the page is kept for as long as the session, and the call's input in
-the history carries it as well, so the cap is what those can afford, not what
-a browser could draw. The refusal points the agent at a project file for large
+An empty or whitespace-only `title` or HTML (given, or read from `path`) is
+refused as a user error — blank HTML is a blank frame, not a page, and a page
+with no title leaves the user nothing to tell it by. HTML over 256KB
+(`htmlpage.MaxHTMLBytes`) is refused too, naming the size: the page is kept for
+as long as the session, and the call's input in the history carries inline
+HTML as well, so the cap is what those can afford, not what a browser could
+draw. The refusal points the agent at a project file for large
 data or libraries — referenced, it costs a path instead of its bytes. One check
 (`htmlpage.Draft.Validate`) serves every tool that stores a page, so a page
 derived from another one is held to the same limits. A call from outside a
@@ -752,8 +765,9 @@ larger than any request before anything refused it. The result then passes the
 same `Draft.Validate` as any page, and an omitted `title` keeps the base's.
 `html_get` hands the HTML back raw after a marker line, not inside JSON, so
 that what the agent copies into `old` is what is stored — an escaped copy would
-carry a backslash before every quote. An id the session lacks is refused with
-the list of the pages it has.
+carry a backslash before every quote. Its header names a page's `dir` when it
+has one, since the relative URLs the agent edits resolve from there. An id the
+session lacks is refused with the list of the pages it has.
 
 **Ids.** `p1`, `p2`, … in the order a session's pages were drawn — short
 because the agent quotes them back, and a CLI's own tool call id is far harder
@@ -762,9 +776,10 @@ so pages drawn in parallel never share one.
 
 **Storage.** One file per page, `sessions/<id>/html_pages/<n>.json`, holding
 `id`, `title`, `html`, `created_at` and, for a page derived from another,
-`base`. Written once, atomically, and never again: a page is an event, the
-snapshot of what was drawn, and is never rebuilt by replaying edits — a change
-to how edits apply would otherwise quietly turn an old page into a different
+`base`, and for one drawn from a file or derived from such a page, `dir`.
+Written once, atomically, and never again: a page is an event, the snapshot
+of what was drawn, and is never rebuilt by replaying edits — a change to how
+edits apply would otherwise quietly turn an old page into a different
 one. Being under the session's directory, the pages go when the session is
 deleted; the directory is made one level at a time, so a call arriving after
 the delete cannot recreate it (`htmlpage.ErrSessionGone`). A fork gets the

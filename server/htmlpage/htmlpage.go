@@ -91,7 +91,13 @@ type Page struct {
 	// Base is the page this one was derived from, empty for a page drawn from
 	// scratch. A fact about how the page came to be, kept so a reader can show
 	// the lineage; the HTML here is already the whole result.
-	Base      string    `json:"base,omitempty"`
+	Base string `json:"base,omitempty"`
+	// Dir is the directory the page's relative URLs resolve from: a slash
+	// path relative to the worktree root, empty for the root itself. A page
+	// drawn from a project file (html_render's path) is given that file's
+	// directory, so it renders as the file would opened on its own; a page
+	// derived from it keeps it, its HTML still naming the same files.
+	Dir       string    `json:"dir,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -107,6 +113,7 @@ type Draft struct {
 	Title string
 	HTML  string
 	Base  string
+	Dir   string
 }
 
 // Validate is the check every page passes before it is stored: there has to
@@ -188,6 +195,7 @@ func (s *Store) Append(dataDir, sessionID string, draft Draft) (Page, error) {
 		Title:     draft.Title,
 		HTML:      draft.HTML,
 		Base:      draft.Base,
+		Dir:       draft.Dir,
 		CreatedAt: time.Now().UTC(),
 	}
 	data, err := json.Marshal(page)

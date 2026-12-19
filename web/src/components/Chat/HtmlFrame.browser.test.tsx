@@ -56,11 +56,12 @@ function onSignal(event: MessageEvent) {
 	}
 }
 
-function renderPage(html: string, title = "Page") {
+function renderPage(html: string, title = "Page", dir?: string) {
 	render(
 		<div style={{ width: 480 }}>
 			<HtmlFrame
 				html={html}
+				dir={dir}
 				title={title}
 				pageKey={KEY}
 				boxStyle={{ height: 240 }}
@@ -521,6 +522,29 @@ addEventListener("load", function () { document.getElementById("down").click(); 
 		expect(screen.getByRole("note")).toHaveTextContent(
 			"Project files won't load on this page: no capability",
 		);
+	});
+
+	// As `site/page.htm` opened on its own: beside it, above it, and never
+	// past the root.
+	it("resolves a page drawn from a file from the file's directory", async () => {
+		renderPage(
+			`<script src="own.js"></script>
+<img src="../media/shot.png" onload="${signal("'up'")}">
+<img src="${WORK_DIR}/media/shot.png" onload="${signal("'absolute'")}">
+<img src="../../media/shot.png" onload="${signal("'escaped'")}" onerror="${signal("'outside'")}">
+<script>${signal("document.baseURI")}</script>`,
+			"Page",
+			"site",
+		);
+
+		await signalled(
+			"own",
+			"up",
+			"absolute",
+			"outside",
+			`${location.origin}/api/raw/root/site/`,
+		);
+		expect(signals).not.toContain("escaped");
 	});
 
 	it("keeps a base the page sets itself", async () => {

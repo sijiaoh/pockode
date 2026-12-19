@@ -46,6 +46,9 @@ func (e *Executor) htmlGet(caller Caller, args json.RawMessage) (string, error) 
 	if page.Base != "" {
 		fmt.Fprintf(&b, ", derived from %s", page.Base)
 	}
+	if page.Dir != "" {
+		fmt.Fprintf(&b, ", whose relative URLs resolve from %s/", page.Dir)
+	}
 	fmt.Fprintf(&b, ". Its HTML is everything after the %s line, exactly as stored.\n", htmlSourceMarker)
 	fmt.Fprintf(&b, "Pages in this chat, oldest first: %s\n", listPages(pages))
 	b.WriteString(htmlSourceMarker + "\n")
@@ -98,7 +101,7 @@ func (e *Executor) htmlEdit(caller Caller, args json.RawMessage) (string, error)
 	if strings.TrimSpace(title) == "" {
 		title = base.Title
 	}
-	page, err := e.appendPage("html_edit", caller, htmlpage.Draft{Title: title, HTML: html, Base: base.ID})
+	page, err := e.appendPage("html_edit", caller, htmlpage.Draft{Title: title, HTML: html, Base: base.ID, Dir: base.Dir})
 	if err != nil {
 		return "", err
 	}
