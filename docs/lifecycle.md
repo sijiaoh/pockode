@@ -372,7 +372,7 @@ on the other side. This is the one thing in the lifecycle that could not be a
 single implementation, and the shared fixture is what keeps "two
 implementations" from meaning "two rules".
 
-**A session watching stories is the rule's last branch, and not a wait.** A
+**A session watching stories is a branch of the rule, and not a wait.** A
 chat that started a story with `watch` is woken when the story closes, stops or
 asks, so between turns it reads `watching` rather than `idle` — below a `child`
 wait, which is what the session was started for. What it counts is the stories
@@ -386,6 +386,17 @@ work's: nothing is written to the work it runs, the engine keeps no wait for
 it, and it changes nothing about nudging — an idle `active` work is nudged
 whether or not its session watches anything, which is also why a work row
 never reads `watching`.
+
+**A session that failed is the rule's very last branch, and only a session's.**
+Between turns, a session whose last turn ended on an error (`last_outcome`
+`failed` or `auth_failed`) reads `failed` rather than `idle` — but only when no
+`active` work drives it. Where one does, the engine is already answering that
+ending (a credentials failure stops the work, any other is nudged on), so the
+leaf would only repeat it; once the work stops, its session's row reads
+`failed`. It ranks below `watching`, because a watching session will be woken
+and a failed one with nothing driving it will not. It reads live turn state,
+never the history's record of the turn ending, and so it goes the moment the
+next turn starts and clears `last_outcome`.
 
 `Activity` is not the whole of what a surface draws, either: "this work has
 questions nobody has answered" is a second, independent dimension, carried

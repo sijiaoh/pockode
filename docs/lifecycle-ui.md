@@ -26,8 +26,8 @@ The new model makes waiting explicit, so the UI's job becomes narrow:
 
 ### 1.1 Activity
 
-`Activity` is the only state any surface paints. Ten leaves, and there is never
-more than one — the layers it is derived from are each exclusive.
+`Activity` is the only state any surface paints. Eleven leaves, and there is
+never more than one — the layers it is derived from are each exclusive.
 
 It answers **what the session is doing**, and only that. What the user has to
 *do* is a second, independent dimension — the unanswered questions — which a
@@ -45,15 +45,18 @@ two answers, and both halves are true at once.
 | `waiting_children` | Work waits on subtasks (`story_wait`) | `Clock` | accent | Waiting on subtasks |
 | `watching` | Session between turns watches stories that are `active` | `Eye` | accent | Watching stories |
 | `idle` | Engine drives the work, nothing is happening | `CircleDot` | muted | Idle |
+| `failed` | Session between turns whose last turn ended on an error, with nothing to carry it on | `CircleAlert` | error | Ended on an error |
 | `stopped` | Engine does not touch it; a human must act | `CircleStop` | error | Stopped |
 | `closed` | Finished | `CircleCheck` | muted | Closed |
 
 Glyphs are all lucide icons the app already imports, except `Lock` and
-`Hourglass` (`Eye` was already the file editor's, `Bot` the Unattended mode's). Nothing else is new: tones are the existing `th-*` semantic tokens
+`Hourglass` (`Eye` was already the file editor's, `Bot` the Unattended mode's,
+`CircleAlert` the composer attachments'). Nothing else is new: tones are the
+existing `th-*` semantic tokens
 (`text-th-accent`, `text-th-warning`, `text-th-text-secondary`,
 `text-th-text-muted`, `text-th-error`).
 
-Six decisions inside that table are load-bearing:
+Seven decisions inside that table are load-bearing:
 
 - **`running` and `idle` share `CircleDot`; only the colour differs.** They are
   the same thing — a live, engine-driven work — differing in whether a turn is
@@ -90,6 +93,20 @@ Six decisions inside that table are load-bearing:
   and not a wait the engine keeps: nothing about nudging reads it
   ([lifecycle.md](lifecycle.md#activity-one-derived-answer)), and it never reaches a
   work row (§1.2).
+- **`failed` is a different kind of nothing than `idle`**, as `open` is: the
+  session is between turns, but the last one stopped on an error, and nothing
+  will carry it on — no engine drives it (§1.2 has the rule). Read as `idle`,
+  a chat that broke looked exactly like one that finished, which is the one
+  thing a glance at the list must be able to tell apart. Red, because red is
+  kept for errors and failures (§2.3); and it never meets `stopped`, the other
+  red glyph, because `stopped` is a work row's alone and `failed` a session
+  row's alone. `failed` and `auth_failed` are one leaf: the row is a 12px "look
+  here", the cause and its remedy are drawn precisely once the chat is open
+  (the error text and `CliRefusalNotice`), and `last_outcome` is not a full
+  taxonomy anyway — a spent quota and an overflowing context are both
+  `failed`, so singling out credentials would teach a second red glyph for an
+  incomplete split. Credentials are a fact about the CLI, not one row, and
+  the AI CLI card in settings is where they are shown.
 
 ### 1.2 Deriving it
 
@@ -112,6 +129,7 @@ activity(work, turn, watching):  // work may be absent; turn may be absent
   // turn.phase == "idle", or there is no turn at all
   work.wait == "child"     -> waiting_children
   watching > 0             -> watching
+  no work && turn.last_outcome in {failed, auth_failed} -> failed
   otherwise                -> idle
 ```
 
@@ -145,8 +163,8 @@ right work. Inverting the list instead would make *membership* depend on the
 list being complete, and that is a wrong row rather than a row missing one
 field.
 
-**`watching` is the session's, counted by the server, and comes last.** It is
-how many stories the session watches whose news would actually wake it, carried
+**`watching` is the session's, counted by the server, and comes below
+`wait`.** It is how many stories the session watches whose news would actually wake it, carried
 on the row as `watching` — a client holding a paged work list cannot count what
 it was never sent, which is the reason `work_id` is the server's too. The count
 is held to the rule the engine delivers by (`work.WakesWatcher`): a story's own
@@ -163,6 +181,29 @@ at all — reaches this branch, and that is the common case: a lead chat is
 usually one. A work row always passes zero: what it reports is the engine
 driving the work, and an idle `active` work is about to be nudged whether or
 not its session watches anything.
+
+**`failed` is the last branch, and holds only with no work at all.** A session
+row is passed its work only while the work is `active` (above), so "no work"
+means exactly that nothing will drive this session on — a plain chat, a session
+whose work is no longer `active`, a helper session. While the work is `active`
+its engine is already handling the ending: a credentials failure stops the work
+with a comment saying why, and any other failure is nudged on, or rests on a
+question the row already draws `CircleHelp` for. A red glyph there would either
+flash for the settle delay or say a second time what the engine says. Once the
+engine stops the work — on credentials, or when the nudges run out — the row is
+passed no work and the glyph appears; the work row says `Stopped`, which is the
+same ending in the work list's words. So the rule is one sentence: **the
+session stopped on an error and nothing will move it on.** It ranks below
+`wait` and `watching` because both mean "this will be woken" — the session is
+not stuck — and because `ChatPanel` decides its watching row by
+`activity === "watching"`, which a `failed` ranked above would take away. Phase
+still outranks it: a turn can be `blocked` while `last_outcome` still holds (a
+permission request raised after the turn ended), and that is
+`needs_permission` / `reviewing_permission`, the fact about this second.
+`aborted` and `completed` stay `idle`: stopping a turn on purpose is not a
+failure. A work row always carries its work, so it never reaches this branch;
+the server evaluates it only so that the rule shared with the client stays one
+rule.
 
 Why phase outranks `wait` rather than the other way round: a `wait` is a standing
 intention, a phase is a fact about this second. A story that has called
@@ -183,7 +224,12 @@ unanswered questions, and they never enter the activity at all.
 - **Sessions** carry `turn` on the wire; the client maps `turn` (plus the work
   it already holds, §1.2) to an `Activity` with the pure function above. Chat
   needs `phase` and `blockers` in detail anyway, so sending the raw state and
-  mapping locally costs nothing.
+  mapping locally costs nothing. `failed` is read from the same `turn`, as its
+  `last_outcome`: live state the session store owns (`SessionMeta.Turn`,
+  persisted with the session), which `session.ReduceTurn` clears when the next
+  turn starts. Never from the transcript's error records or the history's
+  turn-end records — those are events, they do not change when the next turn
+  starts, and a glyph read from them would outlive the failure it reports.
 - **Work rows carry a server-computed `activity` string** (and so does the
   detail). The work list is global across worktrees while the session list is
   worktree-scoped
@@ -357,7 +403,9 @@ A row shows **at most two** indicators, and they are not in competition, because
 they answer different questions:
 
 1. `activity != idle` → `ActivityIcon` (spinner in place of the glyph for a
-   running session row).
+   running session row). `failed` is one of these, so a chat that stopped on an
+   error draws its red glyph *instead of* the unread dot: what arrived is the
+   error, and the glyph says so more precisely than the dot would.
 2. `unanswered_questions > 0` → `CircleHelp` warning, plus the number above 1
    (§2.1). Independent of 1: a row can draw both, and that is the second
    dimension doing its job.
@@ -403,6 +451,7 @@ vocabulary outside the map that owns it.
 | `waiting_children` | `Clock` accent | "Waiting on subtasks" |
 | `background` | `Hourglass` secondary | "Waiting on a background task" |
 | `watching` | `Eye` accent | "Watching 1 story" / "Watching {n} stories" |
+| `failed` | `CircleAlert` error | "Last turn ended on an error" |
 | `idle` | unread dot, or nothing | — |
 
 `waiting_children` is the one a session row can only get from a work, and only
@@ -410,7 +459,22 @@ from an `active` one, by the rule in §1.2; `open`, `stopped` and `closed` never
 reach a session row at all. `watching` comes from the row's own `watching`
 count, so it reaches a plain chat as readily as a work session. Everything else
 in the table is read from the session's own turn, so it reaches a row whether or
-not any work is behind it.
+not any work is behind it — except `failed`, which also needs that no `active`
+work is behind it (§1.2).
+
+**`failed` goes when the next turn starts, not when the row is looked at.**
+Any start does it — a message, an answer or a watched story waking the chat,
+the CLI resuming output on its own — because that is when `last_outcome` is
+cleared (§1.3). Looking at the chat does not change the fact: the session still
+rests on an error, waiting for someone to deal with it, and a glance turning it
+back into a finished chat is the very confusion the leaf exists to remove. Tying
+it to `unread` instead would need an "unread failure" state of its own, and
+would lose the case that matters most: a session that fails while the user is
+watching it is never marked unread, so they would leave it and find nothing in
+the list. It is `Stopped`'s rule on a work row: the glyph stays until someone
+moves it on. `unread` and `MarkRead` themselves are unchanged, as is the
+Sessions tab's `has_unread` badge; the question count is drawn beside it as
+beside any leaf.
 
 `watching`'s label is the one the row adds to: it knows the count, so `SidebarListItem` takes `watchingCount` and hands
 `ActivityIcon` the counted form (`watchingLabel`) through its `ariaLabel`
@@ -1000,6 +1064,10 @@ Deliberately outside the dot:
   own count rather than being folded into *Needs you*, whose count has to stay a
   number of things waiting on the user right now
   ([project-ui.md §2.3](project-ui.md#23-four-groups-and-why-four)).
+- **`failed`**, for the reason `stopped` is: it waits until the user has time,
+  and since it lasts until the next turn, a dot for it would be one that never
+  goes out. Warning keeps meaning *the user is the blocker right now*; the
+  failed chat is found by its red glyph in the session list.
 
 ## 5. Expiry
 
@@ -1449,6 +1517,11 @@ a user who stopped one subtask restart two things.
 | Message sent a moment before a request appears | the accepted message takes the card off screen and the turn is left waiting for an answer nobody can give. Stop recovers it — the half of the strip's advice that survives the card going away, and measured to land from under a request. The window is between the server's check and the prompt reaching the turn state, is milliseconds wide, and is accepted on purpose rather than closed with a lock spanning the CLI's stdin (`session.ReduceTurn`, `SignalPrompt`) |
 | Send refused because a request is on screen | the reason is reported as a bubble directly under the message it refused, not at the end of a transcript that may have moved on since. A refusal shown nowhere would leave the message looking delivered, which is the failure shape §2.3 forbids |
 | Work stopped by the nudge limit | `stopped`, plus the engine's comment saying so. Chat shows nothing extra — the transcript already ends where the agent stopped answering |
+| Work stopped after its last turn failed (credentials, or the nudges ran out) | the work row says `Stopped`; its session row, now passed no work, says `failed` until a turn starts there again (§1.2) |
+| Plain chat whose turn failed | `failed` on its row until the next turn starts; nothing new inside the chat, which already draws the error and `CliRefusalNotice`, and whose composer stays live. A chat given up on keeps the glyph — true, and the list's `updated_at` order sinks it |
+| Helper session (a commit draft, say) whose run failed | `failed` for good: nothing starts another turn there, and "this run went wrong" is what a read-only record of the run should say |
+| Fork of a session whose last turn failed | no glyph: the fork starts on a fresh `TurnState`, which carries no outcome |
+| Server restart after a turn failed | the stored `last_outcome` is read back and the glyph stays. A crash inside the flush delay can read it back as `aborted` and lose the glyph — harmless, and the existing trade-off |
 | Work closed, or its step advanced, while a question is unanswered | The engine cancels it; the card reads `Cancelled` and says the agent's work moved on. The panel's block behaves as a withdrawal ([answering-ui.md §7](answering-ui.md#7-edge-cases)) |
 | Work stopped by the user while a question is unanswered | Nothing happens to the question. Stop hands the work to a person, and the question is one of the things that person may want to answer. Its detail page still shows it (§6.2), and answering it reactivates the work the way any message does — there is no restart prompt in the way, which is the existing rule rather than a new one |
 | Server restart with a blocked turn | blockers expire on process death and are written to history, so on reconnect the permission cards read Expired and the composer is live. Unanswered questions are untouched: they are turn state on disk, not a blocker, and they are still listed when the next process starts |
@@ -1474,11 +1547,15 @@ a user who stopped one subtask restart two things.
 - **No third dimension.** The activity and the question count are the two, and
   they are two because a user can be owed something while the machine is busy.
   Anything else a surface might want to say — unread, worktree, role — is an
-  attribute and stays in the meta line's attribute tier.
+  attribute and stays in the meta line's attribute tier. A failed last turn is
+  not a third one either: it is a leaf, `failed` (§1.1), because it is what the
+  session is doing between turns — resting on an error rather than on a
+  finished reply — and it is exclusive with every other leaf.
 - **No new tokens, components or dependencies.** Two lucide glyphs (`Lock`,
-  `Hourglass`) and nothing else; if either is absent from the pinned lucide
-  version, `Lock` → `CirclePause` with its label carrying the distinction and
-  `Hourglass` → `Clock` in `secondary` (the tone, not the glyph, is what keeps
+  `Hourglass`) and nothing else (`failed`'s `CircleAlert` was already
+  imported); if either is absent from the pinned lucide version, `Lock` →
+  `CirclePause` with its label carrying the distinction and `Hourglass` →
+  `Clock` in `secondary` (the tone, not the glyph, is what keeps
   `background` from reading as `waiting_children`).
 
 ## 10. What the automated gates will ask
@@ -1513,13 +1590,17 @@ controls are what they will land on:
   genuinely new pairing is `Hourglass` in `text-th-text-secondary`, a glyph
   rather than text — so it owes the non-text floor, not AA, and that tone
   already cleared AA where the deleted `StatusBadge` lettered `open` and
-  `closed` in it.
+  `closed` in it. `failed` puts `text-th-error` on the sidebar's backgrounds,
+  which `contrast.test.ts` holds to the non-text 3:1 on `th-bg-secondary` and
+  `th-bg-tertiary` (the selected and hovered row) in every theme.
 
 ## 11. What each surface reads
 
 | File | Change |
 |---|---|
-| `web/src/lib/activity.ts` | new — `deriveActivity`, `ACTIVITY_VIEW`, `needsAttention`, `watchingLabel` |
+| `web/src/lib/activity.ts` | new — `deriveActivity`, `ACTIVITY_VIEW`, `needsAttention`, `watchingLabel`; `failed` from `turn.last_outcome` |
+| `server/work/activity.go` | the same rule for work rows, `ActivityFailed` included; reads `session.TurnOutcome.Failed()` (`server/session/turn.go`) |
+| `server/work/testdata/activity_cases.json`, `server/work/activity_test.go`, `web/tests/activityRule.test.ts` | the shared cases (§1.3), with `turn.last_outcome` among their inputs |
 | `web/src/components/ui/Activity{Icon,Badge,Dot}.tsx` | new — replace `StatusIcon` / `StatusBadge` |
 | `web/src/components/ui/StatusIcon.tsx`, `StatusBadge.tsx` | deleted |
 | `web/src/components/ui/ActivityIcon.tsx` | an `ariaLabel` override, for the row that knows how many stories it watches (§2.1) |

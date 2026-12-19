@@ -12,7 +12,7 @@ import (
 // happening right now. Nothing on screen may spell a state out of those parts
 // itself — see docs/lifecycle-ui.md.
 //
-// Ten leaves, and there is never more than one: the layers it is derived from
+// Eleven leaves, and there is never more than one: the layers it is derived from
 // are each exclusive.
 //
 // It is not the whole of what a row draws. "This work has questions waiting for
@@ -46,6 +46,10 @@ const (
 	// ActivityIdle is an engine-driven work with nothing happening in it right
 	// now — between turns, or waiting for the nudge that follows one.
 	ActivityIdle Activity = "idle"
+	// ActivityFailed is a session whose last turn ended on an error and that
+	// nothing will carry on from: no engine drives it. Only a session row can
+	// reach it — see DeriveActivity.
+	ActivityFailed Activity = "failed"
 	// ActivityStopped is a work the engine does not touch until a person acts.
 	ActivityStopped Activity = "stopped"
 	// ActivityClosed is a finished work.
@@ -75,10 +79,14 @@ func (a Activity) NeedsUser() bool {
 // has no session — which reads as idle, the same as a session sitting between
 // turns, because for a work item the two are the same nothing.
 //
-// watching is how many active stories that session watches. It comes last,
-// below the work's own wait: a session waiting on its subtasks is doing the
-// thing it was started for, and the stories it watches are something it does
-// on the side. Work rows pass zero — see RowStateFor.
+// watching is how many active stories that session watches. It comes below
+// the work's own wait: a session waiting on its subtasks is doing the thing it
+// was started for, and the stories it watches are something it does on the
+// side. Work rows pass zero — see RowStateFor.
+//
+// A session with no work (the zero Work) whose last turn failed is the last
+// branch, below watching: a watching session will be woken, a failed one with
+// nothing driving it will not.
 //
 // Phase outranks wait rather than the other way round: a wait is a standing
 // intention, a phase is a fact about this second. An agent that calls story_wait
@@ -117,6 +125,14 @@ func DeriveActivity(w Work, turn session.TurnState, watching int) Activity {
 	}
 	if watching > 0 {
 		return ActivityWatching
+	}
+	// Only with no work at all — the zero Work, which is what a session row
+	// passes when no engine drives its session. A real work never gets here:
+	// the engine driving it handles the ending first (an auth failure stops it,
+	// any other failure is nudged on), so its row already says what came of it.
+	// The branch is here so that the rule shared with the client stays one rule.
+	if w.Status == "" && turn.LastOutcome.Failed() {
+		return ActivityFailed
 	}
 	return ActivityIdle
 }

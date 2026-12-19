@@ -1,6 +1,7 @@
 import {
 	Bot,
 	Circle,
+	CircleAlert,
 	CircleCheck,
 	CircleDot,
 	CircleStop,
@@ -14,7 +15,7 @@ import type { SessionTurn } from "../types/message";
 import type { WorkListItem, WorkStatus } from "../types/work";
 
 /**
- * The only state any surface paints. Ten leaves, and there is never more than
+ * The only state any surface paints. Eleven leaves, and there is never more than
  * one at a time: the layers it is derived from are each exclusive
  * (docs/lifecycle-ui.md §1.1).
  *
@@ -31,6 +32,7 @@ export type Activity =
 	| "waiting_children"
 	| "watching"
 	| "idle"
+	| "failed"
 	| "stopped"
 	| "closed";
 
@@ -81,6 +83,10 @@ interface ActivityView {
  * same request with the permission reviewer answering it, so it is muted: the
  * robot says who has it, and nothing about it asks the user to come
  * (docs/unattended-mode-ui.md §6).
+ *
+ * `failed` wears the error hue beside `stopped` without the two ever meeting:
+ * `stopped` is a work row's alone and `failed` a session row's alone (see
+ * {@link deriveActivity}), so no list draws both red glyphs.
  */
 export const ACTIVITY_VIEW: Record<Activity, ActivityView> = {
 	open: { Icon: Circle, tone: "muted", label: "Open", ariaLabel: "Open" },
@@ -121,6 +127,12 @@ export const ACTIVITY_VIEW: Record<Activity, ActivityView> = {
 		ariaLabel: "Watching stories",
 	},
 	idle: { Icon: CircleDot, tone: "muted", label: "Idle", ariaLabel: "Idle" },
+	failed: {
+		Icon: CircleAlert,
+		tone: "error",
+		label: "Ended on an error",
+		ariaLabel: "Last turn ended on an error",
+	},
 	stopped: {
 		Icon: CircleStop,
 		tone: "error",
@@ -180,7 +192,9 @@ export function normalizeActivity(raw: unknown): Activity {
  * deliberately outside it: there is nothing to do, and a dot meaning "something
  * is happening" is a dot the user learns to ignore. A request under review can
  * still be answered by hand, but calling the user to it is exactly what
- * unattended mode exists to spare them.
+ * unattended mode exists to spare them. `failed` is outside it for the reason
+ * `stopped` is: it waits until the user has time, and since it lasts until the
+ * next turn, a dot for it would be one that never goes out.
  */
 export function needsAttention(
 	activity: Activity,
@@ -229,10 +243,20 @@ export function isWorkActive(status: WorkStatus): boolean {
  * up whatever the reviewer does.
  *
  * `watching` — how many active stories the session watches, counted by the
- * server (`SessionListItem.watching`) — comes last, below the work's own wait:
+ * server (`SessionListItem.watching`) — comes below the work's own wait:
  * a session waiting on its subtasks is doing what it was started for, and the
  * stories it watches are something it does on the side. It is not a wait the
  * engine keeps, and nothing about nudging reads it.
+ *
+ * `failed` is the last branch, and only with no work at all: a session that
+ * stopped on an error with nothing to carry it on. An active work's engine
+ * handles that ending itself — it stops the work on a credentials failure and
+ * nudges on from any other — so a red glyph there would either flash for the
+ * settle or say again what the engine already says. A session row is passed no
+ * work once its work stops, which is when the glyph appears. It comes after
+ * `watching` because a watching chat will be woken, and ChatPanel reads that
+ * leaf to draw its watching line. It goes when the next turn starts, which
+ * clears `last_outcome`.
  *
  * The server evaluates this same rule for work rows, which is where a row's
  * `activity` comes from (server/work/activity.go): a work list spans worktrees,
@@ -263,6 +287,11 @@ export function deriveActivity(
 
 	if (work?.wait === "child") return "waiting_children";
 	if (watching > 0) return "watching";
+	if (
+		!work &&
+		(turn?.last_outcome === "failed" || turn?.last_outcome === "auth_failed")
+	)
+		return "failed";
 	return "idle";
 }
 
