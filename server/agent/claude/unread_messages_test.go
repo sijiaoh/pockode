@@ -179,7 +179,8 @@ func TestSession_InterruptNoticeIsIgnored(t *testing.T) {
 // must not be claimed read if anything named it later. One the Stop did not
 // discard is still waiting, and gets its read point when it comes.
 func TestSession_StopLeavesOnlyTheSurvivorsUnread(t *testing.T) {
-	sess := sentSession(t, agent.Prompt{Text: "first", ID: "msg-1"}, agent.Prompt{Text: "second", ID: "msg-2"})
+	sess := sentSession(t, agent.Prompt{Text: "go", ID: "msg-0"}, agent.Prompt{Text: "first", ID: "msg-1"}, agent.Prompt{Text: "second", ID: "msg-2"})
+	sess.unread.take("msg-0") // the turn's opener, echoed at once
 	if err := sess.SendInterrupt(); err != nil {
 		t.Fatalf("SendInterrupt: %v", err)
 	}
@@ -232,5 +233,230 @@ func TestSession_OversizedEchoIsStillItsReadPoint(t *testing.T) {
 func TestBuildArgs_AsksForEchoes(t *testing.T) {
 	if args := buildArgs(agent.StartOptions{}, claudeLaunch{}); !slices.Contains(args, "--replay-user-messages") {
 		t.Errorf("args = %q, want --replay-user-messages", args)
+	}
+}
+
+const (
+	handoverDone  = `{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","result":"ok"}` + "\n"
+	handoverError = `{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","result":"API Error: 529 Overloaded"}` + "\n"
+)
+
+// A turn ending while messages Pockode sent are still unread hands over to
+// the earliest of them: the CLI starts on it the moment the result is out,
+// failed turn or finished, and says nothing until the model answers. The
+// message keeps its read point when the echo comes.
+func TestSession_EndingWithAQueuedMessageHandsOverToIt(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result string
+		want   agent.AgentEvent
+	}{
+		{"done", handoverDone, agent.DoneEvent{NextMessageID: "msg-2"}},
+		{"failed", handoverError, agent.ErrorEvent{Error: "API Error: 529 Overloaded", NextMessageID: "msg-2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess := sentSession(t,
+				agent.Prompt{Text: "first", ID: "msg-1"},
+				agent.Prompt{Text: "second", ID: "msg-2"},
+				agent.Prompt{Text: "third", ID: "msg-3"},
+			)
+			got := runSessionStream(t, sess, replayLine("msg-1", "first", "")+tc.result+replayLine("msg-2", "second", ""))
+
+			want := []agent.AgentEvent{
+				agent.MessageIngestedEvent{MessageID: "msg-1"},
+				tc.want,
+				agent.MessageIngestedEvent{MessageID: "msg-2"},
+			}
+			if !agentEventsEqual(got, want) {
+				t.Errorf("got %#v, want %#v", got, want)
+			}
+		})
+	}
+}
+
+// With everything read, an ending is an ending.
+func TestSession_EndingWithNothingQueuedHandsOverToNothing(t *testing.T) {
+	sess := sentSession(t, agent.Prompt{Text: "first", ID: "msg-1"})
+	got := runSessionStream(t, sess, replayLine("msg-1", "first", "")+handoverDone)
+
+	want := []agent.AgentEvent{agent.MessageIngestedEvent{MessageID: "msg-1"}, agent.DoneEvent{}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// openedSession is a session whose turn was opened by msg-0, already echoed,
+// with the given prompts sent into that turn.
+func openedSession(t *testing.T, prompts ...agent.Prompt) *cliSession {
+	t.Helper()
+	sess := sentSession(t, append([]agent.Prompt{{Text: "go", ID: "msg-0"}}, prompts...)...)
+	sess.unread.take("msg-0")
+	return sess
+}
+
+// A message handed over to is echoed before anything of the turn it opened,
+// so one still unread when that turn ends was never read: it is let go, and
+// never handed over to a second time — a stale entry costs one turn, not a
+// session that never stops running.
+func TestSession_AStaleHandoverIsLetGo(t *testing.T) {
+	sess := openedSession(t, agent.Prompt{Text: "lost", ID: "msg-1"})
+	got := runSessionStream(t, sess, handoverDone+handoverDone+replayLine("msg-1", "lost", ""))
+
+	want := []agent.AgentEvent{agent.DoneEvent{NextMessageID: "msg-1"}, agent.DoneEvent{}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// One queued behind the stale one is still handed over to, in its turn.
+func TestSession_AStaleHandoverDoesNotHoldUpTheNext(t *testing.T) {
+	sess := openedSession(t, agent.Prompt{Text: "lost", ID: "msg-1"}, agent.Prompt{Text: "next", ID: "msg-2"})
+	got := runSessionStream(t, sess, handoverDone+handoverDone)
+
+	want := []agent.AgentEvent{agent.DoneEvent{NextMessageID: "msg-1"}, agent.DoneEvent{NextMessageID: "msg-2"}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// A message sent to an idle CLI opens a turn of its own, and a turn that fails
+// before the model is reached may end with it never echoed. That message is
+// the one the turn answered, not one queued behind it: the ending hands over
+// to nothing — or to what really is queued.
+func TestSession_AnUnechoedOpenerIsNotHandedOverTo(t *testing.T) {
+	sess := sentSession(t, agent.Prompt{Text: "go", ID: "msg-1"})
+	got := runSessionStream(t, sess, handoverError)
+	want := []agent.AgentEvent{agent.ErrorEvent{Error: "API Error: 529 Overloaded"}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("alone: got %#v, want %#v", got, want)
+	}
+
+	sess = sentSession(t, agent.Prompt{Text: "go", ID: "msg-1"}, agent.Prompt{Text: "also", ID: "msg-2"})
+	got = runSessionStream(t, sess, handoverError)
+	want = []agent.AgentEvent{agent.ErrorEvent{Error: "API Error: 529 Overloaded", NextMessageID: "msg-2"}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("with one queued: got %#v, want %#v", got, want)
+	}
+
+	// Once the CLI is idle again, the next message opens a turn of its own.
+	runSessionStream(t, sess, replayLine("msg-2", "also", "")+handoverDone)
+	if err := sess.SendMessage(agent.Prompt{Text: "later", ID: "msg-3"}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	got = runSessionStream(t, sess, handoverDone)
+	if !agentEventsEqual(got, []agent.AgentEvent{agent.DoneEvent{}}) {
+		t.Errorf("after the turn: got %#v, want a plain ending", got)
+	}
+}
+
+// A Stop never hands over — what was queued it reports discarded — and the
+// message an ending had handed over to goes with the turn it stopped.
+func TestSession_StopEndsAHandover(t *testing.T) {
+	sess := openedSession(t, agent.Prompt{Text: "queued", ID: "msg-1"})
+	if err := sess.SendInterrupt(); err != nil {
+		t.Fatalf("SendInterrupt: %v", err)
+	}
+	var requestID string
+	sess.pendingRequests.Range(func(k, _ any) bool { requestID = k.(string); return false })
+
+	got := runSessionStream(t, sess, handoverDone+string(interruptAck(requestID, `[]`))+"\n"+handoverDone)
+
+	want := []agent.AgentEvent{
+		agent.DoneEvent{NextMessageID: "msg-1"},
+		agent.InterruptedEvent{},
+		agent.DoneEvent{},
+	}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// A Stop ends its turn twice — the interrupt's acknowledgement, then the
+// aborted turn's result — and a message sent between the two opens a turn of
+// its own. The second ending is about the stopped turn and leaves it alone, so
+// a message queued behind it is still handed over to.
+func TestSession_AStopsSecondEndingLeavesWhatCameAfterIt(t *testing.T) {
+	sess := openedSession(t)
+	if err := sess.SendInterrupt(); err != nil {
+		t.Fatalf("SendInterrupt: %v", err)
+	}
+	var requestID string
+	sess.pendingRequests.Range(func(k, _ any) bool { requestID = k.(string); return false })
+	first := runSessionStream(t, sess, string(interruptAck(requestID, `[]`))+"\n")
+
+	for _, id := range []string{"msg-3", "msg-4"} {
+		if err := sess.SendMessage(agent.Prompt{Text: id, ID: id}); err != nil {
+			t.Fatalf("SendMessage(%s): %v", id, err)
+		}
+	}
+	// The aborted stream can still write between the two endings.
+	stray := `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"cut"}]},"session_id":"s","parent_tool_use_id":null}` + "\n"
+	rest := runSessionStream(t, sess, stray+abortedResult+"\n"+replayLine("msg-3", "msg-3", "")+handoverDone)
+
+	got := append(first, rest...)
+	want := []agent.AgentEvent{
+		agent.InterruptedEvent{},
+		agent.TextEvent{Content: "cut"},
+		agent.InterruptedEvent{},
+		agent.MessageIngestedEvent{MessageID: "msg-3"},
+		agent.DoneEvent{NextMessageID: "msg-4"},
+	}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// A tool result can come in for a task that ran in the background while the
+// CLI itself is idle: it is no turn, and the next message still opens its own
+// rather than queueing behind one.
+func TestSession_ABackgroundResultDoesNotMakeTheNextMessageQueued(t *testing.T) {
+	sess := openedSession(t)
+	runSessionStream(t, sess, handoverDone+
+		`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bg-1","content":"done"}]},"session_id":"s","parent_tool_use_id":null}`+"\n")
+	if err := sess.SendMessage(agent.Prompt{Text: "go", ID: "msg-1"}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	got := runSessionStream(t, sess, handoverError)
+	want := []agent.AgentEvent{agent.ErrorEvent{Error: "API Error: 529 Overloaded"}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// A retry or a compaction is written only on the way to the model, so it is
+// what shows a turn under way before the model says anything; the other
+// system frames an idle CLI writes too (agent.SystemEvent.OnRequest).
+func TestParseSystemEvent_MarksTheFramesOnTheWayToTheModel(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want bool
+	}{
+		{overloadRetryFrame, true},
+		{`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":180000}}`, true},
+		{`{"type":"system","subtype":"informational","content":"hook said hi"}`, false},
+	} {
+		var sys *agent.SystemEvent
+		for _, ev := range parseTestLine(testLogger(), []byte(tc.line), &sync.Map{}) {
+			if e, ok := ev.(agent.SystemEvent); ok {
+				sys = &e
+			}
+		}
+		if sys == nil || sys.OnRequest != tc.want {
+			t.Errorf("%s: system event = %+v, want OnRequest %v", tc.line, sys, tc.want)
+		}
+	}
+}
+
+// A message with no id cannot be named, so an ending it is queued at hands
+// over to nothing; but the CLI answers it next all the same, so the message
+// sent after it is still queued behind a turn and handed over to when that
+// turn ends.
+func TestSession_AMessageWithNoIDHoldsItsPlaceInTheQueue(t *testing.T) {
+	sess := openedSession(t, agent.Prompt{Text: "unnamed"}, agent.Prompt{Text: "next", ID: "msg-2"})
+	got := runSessionStream(t, sess, handoverDone+handoverDone)
+
+	want := []agent.AgentEvent{agent.DoneEvent{}, agent.DoneEvent{NextMessageID: "msg-2"}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
 	}
 }

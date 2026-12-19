@@ -305,6 +305,34 @@ describe("buildTranscript", () => {
 		]);
 	});
 
+	// A turn ending with a message queued hands over: the next turn opens on
+	// that message, which stays in the turn it was sent into, and the agent's
+	// echo of it comes first in the new turn. The reply it opens is the new
+	// turn's own first bubble. It is not a continuation of the ended turn's
+	// reply, which the open turn's progress would otherwise read across.
+	it("opens a handed-over turn's first bubble at its read point", () => {
+		const hi = msg("hi");
+		const one = text("one");
+		const steer = msg("also this");
+		const before = turn({}, hi, one, steer);
+		const after = turn(
+			{ ended: false, message_id: steer.message?.message_id },
+			read(steer.message?.message_id),
+			text("two"),
+		);
+		const { build } = load(page([before, after]));
+		const messages = build();
+		expect(shape(messages)).toEqual([
+			"user:hi",
+			"assistant:complete:one",
+			"user:also this",
+			"assistant:streaming:two",
+		]);
+		const reply = assistants(messages)[1];
+		expect(reply.id).toBe(`turn:${after.turn?.turn_id}`);
+		expect(reply.openedAtReadPoint).toBeUndefined();
+	});
+
 	it("takes a read point naming no message waiting as read past all of them", () => {
 		const t = turn(
 			{ ended: false },

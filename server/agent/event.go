@@ -748,6 +748,13 @@ type ErrorEvent struct {
 	UsageLimit *UsageLimit
 	// ObservedAt is when Pockode saw the turn fail; see ObserveAt.
 	ObservedAt time.Time
+	// NextMessageID is DoneEvent.NextMessageID: a failed turn hands over the
+	// same way.
+	NextMessageID string
+	// OnlyTurnID is set on an ending Pockode writes for one turn of its own
+	// accord — the lapse of a handover nothing took up — which must end that
+	// turn and no other (session.TurnInput.OnlyTurnID). Not in the record.
+	OnlyTurnID string
 }
 
 func (ErrorEvent) EventType() EventType { return EventTypeError }
@@ -762,6 +769,14 @@ func (e ErrorEvent) Encode() Wire { return e.ToRecord() }
 type DoneEvent struct {
 	// ObservedAt is when Pockode saw the turn end; see ObserveAt.
 	ObservedAt time.Time
+	// NextMessageID names a message the agent was handed and has not read yet,
+	// which it goes straight on to answer in a turn of its own: the ending
+	// hands over to that turn (session.TurnInput.NextMessageID). Only Claude
+	// sets it (claude.unreadMessages.handOver).
+	//
+	// Not in the record. It is about what the agent does next, and the
+	// turn_started the handover writes says that.
+	NextMessageID string
 }
 
 func (DoneEvent) EventType() EventType { return EventTypeDone }
@@ -1145,6 +1160,12 @@ func optionalTime(at time.Time) *time.Time {
 
 type SystemEvent struct {
 	Content string
+	// OnRequest says the agent writes this frame only while it works on a
+	// request to the model — retrying it, compacting the conversation for it —
+	// and never while idle, so it shows a turn under way before the model has
+	// said anything (process.Process.watchHandover). Not in the record: it is
+	// read as the frame arrives.
+	OnRequest bool
 }
 
 func (SystemEvent) EventType() EventType { return EventTypeSystem }
@@ -1381,6 +1402,19 @@ func (e MessageIngestedEvent) ToRecord() MessageIngestedRecord {
 }
 
 func (e MessageIngestedEvent) Encode() Wire { return e.ToRecord() }
+
+// HandsOverTo is the message an ending event hands over to, if it does; see
+// DoneEvent.NextMessageID.
+func HandsOverTo(event AgentEvent) string {
+	switch e := event.(type) {
+	case DoneEvent:
+		return e.NextMessageID
+	case ErrorEvent:
+		return e.NextMessageID
+	default:
+		return ""
+	}
+}
 
 // MessageDiscardedEvent says a Stop threw away a message the agent had not read
 // yet: it will never be answered. Only Claude produces it — its Stop carries

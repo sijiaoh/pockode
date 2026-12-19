@@ -519,3 +519,63 @@ func TestSequencer_AStragglerIsTaggedWithTheTurnThatEnded(t *testing.T) {
 		}
 	}
 }
+
+// A handover writes the ending under the turn it ended, then the next turn's
+// turn_started, opened by the queued message as a prompt is. The message
+// itself was written while the first turn was open, and stays tagged as it was.
+func TestSequencer_AHandoverEndsOneTurnAndStartsTheNext(t *testing.T) {
+	store := newStore(t, "sess")
+	s := New(store)
+	ctx := context.Background()
+
+	first := advance(t, s, session.TurnInput{Signal: session.SignalPrompt}, nil)
+	if _, err := s.Append(ctx, "sess", agent.MessageEvent{Content: "also", MessageID: "m2"}.ToRecord()); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	handover := advance(t, s, session.TurnInput{Signal: session.SignalDone, NextMessageID: "m2"}, agent.DoneEvent{}.ToRecord())
+	if !handover.HandedOver() || handover.Turn != first.Turn || handover.State.TurnID == first.Turn {
+		t.Fatalf("handover = %+v, want turn %q ended and a new one open", handover, first.Turn)
+	}
+	second := handover.State.TurnID
+	advance(t, s, session.TurnInput{Signal: session.SignalOutput}, agent.TextEvent{Content: "on it"}.ToRecord())
+
+	records, turns := turnsOf(t, store, "sess")
+	want := []struct {
+		typ  agent.EventType
+		turn session.HistoryTurn
+	}{
+		{agent.EventTypeTurnStarted, session.InTurn(first.Turn)},
+		{agent.EventTypeMessage, session.HistoryTurn{}},
+		{agent.EventTypeDone, session.InTurn(first.Turn)},
+		{agent.EventTypeTurnStarted, session.InTurn(second)},
+		{agent.EventTypeText, session.InTurn(second)},
+	}
+	if len(records) != len(want) {
+		t.Fatalf("history = %+v, want %d records", records, len(want))
+	}
+	for i, w := range want {
+		if records[i].Type() != w.typ || turns[i] != w.turn {
+			t.Errorf("record %d = %s in %+v, want %s in %+v", i, records[i].Type(), turns[i], w.typ, w.turn)
+		}
+	}
+	started := records[3].(agent.TurnStartedRecord)
+	if started.TurnID != second || started.Origin != agent.TurnOriginPrompt || started.MessageID != "m2" || started.ObservedAt == nil {
+		t.Errorf("turn_started = %+v, want turn %q opened by prompt m2, with its moment", started, second)
+	}
+}
+
+// An input the reducer dropped (session.TurnInput.OnlyTurnID) writes nothing:
+// what it carried was for a turn that is over.
+func TestSequencer_ADroppedInputWritesNothing(t *testing.T) {
+	store := newStore(t, "sess")
+	s := New(store)
+	advance(t, s, session.TurnInput{Signal: session.SignalPrompt}, nil)
+
+	got := advance(t, s, session.TurnInput{Signal: session.SignalFailed, OnlyTurnID: "another"}, agent.ErrorEvent{Error: "late"}.ToRecord())
+	if !got.Dropped {
+		t.Fatalf("transition = %+v, want it dropped", got)
+	}
+	if records, _ := turnsOf(t, store, "sess"); len(records) != 1 {
+		t.Errorf("history = %+v, want only the turn_started", records)
+	}
+}

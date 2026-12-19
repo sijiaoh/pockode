@@ -608,12 +608,19 @@ function buildStretch(
 		if (item.kind === "read") {
 			const at = serverTime(item.read?.observed_at);
 			close(at, item.read?.message_id);
-			draft = {
-				id: `read:${node.partId}`,
-				nodes: [],
-				openedAt: at,
-				read: true,
-			};
+			// First in its turn: the turn opened on a message queued into the
+			// turn before (a handover), and that turn's reply is over. So this
+			// continues no reply. It is the turn's first bubble, under the id
+			// it was drawn by before the agent's echo came.
+			draft =
+				main && turn && !opened && !ctx.continued
+					? { id: firstBubbleId(), nodes: [], openedAt: at }
+					: {
+							id: `read:${node.partId}`,
+							nodes: [],
+							openedAt: at,
+							read: true,
+						};
 			opened = true;
 			continue;
 		}

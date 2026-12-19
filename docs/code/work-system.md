@@ -959,7 +959,11 @@ session can start running again a moment later. The settler holds the ending for
 a moment and drops it if the session comes back
 ([agent-integration.md](agent-integration.md#settling)) — so the engine never
 sees an ending that was immediately superseded, and needs no settle delay,
-activation counter or in-flight bookkeeping of its own.
+activation counter or in-flight bookkeeping of its own. An ending that hands
+over to a message queued behind its turn never reaches it at all. The session
+never leaves `running`, so only the ending of the last turn in such a chain is
+read here
+([agent-integration.md](agent-integration.md#handing-over-to-a-queued-message)).
 
 | Outcome | Outstanding | What happens |
 |---|---|---|
@@ -1939,7 +1943,11 @@ and rejected:
   command calls `NotifyStepDone` from inside the tool call, i.e. while the turn
   that invoked `step_done` is still running. The turn has not been parked yet and
   the wait is not armed, so a gate on "is a wait in progress" never sees it. The
-  CLI simply queues the message and starts it the moment the turn ends.
+  CLI steers the message into the turn's next step or, after its last one,
+  starts on it as soon as the turn's result is out. The session does not go
+  idle in between: a turn that parks stays open, and one that ends hands over to
+  the message
+  ([agent-integration.md](agent-integration.md#handing-over-to-a-queued-message)).
 - **The user is not gated either.** `chat.Client` has no state-based block, so a
   user can type during the wait and get a new turn the same way. A system-origin
   message travels the identical path; deferring only those would be an

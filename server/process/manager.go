@@ -82,6 +82,9 @@ type Manager struct {
 	// planSeedWait caps how long a new process's plan seed waits for the
 	// session's earlier processes to drain (see planSeed).
 	planSeedWait time.Duration
+	// handoverLapse is how long a turn an ending handed over to may go
+	// without the agent showing it started on it (see watchHandover).
+	handoverLapse time.Duration
 	// agentCounts is how many of processes run each agent type, kept beside
 	// the map so it can be read without processesMu, which a process start
 	// holds for as long as the CLI takes to come up (a Codex handshake takes
@@ -230,6 +233,9 @@ type Process struct {
 	// opener is the id of the message that opened the turn now running, until
 	// the agent reports reading it; see dropsReadPoint. Guarded by mu.
 	opener string
+	// handover is the turn an ending handed over to, while the agent has not
+	// yet shown it started on it; see watchHandover. Guarded by mu.
+	handover handoverWatch
 	// pageCalls stamps a page tool's result with the page it stored.
 	pageCalls pageCalls
 	// workCalls stamps a work tool's result with the work it acted on.
@@ -260,23 +266,24 @@ type Process struct {
 func NewManager(agents *agent.Registry, worktree, workDir, dataDir, mcpServerDir string, store session.Store, projections projection.Source, budgets session.LeaseBudgets) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{
-		agents:       agents,
-		worktree:     worktree,
-		workDir:      workDir,
-		dataDir:      dataDir,
-		mcpServerDir: mcpServerDir,
-		sessionStore: store,
-		projections:  projections,
-		stream:       chatstream.New(store),
-		budgets:      budgets,
-		processes:    make(map[string]*Process),
-		exiting:      make(map[*Process]struct{}),
-		planSeedWait: defaultPlanSeedWait,
-		agentCounts:  make(map[session.AgentType]int),
-		settler:      session.NewTurnSettler(session.DefaultSettleDelay),
-		ctx:          ctx,
-		cancel:       cancel,
-		stopped:      make(chan struct{}),
+		agents:        agents,
+		worktree:      worktree,
+		workDir:       workDir,
+		dataDir:       dataDir,
+		mcpServerDir:  mcpServerDir,
+		sessionStore:  store,
+		projections:   projections,
+		stream:        chatstream.New(store),
+		budgets:       budgets,
+		processes:     make(map[string]*Process),
+		exiting:       make(map[*Process]struct{}),
+		planSeedWait:  defaultPlanSeedWait,
+		handoverLapse: defaultHandoverLapse,
+		agentCounts:   make(map[session.AgentType]int),
+		settler:       session.NewTurnSettler(session.DefaultSettleDelay),
+		ctx:           ctx,
+		cancel:        cancel,
+		stopped:       make(chan struct{}),
 	}
 	// A deleted session's pending ending is dropped through this, whichever of
 	// the several deletion paths took it away.
@@ -1478,9 +1485,10 @@ func (p *Process) SendMessage(prompt agent.Prompt, at time.Time) error {
 // yet, so it would mark a boundary where the message record already is.
 //
 // By message id, because the process is what knows which message opened a
-// turn (SendMessage), and position cannot say it: Claude may read a message
-// queued during one turn only at the start of the next, and that message
-// needs its read point. One slot is enough — an opener is read before
+// turn (SendMessage), and position cannot say it: Claude reads a message
+// queued behind its turn only after the turn's result — at the start of the
+// next turn, when a handover opens one on it (session.TurnInput.NextMessageID)
+// — and that message needs its read point. One slot is enough — an opener is read before
 // anything of its turn is said, and the next opener comes only after its turn
 // has ended. A Codex session's adapter already passes its opener over by the
 // turn the echo is stamped with, which also covers an opener sent without an id
@@ -1910,6 +1918,12 @@ func turnInputFor(event agent.AgentEvent) (session.TurnInput, bool) {
 	if in.Signal.IsContent() && agent.ArrivedAfterTurn(event) {
 		in.Signal, in.AfterTurn = session.SignalNoise, true
 	}
+	// Not in the record, so not read out of it: what the agent does next is
+	// the event's to say (agent.DoneEvent.NextMessageID).
+	in.NextMessageID = agent.HandsOverTo(event)
+	if e, ok := event.(agent.ErrorEvent); ok {
+		in.OnlyTurnID = e.OnlyTurnID
+	}
 	in.At = time.Now()
 	return in, true
 }
@@ -2036,6 +2050,8 @@ func (p *Process) handleEvent(ctx context.Context, log *slog.Logger, event agent
 		// the same state this decides on.
 		p.enforceRetirement()
 	}
+
+	p.watchHandover(event, in, reduce, transition)
 
 	if eventType.AwaitsUserInput() {
 		if err := p.sessionStore.Touch(ctx, p.sessionID); err != nil {

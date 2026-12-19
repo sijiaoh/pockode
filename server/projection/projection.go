@@ -47,6 +47,10 @@ type Projection struct {
 	// the agent may not have read yet; a discard of that message reopens
 	// them. The turn ending lets go of them (session.TurnState.Delivered).
 	delivered map[string][]string
+	// endedTurn says the record just folded ended a turn, which lets go of
+	// delivered unless the next record is the turn_started of a handover
+	// (handsOver): the reducer keeps them across one, and so must this.
+	endedTurn bool
 	// items indexes state.Items.
 	items itemIndex
 	// settledIn is, by tool use id, how many turns had started when the run
@@ -168,6 +172,13 @@ func (p *Projection) fold(line agent.InferredLine) {
 	defer p.t.end()
 	defer p.raiseTouched()
 	rec, err := agent.DecodeRecord(line.Raw)
+	if p.endedTurn {
+		p.endedTurn = false
+		if err != nil || !p.handsOver(rec) {
+			// The turn that might still have discarded its answers is over.
+			clear(p.delivered)
+		}
+	}
 	if err != nil {
 		// A line that does not parse, or of a type this build does not know,
 		// says nothing any reader of this state could use.
@@ -216,14 +227,34 @@ func (p *Projection) foldTurn(rec agent.Record, line agent.InferredLine) {
 	turn.EndedAt = endedAt(rec)
 	p.t.markTurn(p.openTurn)
 	p.openTurn = -1
-	// The turn that might still have discarded its answers is over.
-	clear(p.delivered)
+	p.endedTurn = true
 	if turn.Outcome != session.OutcomeCompleted {
 		// Cut short: nothing will report on the calls it left running.
 		// Background work outlives a turn that completed, and one that did
 		// not.
 		p.settleRunning(false)
 	}
+}
+
+// handsOver reports the turn_started a handover writes right after the
+// ending it hands over from (chatstream.Sequencer.Advance): opened by a
+// message already filed in a turn, which a prompt's opener never is.
+//
+// One history reads the same without being one: a message recorded while
+// its turn was open, whose prompt reached the reducer only after that turn had
+// ended, opens the next turn itself. The answers kept then are harmless: that
+// message is the CLI's opener for the next turn, not queued behind anything,
+// so a Stop's cancel_queued has nothing to name it in but the instant before
+// the CLI takes it; and every other message delivered in the turn that ended
+// was read before it ended — one still queued would have been handed over to
+// instead.
+func (p *Projection) handsOver(rec agent.Record) bool {
+	started, ok := rec.(agent.TurnStartedRecord)
+	if !ok || started.Origin != agent.TurnOriginPrompt || started.MessageID == "" {
+		return false
+	}
+	i, ok := p.t.messages[started.MessageID]
+	return ok && p.t.entries[i].turn >= 0
 }
 
 func (p *Projection) apply(f fact, line agent.InferredLine) {

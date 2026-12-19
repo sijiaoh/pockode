@@ -135,8 +135,9 @@ type TurnState struct {
 	// screen.
 	Blockers []Blocker `json:"blockers,omitempty"`
 	// Since is when this phase was entered, and it does not move while the phase
-	// holds — an event that leaves the phase alone leaves this alone too. It is
-	// what a phase budget is measured against.
+	// holds — an event that leaves the phase alone leaves this alone too, but
+	// for a handover (TurnInput.NextMessageID), which stays running into a new
+	// turn. It is what a phase budget is measured against.
 	Since time.Time `json:"since"`
 	// OpenedAt is when the open turn began, on this server's clock; zero while
 	// Open is false. Unlike Since it does not move when the turn blocks and
@@ -187,7 +188,12 @@ type TurnState struct {
 	// have read yet: a Stop can still discard it, and SignalMessageDiscarded
 	// moves its questions back to Unanswered. Every turn ending clears it — a
 	// message the CLI took in before its turn ended has been read, and only a
-	// Stop discards — so it never outlives the turn it was answered in.
+	// Stop discards — so it never outlives the turn it was answered in. The
+	// exception is a handover (TurnInput.NextMessageID), which leaves the
+	// session open: the message the next turn opens on — maybe the one carrying
+	// an answer — is the CLI's still, so it is kept until a turn ends for good.
+	// Ignoring which of them were read only costs keeping a few entries a Stop
+	// can no longer name.
 	//
 	// Not stored and not sent, like OpenedAt and for the same reason: no turn
 	// survives a restart, so neither does a message waiting to be read. It is
@@ -321,6 +327,26 @@ type TurnInput struct {
 	// other signal, and required by that one — a posted signal without it moves
 	// nothing.
 	Question *PendingQuestion
+	// NextMessageID says the agent goes straight on from the ending this input
+	// carries into a turn opened by that message, one it already holds and has
+	// not read yet: Claude starts on a message queued behind its turn the
+	// moment the turn's result is out, but says nothing until the model's first
+	// output, seconds later (claude.unreadMessages). Read on SignalDone,
+	// SignalFailed and SignalAuthFailed only — the CLI dequeues after a failed
+	// turn as after a finished one, while a Stop throws queued messages away —
+	// and only when a turn is open for it to end.
+	//
+	// The turn ends and the next one opens in this one reduction, as sending a
+	// prompt to an idle session opens one at once: whoever reads the state —
+	// the settler, the unread mark, a client — never sees the session idle
+	// between the two, which would read as the agent having stopped.
+	NextMessageID string
+	// OnlyTurnID makes the input apply only while that turn is the one open;
+	// otherwise it is dropped whole (TurnTransition.Dropped). For an ending
+	// decided off the stream — the lapse of a handover — which reaches the
+	// reducer after the agent's own events may have moved the turn on: the
+	// check has to be made here, where every reduction is serialized.
+	OnlyTurnID string
 	// MessageID names the message SignalQuestionResolved delivered an answer in,
 	// or the one SignalMessageDiscarded says was thrown away. The reducer
 	// ignores it for every other signal; on SignalPrompt it is the prompt's own
@@ -363,6 +389,9 @@ type TurnTransition struct {
 	// It is reported here rather than read off the state afterwards because the
 	// state cannot tell a turn that just ended from one that ended earlier, and
 	// a turn must be reported over exactly once.
+	//
+	// Ended and Started both set is a handover (TurnInput.NextMessageID): Turn
+	// is the turn that ended, and State.TurnID the one that opened.
 	Ended bool
 	// Started is Ended's opposite number: this input opened a turn that was not
 	// open. Reported for the same reason — the state afterwards cannot tell a
@@ -385,6 +414,15 @@ type TurnTransition struct {
 	// says nothing the first did not. It is what keeps a persisted TurnState
 	// from being rewritten once per event.
 	Changed bool
+	// Dropped says the input was not applied at all, its turn being over
+	// (TurnInput.OnlyTurnID): nothing it carries is to be written either.
+	Dropped bool
+}
+
+// HandedOver reports a turn ending into the next one in this transition
+// (TurnInput.NextMessageID).
+func (t TurnTransition) HandedOver() bool {
+	return t.Ended && t.Started
 }
 
 // ReduceTurn is the single rule for how a session's turn state changes. Every
@@ -401,6 +439,9 @@ func ReduceTurn(state TurnState, in TurnInput) TurnTransition {
 	// phase. Filling it in here rather than at every call site is what lets the
 	// index be read as it is, with no migration pass over the file.
 	state = state.withPhaseDefaulted()
+	if in.OnlyTurnID != "" && (!state.Open || state.TurnID != in.OnlyTurnID) {
+		return TurnTransition{State: state, Dropped: true}
+	}
 
 	next := state
 	next.Blockers = cloneBlockers(state.Blockers)
@@ -408,7 +449,7 @@ func ReduceTurn(state TurnState, in TurnInput) TurnTransition {
 	next.Delivered = cloneDelivered(state.Delivered)
 
 	var expired []Blocker
-	ended := false
+	ended, handover := false, false
 
 	switch in.Signal {
 	case SignalProcessStarted:
@@ -507,6 +548,12 @@ func ReduceTurn(state TurnState, in TurnInput) TurnTransition {
 		if ended {
 			next.LastOutcome = in.Signal.Outcome()
 		}
+		// Never on a Stop: it discards what was queued (SignalMessageDiscarded),
+		// and a stop has to settle as one.
+		handover = ended && in.NextMessageID != "" && in.Signal != SignalInterrupted
+		if handover {
+			next.Open = true
+		}
 
 	case SignalQuestionPosted:
 		// Appended, never replacing: a session can hold several questions at
@@ -557,7 +604,7 @@ func ReduceTurn(state TurnState, in TurnInput) TurnTransition {
 	// on the transition rather than on the signal so that every way a turn can
 	// begin clears it the same way: a prompt, output the CLI resumed by itself,
 	// an answer to a prompt that outlived its turn.
-	started := next.Open && !state.Open
+	started := (next.Open && !state.Open) || handover
 	if started {
 		next.LastOutcome = ""
 		next.OpenedAt = in.At
@@ -565,6 +612,8 @@ func ReduceTurn(state TurnState, in TurnInput) TurnTransition {
 	}
 	turn := next.TurnID
 	if ended {
+		// The turn that was open, which a handover has already replaced.
+		turn = state.TurnID
 		next.EndedTurnID = turn
 	}
 	switch in.Signal {
@@ -587,7 +636,9 @@ func ReduceTurn(state TurnState, in TurnInput) TurnTransition {
 	}
 
 	next.Phase = phaseFor(next.Open, next.Blockers)
-	if next.Phase != state.Phase {
+	// A handover stays running, but the turn is a new one, and a turn budget
+	// (LeaseTurn) is measured from its start.
+	if next.Phase != state.Phase || handover {
 		next.Since = in.At
 	}
 
