@@ -8,6 +8,7 @@ import {
 	contrastRatio,
 	GUARDED_PAIRS,
 	lightness,
+	NON_TEXT_FLOOR,
 	pairName,
 	parseAlphaColor,
 	parseColor,
@@ -85,6 +86,40 @@ describe("guarded pairs", () => {
 				Math.max(...found),
 				`no stylesheet declares --${pair.background}: renamed, removed, or misspelled in GUARDED_PAIRS`,
 			).toBeGreaterThan(0);
+		},
+	);
+});
+
+// The session list's error glyph — `failed`, a session stopped on an error —
+// is an icon, so it owes WCAG 1.4.11's non-text 3:1 rather than the text
+// floor, on both surfaces a row is drawn on: the sidebar's own fill, and the
+// tertiary fill of the selected or hovered row. `--th-error` is not a guarded
+// pair above because as text it fails AA in the light themes (see contrast.ts);
+// this is the use the hue is actually put to on these rows. web-cluster has no
+// session list, so only web's stylesheet is read.
+describe("the session row's error glyph", () => {
+	const css = read(STYLESHEETS["web/src/index.css"]);
+	const backgrounds = ["th-bg-secondary", "th-bg-tertiary"];
+	const variants = themeRules(css, "th-error", ["th-error", ...backgrounds]);
+
+	it("finds the themes that declare it", () => {
+		expect(variants.length).toBeGreaterThan(0);
+	});
+
+	it.each(variants.map((v) => [v.selector, v] as const))(
+		`clears ${NON_TEXT_FLOOR}:1 on every row background in %s`,
+		(_selector, { values }) => {
+			const glyph = parseColor(values["th-error"] ?? "");
+			expect(glyph, "--th-error is not a hex colour").toBeDefined();
+			for (const background of backgrounds) {
+				const fill = parseColor(values[background] ?? "");
+				expect(fill, `--${background} is not a hex colour`).toBeDefined();
+				if (!glyph || !fill) continue;
+				expect(
+					contrastRatio(glyph, fill),
+					`--th-error ${values["th-error"]} on --${background} ${values[background]}`,
+				).toBeGreaterThanOrEqual(NON_TEXT_FLOOR);
+			}
 		},
 	);
 });

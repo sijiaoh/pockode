@@ -101,6 +101,13 @@ const (
 	OutcomeAborted TurnOutcome = "aborted"
 )
 
+// Failed reports whether the turn ended on an error, whatever the CLI blamed
+// it on. Credentials are kept apart from other failures for whatever drives a
+// work; for anything that only asks "did it go wrong", the two are one.
+func (o TurnOutcome) Failed() bool {
+	return o == OutcomeFailed || o == OutcomeAuthFailed
+}
+
 // TurnState is what a session is doing, and it is the only place that fact is
 // kept. Persisted with the session (SessionMeta.Turn), because the question
 // "what is this session waiting for" has to be answerable about a session whose

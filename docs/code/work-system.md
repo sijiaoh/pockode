@@ -379,7 +379,7 @@ session at all.
 ### Activity
 
 `Activity` is what a work is *doing*, as one value, and it is derived —
-never stored. Ten leaves; the rule, in full:
+never stored. Eleven leaves; the rule, in full:
 
 > The session says what is happening; the work's wait says what it is waiting
 > for when nothing is happening.
@@ -392,6 +392,7 @@ activity(work, turn):
   otherwise (idle, or no turn):
     wait child   -> waiting_children
     watching > 0 -> watching
+    no work && last turn failed / auth_failed -> failed
     otherwise    -> idle
 ```
 
@@ -412,12 +413,21 @@ its way rather than a wait nobody can act on.
 Its replacement is not a leaf at all: a question an agent posts leaves the work
 `running`, and what says so is the count below.
 
-`watching` is the one leaf a work row never reaches: `RowStateFor` passes a
+`watching` is a leaf a work row never reaches: `RowStateFor` passes a
 count of zero. It is how many stories the *session* watches
 ([A story's watcher](#a-storys-watcher)), and what a work row reports is the
 engine driving the work — an idle `active` work is nudged whether or not its
 session watches anything. It reaches session rows, plain chats included, from
 the row's `watching` count.
+
+`failed` is the other leaf a work row never reaches, and by construction rather
+than by what it passes: the branch needs no work at all (the zero `Work`), and a
+work row always has one. A real work's failed turn is the engine's to handle —
+`authFailedComment` and a stop for credentials, a nudge for anything else — so
+the row already says what came of it, as `Stopped` or `Running`. The branch is
+evaluated on the server anyway so that the rule shared with the client stays one
+rule; it is a session row's, reached once no `active` work drives the session
+([docs/lifecycle-ui.md §1.2](../lifecycle-ui.md#12-deriving-it)).
 
 Nothing here says "this work is waiting for a person", and that is the second
 dimension's job, not this one's — see below.

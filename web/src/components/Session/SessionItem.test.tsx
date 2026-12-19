@@ -207,6 +207,27 @@ describe("what a session row says it is waiting for", () => {
 		expect(container.querySelector(".bg-th-accent")).toBeNull();
 	});
 
+	// A chat stopped on an error looked exactly like one that finished; the red
+	// mark takes the indicator slot, so it stands in for the unread dot too.
+	it("says a plain chat's last turn ended on an error", () => {
+		const { container } = renderRow({
+			turn: { ...turn("idle"), last_outcome: "failed" },
+			work_id: undefined,
+			unread: true,
+		});
+		expect(
+			screen.getByLabelText("Last turn ended on an error"),
+		).toBeInTheDocument();
+		expect(container.querySelector(".bg-th-accent")).toBeNull();
+	});
+
+	// The engine driving an active work carries on from the failure itself.
+	it("leaves an active work's failed turn to the engine", () => {
+		seedWork("active");
+		renderRow({ turn: { ...turn("idle"), last_outcome: "failed" } });
+		expect(screen.queryByLabelText(/error/)).toBeNull();
+	});
+
 	it("lets a live turn outrank the watch", () => {
 		renderRow({ turn: turn("running"), work_id: undefined, watching: 2 });
 		expect(screen.getByLabelText("Agent is running")).toBeInTheDocument();

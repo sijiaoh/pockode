@@ -15,7 +15,9 @@
     "",
     "A blocker is its kind, or an object for one that carries more: a permission",
     "request the permission reviewer has taken is",
-    "{ \"kind\": \"permission\", \"reviewing\": true }."
+    "{ \"kind\": \"permission\", \"reviewing\": true }.",
+    "",
+    "`last_outcome` on a turn is how the previous turn ended; absent is none yet."
   ],
   "cases": [
     {
@@ -141,6 +143,55 @@
       "name": "a stopped work, whatever its session watches",
       "work": { "status": "stopped" },
       "watching": 1,
+      "want": "stopped"
+    },
+    {
+      "name": "a plain chat whose last turn failed",
+      "turn": { "phase": "idle", "last_outcome": "failed" },
+      "want": "failed"
+    },
+    {
+      "name": "a plain chat whose last turn failed on its credentials",
+      "turn": { "phase": "idle", "last_outcome": "auth_failed" },
+      "want": "failed"
+    },
+    {
+      "name": "a plain chat whose last turn was aborted",
+      "turn": { "phase": "idle", "last_outcome": "aborted" },
+      "want": "idle"
+    },
+    {
+      "name": "a plain chat whose last turn completed",
+      "turn": { "phase": "idle", "last_outcome": "completed" },
+      "want": "idle"
+    },
+    {
+      "name": "an active work whose last turn failed: the engine carries on from it",
+      "work": { "status": "active" },
+      "turn": { "phase": "idle", "last_outcome": "failed" },
+      "want": "idle"
+    },
+    {
+      "name": "a wait on children outranks a failed last turn",
+      "work": { "status": "active", "wait": "child" },
+      "turn": { "phase": "idle", "last_outcome": "failed" },
+      "want": "waiting_children"
+    },
+    {
+      "name": "watching outranks a failed last turn: a story will wake it",
+      "turn": { "phase": "idle", "last_outcome": "failed" },
+      "watching": 1,
+      "want": "watching"
+    },
+    {
+      "name": "a prompt raised after a failed turn ended is still the phase",
+      "turn": { "phase": "blocked", "blockers": ["permission"], "last_outcome": "failed" },
+      "want": "needs_permission"
+    },
+    {
+      "name": "a stopped work whose last turn failed",
+      "work": { "status": "stopped" },
+      "turn": { "phase": "idle", "last_outcome": "failed" },
       "want": "stopped"
     }
   ]

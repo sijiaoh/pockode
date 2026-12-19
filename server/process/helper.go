@@ -203,7 +203,7 @@ func (r *HelperRun) unreportedEnding(runErr error) agent.AgentEvent {
 	if !found {
 		return nil
 	}
-	if !meta.Turn.Open && (meta.Turn.LastOutcome == session.OutcomeFailed || meta.Turn.LastOutcome == session.OutcomeAuthFailed) {
+	if !meta.Turn.Open && meta.Turn.LastOutcome.Failed() {
 		// The CLI's own failure ended the turn; it is already recorded.
 		return nil
 	}

@@ -20,8 +20,9 @@ type activityCase struct {
 		Wait   WorkWait   `json:"wait"`
 	} `json:"work"`
 	Turn *struct {
-		Phase    session.TurnPhase `json:"phase"`
-		Blockers []caseBlocker     `json:"blockers"`
+		Phase       session.TurnPhase   `json:"phase"`
+		Blockers    []caseBlocker       `json:"blockers"`
+		LastOutcome session.TurnOutcome `json:"last_outcome"`
 	} `json:"turn"`
 	Watching int      `json:"watching"`
 	Want     Activity `json:"want"`
@@ -67,6 +68,7 @@ func TestDeriveActivity(t *testing.T) {
 			var turn session.TurnState
 			if tc.Turn != nil {
 				turn.Phase = tc.Turn.Phase
+				turn.LastOutcome = tc.Turn.LastOutcome
 				for _, b := range tc.Turn.Blockers {
 					turn.Blockers = append(turn.Blockers, session.Blocker{Kind: b.Kind, Reviewing: b.Reviewing, RaisedAt: time.Unix(1, 0)})
 				}
@@ -99,6 +101,7 @@ func TestNeedsUserIsTheOneLeafTheUserCanActOn(t *testing.T) {
 		ActivityWaitingChildren:     false,
 		ActivityWatching:            false,
 		ActivityIdle:                false,
+		ActivityFailed:              false,
 		ActivityStopped:             false,
 		ActivityClosed:              false,
 	}

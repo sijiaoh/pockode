@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Activity, deriveActivity } from "../src/lib/activity";
-import type { SessionTurn, TurnBlocker } from "../src/types/message";
+import type {
+	SessionTurn,
+	TurnBlocker,
+	TurnOutcome,
+} from "../src/types/message";
 import type { WorkStatus, WorkWait } from "../src/types/work";
 
 /**
@@ -30,6 +34,7 @@ interface ActivityCase {
 			| TurnBlocker["kind"]
 			| Pick<TurnBlocker, "kind" | "reviewing">
 		)[];
+		last_outcome?: TurnOutcome;
 	};
 	watching?: number;
 	want: Activity;
@@ -54,12 +59,15 @@ describe("the shared activity rule", () => {
 		(_name, c) => {
 			const turn: SessionTurn | undefined = c.turn && {
 				phase: c.turn.phase,
-				open: c.turn.phase !== "idle",
+				// A turn that has an outcome has ended: blocked with one is a prompt
+				// the CLI raised after its turn, with nothing open behind it.
+				open: c.turn.phase !== "idle" && !c.turn.last_outcome,
 				since: "2026-01-01T00:00:00Z",
 				blockers: c.turn.blockers?.map((blocker) => ({
 					...(typeof blocker === "string" ? { kind: blocker } : blocker),
 					raised_at: "2026-01-01T00:00:00Z",
 				})),
+				last_outcome: c.turn.last_outcome,
 			};
 
 			expect(deriveActivity(c.work, turn, c.watching)).toBe(c.want);
