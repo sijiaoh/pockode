@@ -855,10 +855,12 @@ func (s *cliSession) SendInterrupt() error {
 
 	// Store marker so parseControlResponse can identify interrupt responses.
 	s.pendingRequests.Store(requestID, interruptMarker{unread: &s.unread})
+	undoStop := s.unread.stopRequested()
 
 	s.log.Info("sending interrupt signal")
 	if err := s.writeStdin(data); err != nil {
 		s.pendingRequests.Delete(requestID)
+		undoStop()
 		return err
 	}
 	return nil
@@ -1005,6 +1007,9 @@ func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, event
 
 		parsed := parseLine(log, line, event, pendingRequests, backgroundTasks, callNames, authFailures, refusals, store)
 		for _, ev := range plans.observe(event, parsed) {
+			// Here, on the reader, so that every echo on stdout before this
+			// ending has already been taken off the unread set.
+			ev = queuedHandover(log, unread, ev)
 			if !send(ev, arrived) {
 				return
 			}
@@ -1678,6 +1683,14 @@ var userVisibleSystemSubtypes = map[string]bool{
 	"model_refusal_no_fallback": true, // model refused and no fallback ran
 }
 
+// onRequestSubtypes are the system frames the CLI writes only on the way to
+// the model, never while idle (agent.SystemEvent.OnRequest). The rest of
+// userVisibleSystemSubtypes can come from an idle CLI: hook feedback, a notice.
+var onRequestSubtypes = map[string]bool{
+	"compact_boundary": true,
+	"api_retry":        true,
+}
+
 // systemContent extracts the display text of a system event.
 type systemContent struct {
 	Content string `json:"content"`
@@ -1731,7 +1744,7 @@ func parseSystemEvent(log *slog.Logger, line []byte, event cliEvent, backgroundT
 		return nil
 	}
 
-	events := []agent.AgentEvent{agent.SystemEvent{Content: string(line)}}
+	events := []agent.AgentEvent{agent.SystemEvent{Content: string(line), OnRequest: onRequestSubtypes[event.Subtype]}}
 	if event.Subtype == "api_retry" {
 		events = append(events, authFailures.retry(log, line)...)
 	}

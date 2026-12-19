@@ -247,10 +247,12 @@ message the user is owed a word about, and the origin's kind can sit outside
 that tail, so any origin counts.
 An id leaves `unreadMessages` when it is echoed or when a Stop's `cancelled`
 list names it ([Stop Ends the Background Work Too](#stop-ends-the-background-work-too)),
-so a message is read or discarded, never both. The set's lock guards the ids
-alone and is never held across the stdin write: the stdout reader takes it for
-every echo, and a reader stuck behind a message of several MB blocked on a full
-pipe would stop draining the very stdout that write is waiting on. An id is
+so a message is read or discarded, never both. The lock the stdout reader
+takes for every echo is never held across the stdin write: a reader stuck
+behind a message of several MB blocked on a full pipe would stop draining the
+very stdout that write is waiting on. A second lock, which only senders take,
+is held across the write, so that the set keeps the order the CLI is given the
+messages in ([Handing Over to a Queued Message](#handing-over-to-a-queued-message)). An id is
 added before the write, so its echo cannot arrive first, and removed if the
 write fails. An echo of a message carrying images comes back with their base64
 and can be too long to buffer; it still gives its read point, read from the
@@ -265,9 +267,15 @@ Two rules are load-bearing and easy to lose:
   by the reducer that applies the prompt — `session.TurnTransition.Started` —
   and not by reading the turn state beforehand: two sends reaching one idle
   session would both believe they started it, and the second message would lose
-  its boundary. By id, not by position: Claude may read a message queued during
-  one turn only at the start of the next, and that message needs its read
-  point. Codex's adapter passes its opener over earlier, by the turn id the
+  its boundary. By id, not by position: a message that reaches Claude after
+  its turn's last step is read only after that turn's result. When the turn
+  ends, a handover opens the next turn on it
+  ([Handing Over to a Queued Message](#handing-over-to-a-queued-message)), and
+  the read point is that turn's first item; when the turn parks, it falls
+  inside the same turn. Either way the message is not a prompt's opener, so
+  nothing passes it over, and its read point is kept: the message's record sits
+  earlier in the history, and the read point is where the reply to it opens.
+  Codex's adapter passes its opener over earlier, by the turn id the
   item arrived stamped with (`claimTurnOpener`), because an opener sent without
   an id comes back with none and only the turn identifies it. Without this rule
   every message would carry a boundary — a record saying the agent picked
@@ -2728,10 +2736,16 @@ the question itself: the message record still says it was answered, and the
 discard record says what became of the message — the reopening is live state,
 held where the list is.
 
-`Delivered` lives only as long as the turn. Every ending clears it, because a
-message the CLI took in before its turn ended has been read, and the one thing
-that discards a message reports it ahead of the ending; so it is neither stored
-nor sent, and no restart can find a discard to wait for. Two lifecycle edges
+`Delivered` lives only as long as the session keeps running. An ending that
+leaves the session idle clears it, because a message the CLI took in before
+then has been read, and the one thing that discards a message reports it ahead
+of the ending; so it is neither stored nor sent, and no restart can find a
+discard to wait for. An ending that hands over keeps it
+([Handing Over to a Queued Message](#handing-over-to-a-queued-message)): the
+messages queued behind the one handed over to are still unread, and a Stop in
+the new turn can discard them — as can a Stop already in flight when the
+result arrived. The projection keeps it across the same records
+(`projection.handsOver`). Two lifecycle edges
 are settled by the same list:
 
 - **A step advancing or a work closing** lets go of `Delivered` along with
@@ -2751,11 +2765,9 @@ open where the source has it answered. That is the truth for the fork — its
 agent never read the answer either — and a fork is a plain session on no work's
 step, so there is no step for the question to be stranded on.
 
-Two narrow windows are left open. A Stop answered before `deliverAnswers` has
+One narrow window is left open. A Stop answered before `deliverAnswers` has
 applied its resolve (the CLI round trip has to beat a few lines of Go) finds
-nothing in `Delivered`, and the question stays answered. And a turn that ends
-(`result`) with an answer still queued while a Stop is already in flight clears
-`Delivered` before the interrupt's response can name the message.
+nothing in `Delivered`, and the question stays answered.
 
 #### The Task Lifecycle
 
@@ -4357,7 +4369,7 @@ type TurnState struct {
     Phase       TurnPhase   // idle | running | blocked
     Open        bool        // a turn is under way behind whatever is in its way
     Blockers    []Blocker   // permission | background
-    Since       time.Time   // when this phase was entered
+    Since       time.Time   // when this phase was entered, or a handover opened the turn
     OpenedAt    time.Time   // when the open turn began; zero while !Open, never stored
     LastOutcome TurnOutcome // completed | failed | aborted, for the turn that ended
     Unanswered  []PendingQuestion // questions posted and not yet answered
@@ -4444,6 +4456,91 @@ again with an aborted `result` — and a second ending reads downstream as a sec
 stop. `TurnTransition.Ended` is true only for the input that actually closed an
 open turn.
 
+#### Handing Over to a Queued Message
+
+A message that reaches Claude after its turn's last step is not steered into
+that turn ([The Read Point](#the-read-point)). It waits behind the turn, and the
+CLI starts on it as soon as the turn's `result` is out. Claude's own transcripts
+log each `queue-operation`, and they show it dequeue the message 5–12ms after
+the result. The CLI then prints nothing, not even the echo, until the model's
+first output 1.3–2.5s later. Left alone, that silence reads as the session going
+idle. The UI drops to idle and back, the unread mark fires, the settler releases
+an ending for a session that is in fact working, and the output that ends the
+silence opens an `origin: output` turn that names no message. So the ending
+**hands over**: it ends the turn and opens the one for the queued message in one
+reduction, and nothing that reads the state sees idle in between.
+
+Which endings hand over is decided by what the CLI does next:
+
+- **A finished turn and a failed one** (`done`, `failed`, `auth_failed`). The
+  transcripts show the CLI dequeue after an `is_error` result exactly as after a
+  finished one.
+- **Never an interruption.** A Stop's `cancel_queued` throws the queue away, so
+  there is nothing to hand over to. The adapter stamps no `InterruptedEvent`, and
+  the reducer refuses a handover on `SignalInterrupted` whatever the event says.
+  That covers an abort no Stop asked for (a denial that interrupts) too, by
+  choice: if the CLI goes on to a message still queued there, its output opens a
+  turn of its own, as before handovers.
+- **A park is not an ending.** A result that arrives while background tasks
+  run is a `background_wait` ([Background Waits](#background-waits)). The turn
+  stays open, and the queued message's output clears the blocker inside it.
+
+The parts, in the order an ending passes through them:
+
+- **The adapter names the message** (`claude.queuedHandover`). On the stdout
+  reader, so every echo printed before the result has already left the unread
+  set, it stamps the `DoneEvent` or `ErrorEvent` with `NextMessageID`: the
+  earliest message still unread, in the order they were written to stdin, which
+  is the order the CLI dequeues them in. The field is on the event only; the
+  `turn_started` the handover writes is its record. Codex never sets it.
+- **Only a message queued *behind* a turn counts.** A message the CLI opened a
+  turn on, sent while it was idle or handed over to, is echoed before anything
+  else that turn says, so one still unread at that turn's ending is never coming:
+  the turn failed before it reached the model (a 529, an auth failure, a usage
+  limit), or the echo was lost. The ending lets it go rather than hand over to
+  the message the turn just failed on, so a stale id costs one turn at most. A
+  Stop ends a turn twice ([Turn Identity](#turn-identity)), and both endings let
+  go only of what was sent before the Stop. How `unreadMessages` tells these
+  apart (`opensTurn`, `busy`, the Stop's mark) is in its comments.
+- **The reducer makes it one transition** (`session.TurnInput.NextMessageID`,
+  read only when a turn is open). The turn ends with its outcome and its blockers
+  expire, as at any ending. `Open` stays true under a new `TurnID`, `OpenedAt`
+  and `Since` are taken afresh so a turn budget counts from the new turn, and
+  `LastOutcome` is cleared. The transition reports `Ended` and `Started` both
+  (`TurnTransition.HandedOver`): `Turn` is the turn that ended and
+  `State.TurnID` the one that opened. The phase stays `running`, so the settler
+  cancels rather than arms ([Settling](#settling)) and no idle reaches the
+  unread mark or a client. `Delivered` survives it
+  ([A Discarded Answer Reopens Its Question](#a-discarded-answer-reopens-its-question)).
+- **The sequencer writes the ending first**, under the old turn, then the new
+  turn's `turn_started` with `origin: prompt` naming the queued message. That
+  message stays filed in the turn it was sent into, and its echo is the new
+  turn's first item: [agent-event.md](../agent-event.md#a-turns-start-turn_started)
+  says how the records read, and [The Read Point](#the-read-point) why the echo
+  is kept.
+
+**A handover is a belief, so it lapses.** It opens a turn because of a message
+the adapter thinks the CLI holds unread. If the CLI never read it, nothing the
+agent says will ever end that turn. `process.Process.watchHandover` gives the
+agent `defaultHandoverLapse` (2 minutes, far past any first output measured) to
+show it is working on a request: the model's output, thinking, the echo, or a
+`system` frame the CLI writes only on the way to the model (`api_retry`,
+`compact_boundary`: `agent.SystemEvent.OnRequest`), either of which can outlast
+the lapse by itself. Background-task noise, a straggling tool result and other
+`system` frames (hook feedback, notices) do not count, because an idle CLI
+writes them too and a wrong handover would then run for good. When the lapse
+passes, the turn ends as `failed` with an error telling the user to send the
+message again, and the work engine nudges as after any failure.
+
+That ending is decided off the stream, and the agent's own events may have moved
+the turn on before it lands. So it names the turn it was armed for
+(`TurnInput.OnlyTurnID`); the reducer drops an input whose turn is no longer
+open (`TurnTransition.Dropped`), and the sequencer then writes nothing. What is
+left of the race — an event proving work reduced at the very moment the lapse
+fires — is in the comment on `handoverLapsed`. Its worst case is how such output
+was read before handovers: the turn ends as failed and the output opens a turn of
+its own.
+
 #### Settling
 
 `session.TurnSettler` holds "the turn is over" back for a moment
@@ -4451,8 +4548,10 @@ open turn.
 inside that window. This is the one heuristic in the lifecycle, and it lives here
 so that it exists exactly once: a turn reaching idle is a fact, "this session has
 stopped" is a guess, and an aborted turn is routinely followed by its replacement
-a moment later. Raw state changes are unaffected — a client's spinner should stop
-immediately; only decisions taken *because* a turn ended need the settled answer.
+a moment later. A queued message's turn is not one of those: its handover
+keeps the session running across the ending, so there is nothing to hold back
+([Handing Over to a Queued Message](#handing-over-to-a-queued-message)). Raw
+state changes are unaffected — a client's spinner should stop immediately; only decisions taken *because* a turn ended need the settled answer.
 
 **The work engine is its consumer**, and its only one: `process.Manager.SetOnTurnEnded`
 is where a worktree wires the two together, and a settled ending is the engine's
@@ -5396,7 +5495,8 @@ belong to it, so nothing reading a transcript has to infer turns from the
 endings.
 
 - **A turn starts with a record.** The moment a session goes from no turn to an
-  open one — `session.TurnTransition.Started` — a `turn_started` record is
+  open one, or an ending hands over to the next turn — `session.TurnTransition.Started`
+  — a `turn_started` record is
   written carrying the new id, its origin and the opening message's id
   ([agent-event.md](../agent-event.md#a-turns-start-turn_started)). The id is
   a UUIDv7 minted by the sequencer and handed to the reducer
@@ -5419,7 +5519,9 @@ endings.
   process ran can still report. Only Codex sets the flag, because only Codex
   names every turn before its content; Claude's content after an ending is the
   CLI resuming — a background subagent waking the session, or the answer to a
-  message queued into the turn before — and opens a turn of its own.
+  queued message no handover opened a turn for
+  ([Handing Over to a Queued Message](#handing-over-to-a-queued-message)) —
+  and opens a turn of its own.
 - **A tool result never opens a turn.** It answers a call the model made, so
   it belongs to the turn that call was made in, and it is never the CLI
   resuming — that is the model writing something new. The translation gives it
@@ -5433,7 +5535,8 @@ endings.
   only the second `interrupted` closed; now they are the stopped turn's, and
   the second `interrupted` is the no-turn duplicate. Claude's content after an
   ending still opens a turn — text, a tool call, thinking, whether a subagent
-  woke the session or the model is answering a queued message.
+  woke the session or the model is answering a queued message no handover
+  opened a turn for.
 - **Every turn's ending is in the history.** A turn the agent ended has the
   agent's ending; a turn whose process stopped carrying it has
   `process_ended`, in no turn, which ends whichever turn was open. That record
@@ -5550,7 +5653,8 @@ not a read-back of state.
 - **Questions follow the live list's rules, as far as records show them.** The
   unanswered list keeps `TurnState.Unanswered`'s order (a reopened question goes
   to the end), and an answer can be taken back by a discard only while its turn
-  runs and its question was not withdrawn — `TurnState.Delivered`'s lifetime. A
+  runs, or a turn it handed over to, and its question was not withdrawn —
+  `TurnState.Delivered`'s lifetime. A
   step advancing or a work closing lets go of the held answers without a
   record, so there the projection reopens what the live list keeps answered:
   the fork's deliberate difference, described in
@@ -5618,7 +5722,8 @@ not a read-back of state.
   output). Each counts the records that named it and keeps the newest one's
   seq. An entry belongs to the turn its record is tagged with; a message,
   never tagged, to the turn open when it was sent, or to the turn whose
-  `turn_started` names it as the opener. `Page` cuts from it (`page.go`):
+  `turn_started` names it as the opener. A handover's `turn_started` names a
+  message already filed in the turn before, and leaves it there. `Page` cuts from it (`page.go`):
   - **A subagent's work is inside its call.** An entry naming a parent call the
     history holds is not listed at the top level but in that call's
     `children`, at any depth, so a page holds a run together with its nested

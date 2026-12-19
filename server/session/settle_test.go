@@ -190,3 +190,20 @@ func TestTurnSettlerWithoutAListenerArmsNothing(t *testing.T) {
 
 	expectWaitingOn(t, settler, "sess-1", "")
 }
+
+// A handover is an ending the session does not stop at: nothing is held, and
+// an ending already held for the session is dropped.
+func TestTurnSettlerIgnoresAHandover(t *testing.T) {
+	s := NewTurnSettler(time.Hour)
+	s.SetListener(func(TurnEnd) {})
+	defer s.Stop()
+
+	open := ReduceTurn(TurnState{}, TurnInput{Signal: SignalPrompt, TurnID: "t1", At: at(0)})
+	s.Observe("sess", open)
+	handover := ReduceTurn(open.State, TurnInput{Signal: SignalDone, NextMessageID: "msg-2", TurnID: "t2", At: at(1)})
+	s.Observe("sess", handover)
+
+	if end, waiting := s.waitingOn("sess"); waiting {
+		t.Errorf("settler holds %+v, want no ending held for a turn that handed over", end)
+	}
+}

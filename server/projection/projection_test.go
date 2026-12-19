@@ -322,6 +322,35 @@ func TestQuestions_AnAnswerIsHeldOnlyWhileItCanBeDiscarded(t *testing.T) {
 	assertStrings(t, "unanswered after it was withdrawn", unansweredIDs(afterWithdrawal), nil)
 }
 
+// TestQuestions_AHandoverKeepsAnAnswerDiscardable: a turn that hands over to
+// a queued message (chatstream.Sequencer.Advance writes the ending and the
+// next turn_started back to back) is not over for the messages still queued.
+// One carrying an answer can still be thrown away by a Stop in the next turn,
+// which reopens its question, as the session's turn state does.
+func TestQuestions_AHandoverKeepsAnAnswerDiscardable(t *testing.T) {
+	s := fold(
+		prompt1, started1, asked,
+		prompt2, answer1In,
+		`T1|{"type":"done"}`,
+		`T2|{"type":"turn_started","turn_id":"T2","origin":"prompt","message_id":"m2"}`,
+		`T2|{"type":"message_discarded","message_id":"a1"}`,
+		`T2|{"type":"interrupted"}`,
+	)
+	assertStrings(t, "questions", questionsShape(s), []string{"q1:open"})
+	if q1, _ := s.Posted("q1"); q1.DiscardedIn != "a1" {
+		t.Errorf("q1 = %+v, want its answer discarded in a1", q1)
+	}
+
+	// An ordinary next turn — one its own message opened — still lets go.
+	after := fold(
+		prompt1, started1, asked, answer1In,
+		`T1|{"type":"done"}`,
+		prompt2, started2,
+		`T2|{"type":"message_discarded","message_id":"a1"}`,
+	)
+	assertStrings(t, "after an ordinary next turn", questionsShape(after), []string{"q1:answered"})
+}
+
 // TestQuestions_LegacyAskUserQuestion: the CLI's own question, several under
 // one request id, answered in the old flat shape — labels joined by ", ",
 // free text behind "Other: " — or cancelled by a null map. Nothing can answer

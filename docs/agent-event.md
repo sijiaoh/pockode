@@ -258,8 +258,12 @@ one that is coarsely right about where the answering began.
 #### A Turn's Start (`turn_started`)
 
 Pockode writes `{"type": "turn_started", "turn_id": "...", "origin": "...", "message_id": "...", "observed_at": "..."}`
-each time a session goes from no turn to an open one. `origin` is what opened
-it: `prompt` (a message reached an idle agent, named by `message_id`), `output`
+each time a session goes from no turn to an open one, and when an ending hands
+over to a message queued behind its turn
+([code/agent-integration.md](code/agent-integration.md#handing-over-to-a-queued-message)),
+right after that ending. `origin` is what opened
+it: `prompt` (a message reached an idle agent, or the queued message a handover
+opened the turn on, named by `message_id`), `output`
 (the agent produced content with no turn open — real histories have output after
 `done` with no message in between), or `answer` (an answer to a permission
 request that outlived its turn). `message_id` is set for `prompt` only, and not
@@ -270,9 +274,14 @@ envelope ([code/agent-integration.md](code/agent-integration.md#turn-identity)).
 This record is how a `message` is placed: a message is written before anyone
 knows whether it opens a turn or joins one, so it carries no turn, and the
 `turn_started` naming it says which turn it opened. A message it does not name
-joined a turn already running. Which message the output *answers* is a separate
+joined a turn already running. One that the *next* turn's `turn_started` names
+was queued behind the turn it joined, and a handover opened the next turn on it
+— nearly always; the one look-alike is in the comment on
+`projection.handsOver`. Which message the output *answers* is a separate
 relation, kept by [the read point](#the-read-point-message_ingested): Claude
-answers a message queued into one turn in the next.
+answers a message that reached it after its turn's last step only once that
+turn's result is out, and when the turn ended rather than parked, that
+message's read point is the next turn's first item.
 
 It moves nothing — the turn was opened by the input it records — and the client
 does not draw it.

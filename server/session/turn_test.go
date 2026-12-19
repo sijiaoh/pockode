@@ -865,3 +865,101 @@ func TestEndsTurnIsWhatReduceTurnEndsOn(t *testing.T) {
 		}
 	}
 }
+
+// A turn ending while the agent holds a message it has not read yet hands
+// over: the ending and the next turn's start are one transition, so the state
+// never reads idle between them. Every reader — the settler, the unread mark,
+// a client — sees running throughout, and the ended turn is still reported.
+func TestReduceTurnEndingHandsOverToAQueuedMessage(t *testing.T) {
+	for _, sig := range []TurnSignal{SignalDone, SignalFailed, SignalAuthFailed} {
+		t.Run(string(sig), func(t *testing.T) {
+			open := ReduceTurn(TurnState{}, TurnInput{Signal: SignalPrompt, TurnID: "t1", At: at(0)}).State
+			open = drive(open, inReq(SignalPermissionRaised, "req-1", 1))
+
+			got := ReduceTurn(open, TurnInput{Signal: sig, NextMessageID: "msg-2", TurnID: "t2", At: at(2)})
+
+			if !got.Ended || !got.Started || !got.HandedOver() {
+				t.Fatalf("transition = %+v, want the turn ended and the next one started", got)
+			}
+			if got.Turn != "t1" {
+				t.Errorf("Turn = %q, want the turn that ended", got.Turn)
+			}
+			s := got.State
+			if !s.Open || s.Phase != PhaseRunning || s.TurnID != "t2" || !s.OpenedAt.Equal(at(2)) || !s.Since.Equal(at(2)) {
+				t.Errorf("state = %+v, want turn t2 open and running from at(2)", s)
+			}
+			if s.LastOutcome != "" {
+				t.Errorf("LastOutcome = %q, want none while the next turn runs", s.LastOutcome)
+			}
+			if s.EndedTurnID != "t1" {
+				t.Errorf("EndedTurnID = %q, want t1", s.EndedTurnID)
+			}
+			// The ending still ends what was on screen.
+			if len(got.Expired) != 1 || len(s.Blockers) != 0 {
+				t.Errorf("expired %v, blockers %v, want the prompt expired by the ending", got.Expired, s.Blockers)
+			}
+			if !got.Changed {
+				t.Error("Changed = false, want a new turn to be news")
+			}
+		})
+	}
+}
+
+// A Stop is never a handover, whatever is queued — it throws the queue away —
+// and neither is an ending with no turn to end: Claude's Stop reports a second
+// ending after the first.
+func TestReduceTurnNoHandoverOnAStopOrWithNoTurnOpen(t *testing.T) {
+	open := ReduceTurn(TurnState{}, TurnInput{Signal: SignalPrompt, TurnID: "t1", At: at(0)}).State
+
+	stopped := ReduceTurn(open, TurnInput{Signal: SignalInterrupted, NextMessageID: "msg-2", TurnID: "t2", At: at(1)})
+	if stopped.Started || stopped.State.Open || stopped.State.LastOutcome != OutcomeAborted {
+		t.Errorf("Stop = %+v, want the turn aborted and nothing opened", stopped)
+	}
+
+	again := ReduceTurn(stopped.State, TurnInput{Signal: SignalDone, NextMessageID: "msg-2", TurnID: "t3", At: at(2)})
+	if again.Started || again.Ended || again.State.Open {
+		t.Errorf("ending with no turn open = %+v, want nothing to happen", again)
+	}
+}
+
+// An answer delivered in a message still queued when a turn hands over to the
+// one ahead of it can be discarded by a Stop in the next turn — that message
+// is the CLI's still — so the handover keeps it where an ending for good lets
+// go.
+func TestReduceTurnHandoverKeepsDeliveredAnswers(t *testing.T) {
+	now := time.Now()
+	state := ReduceTurn(NewTurnState(now), TurnInput{Signal: SignalPrompt, At: now}).State
+	state = ReduceTurn(state, TurnInput{Signal: SignalQuestionPosted, Question: &PendingQuestion{RequestID: "req-1", Question: "Which?"}, At: now}).State
+	state = ReduceTurn(state, TurnInput{Signal: SignalQuestionResolved, RequestID: "req-1", MessageID: "msg-a", At: now}).State
+
+	state = ReduceTurn(state, TurnInput{Signal: SignalDone, NextMessageID: "msg-queued-first", TurnID: "t2", At: now}).State
+	if len(state.Delivered) != 1 {
+		t.Fatalf("delivered = %v, want the answer kept across the handover", state.Delivered)
+	}
+
+	state = ReduceTurn(state, TurnInput{Signal: SignalMessageDiscarded, MessageID: "msg-a", At: now}).State
+	if len(state.Unanswered) != 1 || state.Unanswered[0].RequestID != "req-1" {
+		t.Errorf("unanswered = %v, want the discarded answer's question back", state.Unanswered)
+	}
+}
+
+// An ending meant for one turn only — Pockode's own, decided off the stream —
+// is dropped whole once that turn is over, rather than ending whichever turn
+// the agent has moved on to.
+func TestReduceTurnOnlyTurnIDDropsAnEndingForAnotherTurn(t *testing.T) {
+	open := ReduceTurn(TurnState{}, TurnInput{Signal: SignalPrompt, TurnID: "t2", At: at(0)}).State
+
+	got := ReduceTurn(open, TurnInput{Signal: SignalFailed, OnlyTurnID: "t1", At: at(1)})
+	if !got.Dropped || got.Changed || got.Ended || !got.State.Open || got.State.TurnID != "t2" {
+		t.Errorf("ending for t1 while t2 runs = %+v, want it dropped", got)
+	}
+	idle := drive(open, in(SignalDone, 1))
+	if got := ReduceTurn(idle, TurnInput{Signal: SignalFailed, OnlyTurnID: "t2", At: at(2)}); !got.Dropped {
+		t.Errorf("ending for t2 once it is over = %+v, want it dropped", got)
+	}
+
+	got = ReduceTurn(open, TurnInput{Signal: SignalFailed, OnlyTurnID: "t2", At: at(1)})
+	if got.Dropped || !got.Ended || got.State.LastOutcome != OutcomeFailed {
+		t.Errorf("ending for t2 while it runs = %+v, want it to end t2", got)
+	}
+}

@@ -716,7 +716,13 @@ tab cuts the turn in the same place. A read point naming no unread message,
 or none at all, was read past everything waiting. One
 turn has one ending, but not one bubble. A bubble opened at a read point carries
 `openedAtReadPoint`, which is how `openTurnReplies` reads the turn's work
-across both halves. Messages nobody read — a Stop discarded them —
+across both halves. A read point that comes first in its turn is the exception.
+That turn was opened by a handover: its message was queued into the turn
+before and stays filed there
+([agent-integration.md](agent-integration.md#handing-over-to-a-queued-message)).
+The reply before it belongs to a turn that has ended. So the read point opens
+the turn's own first bubble, `turn:<id>`, without the flag, and the open turn's
+plan and progress do not read back into the ended reply. Messages nobody read — a Stop discarded them —
 go under the turn's last bubble, where the Stop's summary is drawn. Output
 tagged with a turn after the next one started (a Codex straggler) is a stretch
 of its own after that turn's, drawn as a finished bubble; only the turn's main

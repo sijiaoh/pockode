@@ -325,3 +325,30 @@ func TestPage_StragglerIsAStretchOfItsTurn(t *testing.T) {
 		t.Error("the straggler's stretch reads as continued from an older page")
 	}
 }
+
+// A handover as the sequencer writes it: the queued message stays in the turn
+// it was sent into, which ends; the next turn names that message as its
+// opener without taking it, and its read point opens that turn's reply.
+func TestPage_HandoverLeavesTheQueuedMessageInItsTurn(t *testing.T) {
+	p := foldLines(
+		prompt1, started1,
+		`T1|{"type":"text","content":"working"}`,
+		prompt2,
+		`T1|{"type":"done"}`,
+		`T2|{"type":"turn_started","turn_id":"T2","origin":"prompt","message_id":"m2","observed_at":"2026-01-02T03:05:05Z"}`,
+		`T2|{"type":"message_ingested","message_id":"m2"}`,
+		`T2|{"type":"text","content":"on m2"}`,
+		`T2|{"type":"done"}`,
+	)
+	page := newestPage(t, p)
+	assertStrings(t, "page", pageShape(page), []string{
+		"T1: message@1-1 text@3-3 message@4-4",
+		"T2: read@7-7 text@8-8",
+	})
+	if !page.Turns[0].Turn.Ended || page.Turns[0].Turn.Outcome != session.OutcomeCompleted {
+		t.Errorf("T1 = %+v, want it ended as completed", page.Turns[0].Turn)
+	}
+	if t2 := page.Turns[1].Turn; t2.Origin != "prompt" || t2.MessageID != "m2" {
+		t.Errorf("T2 = %+v, want it opened by m2", t2)
+	}
+}

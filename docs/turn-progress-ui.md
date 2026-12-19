@@ -305,6 +305,12 @@ There is at most one reply being written, so there is at most one tail line:
   tail line stays at the end of that reply, *above* the unread message, because
   that reply is where the work is happening. At the read point a new reply opens
   under the message and the tail line moves into it, its clock unchanged.
+- **A message still waiting when the turn ends** is answered in a turn of its
+  own, opened the moment the old one ends
+  ([code/agent-integration.md](code/agent-integration.md#handing-over-to-a-queued-message)).
+  The old reply settles into its turn-end row, and the tail line moves under the
+  message into the new turn's first reply. Its clock starts again from zero,
+  because the new turn is a new turn.
 
 **Its row** is drawn bare, as a thinking alone in its list is (§1.2): the glyph
 on the reply text's left edge, where the turn-end row's first icon will stand,
@@ -602,7 +608,10 @@ current plan. The chip reads the record and stores nothing about it.
 turn**, read while a turn is open (`turnOpen`, which also counts a send the
 server has not answered yet). At most one bubble is open at a
 time (`openAssistantIndex`), and a read point *closes* the reply above it and
-opens a new one (`openedAtReadPoint`). So the open turn's replies are found
+opens a new one (`openedAtReadPoint`). A read point that comes first in its turn
+opens the turn's own first bubble without the flag, since the reply above
+belongs to the turn before
+([code/frontend-state.md](code/frontend-state.md#bubbles)). So the open turn's replies are found
 like this: take the open bubble; while the reply just taken has
 `openedAtReadPoint`, take the assistant reply before it as well. A plan written
 before a mid-turn send therefore still counts after the agent reads the send.

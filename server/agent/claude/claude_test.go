@@ -522,10 +522,10 @@ func agentEventEqual(a, b agent.AgentEvent) bool {
 		return ok && av == bv
 	case agent.ErrorEvent:
 		bv, ok := b.(agent.ErrorEvent)
-		return ok && av.Error == bv.Error
+		return ok && av.Error == bv.Error && av.NextMessageID == bv.NextMessageID
 	case agent.DoneEvent:
-		_, ok := b.(agent.DoneEvent)
-		return ok
+		bv, ok := b.(agent.DoneEvent)
+		return ok && av.NextMessageID == bv.NextMessageID
 	case agent.InterruptedEvent:
 		_, ok := b.(agent.InterruptedEvent)
 		return ok

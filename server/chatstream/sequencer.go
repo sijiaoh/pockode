@@ -162,6 +162,10 @@ func (s *Sequencer) Advance(ctx context.Context, sessionID string, in session.Tu
 			return transition, err
 		}
 	}
+	if transition.Dropped {
+		// The turn it was for is over; whatever it carries belongs to none.
+		return transition, err
+	}
 	if applied != nil {
 		applied(transition)
 	}
@@ -170,21 +174,37 @@ func (s *Sequencer) Advance(ctx context.Context, sessionID string, in session.Tu
 		_, _ = s.appendLocked(ctx, sessionID, agent.ProcessEndedRecord{}, session.NoTurn)
 	}
 
+	// A handover's record is the ending of the turn before, so it goes ahead
+	// of the turn_started of the one it hands over to.
+	handover := transition.HandedOver()
+	if record != nil && handover {
+		_, _ = s.appendLocked(ctx, sessionID, record, session.InTurn(transition.Turn))
+	}
+
 	if transition.Started {
 		started := agent.TurnStartedRecord{
-			TurnID: transition.Turn,
+			TurnID: transition.State.TurnID,
 			Origin: originOf(in.Signal),
 		}
 		if !in.At.IsZero() {
 			started.ObservedAt = &in.At
 		}
-		if in.Signal == session.SignalPrompt {
+		switch {
+		case in.Signal == session.SignalPrompt:
 			started.MessageID = in.MessageID
+		case handover:
+			// Opened by a message, as a prompt to an idle session is. Unlike
+			// a prompt's, that message was written while the turn before was
+			// open and stays filed there; this only names it as what the new
+			// turn answers. Its read point is still written when the agent
+			// echoes it, since only a prompt's opener is passed over
+			// (process.Process.dropsReadPoint).
+			started.Origin, started.MessageID = agent.TurnOriginPrompt, in.NextMessageID
 		}
-		_, _ = s.appendLocked(ctx, sessionID, started, session.InTurn(transition.Turn))
+		_, _ = s.appendLocked(ctx, sessionID, started, session.InTurn(transition.State.TurnID))
 	}
 
-	if record != nil {
+	if record != nil && !handover {
 		_, _ = s.appendLocked(ctx, sessionID, record, recordTurn(in.Signal, session.InTurn(transition.Turn)))
 	}
 	return transition, err
