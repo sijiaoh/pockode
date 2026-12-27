@@ -423,6 +423,43 @@ describe("toolVerb names", () => {
 	});
 });
 
+describe("a workflow run", () => {
+	const script =
+		"export const meta = { name: 'review-changes', description: 'Review the diff' }";
+	const workflow = { name: "review-changes", description: "Review the diff" };
+
+	// By name, by path, resumed: the receipt names them all, whatever the input
+	// has.
+	it.each([
+		["inline", { script }],
+		["inline, described by the model", { script, description: "Do a review" }],
+		["by name", { name: "review-changes", args: { depth: 2 } }],
+		["by path", { scriptPath: "/w/other-name.js" }],
+		["resumed", { scriptPath: "/w/x.js", resumeFromRunId: "wf_1" }],
+	])("is named by what its script declares when launched %s", (_, input) => {
+		expect(
+			toolSummary("Workflow", input, WORK_DIR, { workflow }),
+		).toMatchObject({
+			title: "Workflow",
+			detail: "review-changes · Review the diff",
+			mono: false,
+		});
+	});
+
+	// Until the receipt is in, or on a launch that failed. Never the source.
+	it.each([
+		[{ name: "review-changes" }, "review-changes"],
+		[{ script, description: "Do a review" }, "Do a review"],
+		[{ scriptPath: "/home/u/scripts/review.js" }, "review.js"],
+		[{ script }, ""],
+	])("falls back to what the input names: %j", (input, detail) => {
+		expect(toolSummary("Workflow", input, WORK_DIR)).toMatchObject({
+			title: "Workflow",
+			detail,
+		});
+	});
+});
+
 describe("Pockode's own work tools", () => {
 	const ref = { id: "t1", type: "task" as const, title: "Design the row" };
 
@@ -444,7 +481,9 @@ describe("Pockode's own work tools", () => {
 	// The title as of the call, never the store's; the id until there is one.
 	it("names the work by its work_ref, else by the input's id in mono", () => {
 		expect(
-			toolSummary("pockode:task_start", { id: "t1" }, WORK_DIR, ref),
+			toolSummary("pockode:task_start", { id: "t1" }, WORK_DIR, {
+				workRef: ref,
+			}),
 		).toMatchObject({
 			title: "Start task",
 			chip: "pockode",

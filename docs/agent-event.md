@@ -594,7 +594,9 @@ A `tool_result` also uses `Subtype`, for the three kinds of result that are not
 simply "what the call produced", and carries `DurationMs` / `ExitCode` when the
 CLI reported them (Claude's exit code is parsed from a failed `Bash`'s first
 line, the one case where it is written only as text), and a subagent's call
-carries `Subagent` — which agent ran and what it measured. A page tool's
+carries `Subagent` — which agent ran and what it measured. A workflow launch's
+receipt carries `Workflow` — which run it started
+([code/agent-integration.md](code/agent-integration.md#workflow-runs)). A page tool's
 successful result carries `HTMLPage` (`html_page`), the id of the page it
 stored, which the server stamps since no CLI knows it
 ([code/work-system.md](code/work-system.md#rendering-tool)). A Pockode work

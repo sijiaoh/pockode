@@ -142,6 +142,11 @@ export interface ToolResultRecord {
 	 */
 	subagent?: SubagentReport;
 	/**
+	 * Workflow is set on the launch receipt of a workflow call and not repeated
+	 * on the outcome that follows it; see WorkflowReport.
+	 */
+	workflow?: WorkflowReport;
+	/**
 	 * HTMLPage is the page a successful page tool call stored (package
 	 * htmlpage). It is how a client knows which stored page a card is, and how
 	 * a fork knows which pages its copied history drew. The CLI does not report
@@ -661,6 +666,33 @@ export interface SubagentReport {
 	 * Codex, the child thread's last usage, not its running total).
 	 */
 	total_tokens?: number;
+}
+
+/**
+ * WorkflowReport is which run a workflow call launched (Claude's Workflow tool:
+ * a script that orchestrates subagents in the background), as the CLI's launch
+ * receipt named it. All of it is settled at launch, and the call's input cannot be
+ * relied on for any of it: that may be a script, a saved workflow's name or a
+ * path. How the run is going or ended is not here: that is the call's
+ * background_result or background_lost record.
+ */
+export interface WorkflowReport {
+	/**
+	 * Name and Description are the ones the script declares.
+	 */
+	name?: string;
+	description?: string;
+	/**
+	 * RunID is the CLI's id for the run. Resuming a run keeps it, so two calls
+	 * can carry the same one.
+	 */
+	run_id?: string;
+	/**
+	 * TranscriptDir is where the CLI writes the transcripts of the run's agents,
+	 * and ScriptPath the script it runs: paths on the machine the CLI runs on.
+	 */
+	transcript_dir?: string;
+	script_path?: string;
 }
 
 /**

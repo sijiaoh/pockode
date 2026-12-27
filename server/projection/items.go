@@ -127,6 +127,7 @@ type Result struct {
 	DurationMs int64                   `json:"duration_ms,omitempty"`
 	ExitCode   *int                    `json:"exit_code,omitempty"`
 	Subagent   *agent.SubagentReport   `json:"subagent,omitempty"`
+	Workflow   *agent.WorkflowReport   `json:"workflow,omitempty"`
 	HTMLPage   string                  `json:"html_page,omitempty"`
 	WorkRef    *agent.WorkRef          `json:"work_ref,omitempty"`
 	ObservedAt *time.Time              `json:"observed_at,omitempty"`
@@ -390,6 +391,7 @@ func (p *Projection) toolReturned(rec agent.ToolResultRecord, line agent.Inferre
 		DurationMs: rec.DurationMs,
 		ExitCode:   rec.ExitCode,
 		Subagent:   rec.Subagent,
+		Workflow:   rec.Workflow,
 		HTMLPage:   rec.HTMLPage,
 		WorkRef:    rec.WorkRef,
 		ObservedAt: rec.ObservedAt,
@@ -400,6 +402,9 @@ func (p *Projection) toolReturned(rec agent.ToolResultRecord, line agent.Inferre
 	if prev := item.Result; prev != nil {
 		if result.Subagent == nil {
 			result.Subagent = prev.Subagent
+		}
+		if result.Workflow == nil {
+			result.Workflow = prev.Workflow
 		}
 		if result.ExitCode == nil {
 			result.ExitCode = prev.ExitCode

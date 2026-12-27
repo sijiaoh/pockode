@@ -218,10 +218,21 @@ function failureLine(text: string): string {
  * the one part the user is waiting for. Any other sentence is left as it is.
  */
 const BACKGROUND_COMMAND = /^Background command ".*" (\S.*)$/;
+/**
+ * The same for a workflow run, `Dynamic workflow "<description>" <conclusion>`,
+ * whose description is on the first line too. Cut at the verdict rather than
+ * the last quote: a failure's conclusion holds the error, which may quote.
+ * Matched on the whole text, since a description may span lines.
+ */
+const WORKFLOW_RUN = /^Dynamic workflow "[\s\S]*?" ((?:completed|failed)\b.*)/;
 
+/** The one line a background outcome is read by, or "" when it says nothing. */
 function backgroundConclusion(outcome: string): string {
-	const conclusion = BACKGROUND_COMMAND.exec(outcome)?.[1];
-	if (!conclusion) return outcome;
+	const text = outcome.trim();
+	const line = text.split("\n", 1)[0].trim();
+	const conclusion = (BACKGROUND_COMMAND.exec(line) ??
+		WORKFLOW_RUN.exec(text))?.[1];
+	if (!conclusion) return line;
 	return conclusion[0].toUpperCase() + conclusion.slice(1);
 }
 
@@ -268,7 +279,11 @@ const DENIED_BY_YOU_LINE: ToolSecondLine = {
 
 export function toolSecondLine(run: ToolRun): ToolSecondLine | null {
 	if (run.status === "running" || run.status === "background") {
-		if (run.activity) return { text: run.activity, mono: false, live: true };
+		// A workflow's progress only repeats its description (measured on claude
+		// 2.1.357), which the first line already has.
+		if (run.activity && run.activity !== run.workflow?.description) {
+			return { text: run.activity, mono: false, live: true };
+		}
 		// A reading being taken now is newer than any reading already taken,
 		// and below the activity, which is the task's own account of the present.
 		const inFlight = run.fetches?.findLast(
@@ -302,16 +317,8 @@ export function toolSecondLine(run: ToolRun): ToolSecondLine | null {
 	// notification's own summary sentence, which says more than the tail of a log
 	// the user never asked for.
 	if (run.fromBackground) {
-		const outcome = toolRunText(run)
-			.split("\n")
-			.find((line) => line.trim());
-		if (outcome) {
-			return {
-				text: backgroundConclusion(outcome.trim()),
-				mono: false,
-				live: false,
-			};
-		}
+		const text = backgroundConclusion(toolRunText(run));
+		if (text) return { text, mono: false, live: false };
 		// Settled by the process ending, before any outcome — which may never
 		// come: the row holds a line of its own until `background_lost` does.
 		return run.lostWithProcess ? LOST_WITH_PROCESS_LINE : null;

@@ -15,7 +15,12 @@ import { pockodeWorkTool } from "../../lib/pockodeWorkTools";
 import { proposedChange } from "../../lib/proposedChange";
 import { CodeHighlighter } from "../../lib/shikiUtils";
 import { outputLineCount } from "../../lib/textLines";
-import { fileToolPath, PLAN_TOOL_NAME, pathParts } from "../../lib/toolSummary";
+import {
+	fileToolPath,
+	PLAN_TOOL_NAME,
+	pathParts,
+	WORKFLOW_TOOL,
+} from "../../lib/toolSummary";
 import { useWSStore } from "../../lib/wsStore";
 import type { PlanStep, PlanStepStatus } from "../../types/message";
 import { HIGHLIGHT_LIMIT } from "../../utils/fileView";
@@ -126,6 +131,8 @@ export type InvocationView =
 			description: string | null;
 			cwd: string | null;
 	  }
+	/** A workflow's script, and what was passed beside it. */
+	| { kind: "script"; script: string; rest: Record<string, unknown> }
 	| { kind: "search"; entries: Array<[string, unknown]> }
 	| { kind: "paths"; paths: string[] }
 	| { kind: "todos"; todos: Todo[]; explanation?: string }
@@ -162,6 +169,11 @@ export function invocationView(
 			// what approving `rm -rf build` means.
 			cwd: typeof input.cwd === "string" && input.cwd ? input.cwd : null,
 		};
+	}
+
+	if (toolName === WORKFLOW_TOOL && typeof input.script === "string") {
+		const { script, ...rest } = input;
+		return { kind: "script", script: input.script, rest };
 	}
 
 	if (toolName === "TodoWrite") {
@@ -323,6 +335,8 @@ function invocationLabel(view: InvocationView): string {
 	switch (view.kind) {
 		case "command":
 			return "Command";
+		case "script":
+			return "Script";
 		case "paths":
 			return view.paths.length > 1 ? "Files" : "File";
 		case "text":
@@ -539,6 +553,37 @@ export function ToolInvocation({
 						</p>
 					)}
 				</Section>
+			);
+
+		// Clamped like any long input, so the arguments, which are short, go
+		// first rather than below it.
+		case "script":
+			return (
+				<>
+					{Object.keys(view.rest).length > 0 && (
+						<Section
+							label="Parameters"
+							copyText={JSON.stringify(view.rest, null, 2)}
+						>
+							<FieldList entries={Object.entries(view.rest)} />
+						</Section>
+					)}
+					<Section
+						label={label}
+						copyText={view.script}
+						collapsible={collapsible}
+						count={{ noun: "line", total: outputLineCount(view.script) }}
+					>
+						<CodeHighlighter
+							language="javascript"
+							wrap
+							copyable={false}
+							plain={view.script.length > HIGHLIGHT_LIMIT}
+						>
+							{view.script}
+						</CodeHighlighter>
+					</Section>
+				</>
 			);
 
 		case "search":

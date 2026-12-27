@@ -4,7 +4,7 @@ How a tool call is drawn, on a phone first.
 [tool-call-model.md](tool-call-model.md) decides what a tool run **is**; this one
 decides how one looks and behaves. Read it first — every field named here
 (`status`, `activity`, `output`, `placeholderResult`, `fromBackground`,
-`lostWithProcess`, `fetches`, `durationMs`, `exitCode`, `startedAt`, `endedAt`, `seenAt`, `workRef`, and a subagent
+`lostWithProcess`, `fetches`, `durationMs`, `exitCode`, `startedAt`, `endedAt`, `seenAt`, `workRef`, `workflow`, and a subagent
 run's children) is its `ToolRun`, and nothing below asks for data it does not
 define.
 
@@ -1287,7 +1287,8 @@ and the [full screen](#full-screen) ⤢ are on the card too. Last,
 folded and muted, *Raw input*: the input as it arrived, minus Codex's
 `command_actions`, copied from its header as JSON. It is left out where it would
 only repeat the body: when the body already is the input (the JSON fallback, an
-MCP tool's arguments listed by name, a string input), and for an
+MCP tool's arguments listed by name, [a workflow's script](#a-workflow-run)
+with what was passed beside it, a string input), and for an
 `ExitPlanMode` whose plan is its only key. A plan with anything beside it keeps
 the raw input, since whatever else it asks for is approved with it.
 
@@ -1324,7 +1325,8 @@ identifying this particular one. Only the detail truncates.
 
 Derived on the frontend from `name` + `input`, never sent on the wire
 ([tool-call-model.md](tool-call-model.md#toolrun)). It is
-`toolSummary(name, input, workDir)` in `web/src/lib/` rather than a component
+`toolSummary(name, input, workDir)`, plus what the call's result named (a
+Pockode work, a workflow run), in `web/src/lib/` rather than a component
 helper — derivation logic with a table in it, not a rendering concern — and every
 surface that draws a tool-shaped row calls it, so a card and the row that runs
 afterwards cannot word the same call differently.
@@ -1339,6 +1341,7 @@ afterwards cannot word the same call differently.
 | `TodoWrite` | `TodoWrite` | `n done / m` | — |
 | `Plan` (a Codex `plan` record, [turn-progress-ui.md §4.6](turn-progress-ui.md#46-the-plan-record)) | `Plan` | `n done / m` | — |
 | `Task` / `Agent` (the CLI renamed it; history holds both) | the agent: `subagent_type`, a Codex spawn's agent name, else `Subagent` — led by an agent mark, capped at 45% | `description`, else the prompt's first line ([below](#line-1-the-agent-then-what-it-was-asked)) | right |
+| `Workflow` | `Workflow` | the run's name and description, `name · description` ([below](#a-workflow-run)) | right |
 | `TaskOutput` | `TaskOutput` | the `task_id`, in mono | right |
 | `BashOutput` (history only) | `BashOutput` | the `bash_id`, in mono | right |
 | `TaskStop` / `KillShell` | the name | the `task_id` (`shell_id` on the old name), in mono | right |
@@ -1465,7 +1468,8 @@ has a second line only when it failed.
 **What it says**, in priority order:
 
 1. `run.activity` — Claude's `task_progress` line, Codex's
-   `mcpToolCall/progress.message`. Prose, so no mono.
+   `mcpToolCall/progress.message`. Prose, so no mono. Skipped on a workflow
+   when it is only the run's description again, which line 1 already has.
 
    **Rung 1b**: a **fetch of this run in flight** —
    `Waiting for output… 12s`, and what it settles into
@@ -1481,8 +1485,9 @@ has a second line only when it failed.
 3. for a settled `fromBackground` run, the first line of the outcome. Prose.
    Claude's own notification sentence, `Background command "<description>"
    <outcome>`, is cut to its outcome and capitalised — `Completed (exit code
-   0)`; any other phrasing is shown as it came, and the body's *Outcome* keeps
-   the whole sentence. A run the process took down before any outcome came
+   0)`; a workflow's `Dynamic workflow "<description>" <outcome>` likewise. Any
+   other phrasing is shown as it came, and the body's *Outcome* keeps the whole
+   sentence. A run the process took down before any outcome came
    (`lostWithProcess`) has none to show, so it reads **"Stopped when the CLI
    process ended"** — prose, not live — until the `background_lost` text
    arrives and takes the rung like any other outcome.
@@ -2179,7 +2184,7 @@ which are `1rem`:
 | Role | Budget | Sections |
 |---|---|---|
 | main | `clamp(8 lines, 45% of the transcript, cap)` — cap 20 lines on a coarse primary pointer, 30 otherwise | Output, Content, Change, Matches, Results, Page, Result, *Outcome · after the turn*, *Output so far*, the `ExitPlanMode` plan, a permission card's *Proposed change*, a file's diff in [the turn's changes](#the-turns-changes), a subagent's report, a thought's text and its *Full reasoning*, the body of a system, raw, command-output or work-event message, a question record's body |
-| supporting | 8 lines | Command, File / Files (several paths, or one folded under a result), Parameters, Request, a search's arguments, *Returned to the agent*, *Fetched output*, Error, a permission card's *Raw input*, a subagent's prompt |
+| supporting | 8 lines | Command, a workflow's Script, File / Files (several paths, or one folded under a result), Parameters, Request, a search's arguments, *Returned to the agent*, *Fetched output*, Error, a permission card's *Raw input*, a subagent's prompt |
 | none | never cut | the `TodoWrite` checklist, and a Codex `Plan` row's (a single file's path line on its own is not a section at all) |
 
 The 45% is of the **transcript**, not the window: `MessageList` keeps its
@@ -4324,6 +4329,7 @@ details are in [the table](#title-and-detail), their summary verbs in
 | `NotebookEdit` | the usual rungs | `PathLine`, then the cell, then the result | yes |
 | `TaskStop` / `KillShell` | the usual rungs | what was stopped, with `Go to call` | no |
 | `BashOutput` | the usual rungs | the invocation, then the result as it came | no |
+| `Workflow` | the usual rungs | [the run, then its script](#a-workflow-run), then the outcome sections | no |
 | Codex `WebSearch` / `WebFetch` | the usual rungs | the invocation, then the links a search reported, or a line saying nothing came back to show | no |
 | `GenerateImage` | the usual rungs; a limit reached is rung 4 | the prompt, with the image as the row's attachment | no |
 | `Sleep` | none | one line, *Asked to wait 30s* | no |
@@ -4419,6 +4425,32 @@ and no state (`receiver_thread_ids: []`, measured on codex-cli 0.171), so the
 row is a bare `⧉ Wait` and the body is one muted line, *Codex did not say which
 agents it waited for.*, in place of an `agents []` parameter. In a group
 summary it is named by its title, `Used Wait`.
+
+### A workflow run
+
+Claude's `Workflow` runs a script that orchestrates subagents, always in the
+background ([what the CLI reports of it](code/agent-integration.md#workflow-runs)).
+Its row is a background command's: spinner and `background` chip
+until the run ends, then the glyph and the outcome on the second line —
+`Completed`, `Failed: Error: …`, *The workflow was stopped before it finished.*,
+or the lines for [work that died with the process](#when-a-background-run-finishes).
+A stopped run is a failed row whose text says stopped, as for all background work.
+
+**It is named by the run, never by the script's source.** A launch gives an
+inline script, a saved name or a path, and a path names nothing, so the name and
+description are read off the launch receipt (`ToolRun.workflow`), which has both
+for every way of launching. Before the receipt, on a permission card, and on a
+launch that failed, the input names what it can: `name` and `description`, else
+the script's file name, else the title stands alone. `meta` is not parsed out of
+the script. The strip's *Waiting on* line names it the same way.
+
+**The body** opens on the name and description whole and the script's file, as a
+`PathLine`: for a run launched by name or path it is the one way to the script,
+and it is usually outside the work directory, so it has a copy button and no
+*Open*. Then, for an inline launch, the script as highlighted JavaScript under
+*Script*, with whatever was passed beside it under *Parameters* first. A
+permission card draws the same two, and so no *Raw input*. Any other launch lists
+its arguments under *Parameters*.
 
 ## Pockode's own work calls
 

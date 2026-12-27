@@ -32,7 +32,7 @@ import {
 import { toolSummary, toolSummaryLine } from "../../lib/toolSummary";
 import { notebookLines } from "../../lib/turnChanges";
 import { useWSStore } from "../../lib/wsStore";
-import type { ToolRun } from "../../types/message";
+import type { ToolRun, WorkflowReport } from "../../types/message";
 import { omittedLabel } from "../../utils/attachment";
 import { CollapsibleBody, useEverExpanded } from "../ui";
 import AttachmentStrip from "./AttachmentStrip";
@@ -102,6 +102,40 @@ function ReferenceLine({
 		<div className="space-y-0.5">
 			<PathLine path={file.path} onOpenFile={onOpenFile} />
 			{reason && <p className="text-th-text-muted">{reason}</p>}
+		</div>
+	);
+}
+
+/**
+ * The run a `Workflow` call launched: its name and description whole, which
+ * the row cuts and the input often lacks, and the script's file, the one way to
+ * the script of a run launched by name or by path.
+ */
+function WorkflowLines({
+	workflow,
+	onOpenFile,
+}: {
+	workflow: WorkflowReport;
+	onOpenFile?: (path: string) => void;
+}) {
+	return (
+		<div className="space-y-0.5">
+			{workflow.name && (
+				<p className="break-words text-th-text-primary">{workflow.name}</p>
+			)}
+			{workflow.description && (
+				<p className="break-words text-th-text-muted">{workflow.description}</p>
+			)}
+			{workflow.scriptPath && (
+				// biome-ignore lint/a11y/useSemanticElements: a fieldset is for form controls; this is a labelled group of a line and its actions
+				<div role="group" aria-label="Script file">
+					<PathLine
+						path={workflow.scriptPath}
+						onOpenFile={onOpenFile}
+						copyable
+					/>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -188,8 +222,12 @@ const ToolCallItem = memo(function ToolCallItem({
 	const [expanded, setExpanded] = useRowExpanded();
 	const workDir = useWSStore((state) => state.workDir);
 	const summary = useMemo(
-		() => toolSummary(run.name, run.input, workDir, run.workRef),
-		[run.name, run.input, workDir, run.workRef],
+		() =>
+			toolSummary(run.name, run.input, workDir, {
+				workRef: run.workRef,
+				workflow: run.workflow,
+			}),
+		[run.name, run.input, workDir, run.workRef, run.workflow],
 	);
 	const openWorkDetail = useOpenWorkDetail();
 	const look = toolRunLook(run);
@@ -533,6 +571,9 @@ const ToolCallItem = memo(function ToolCallItem({
 							openId={workTarget.openId}
 							onOpen={openWorkDetail}
 						/>
+					)}
+					{run.workflow && (
+						<WorkflowLines workflow={run.workflow} onOpenFile={onOpenFile} />
 					)}
 					{layout.resultFirst ? (
 						<>

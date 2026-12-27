@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { invocationView } from "./ToolInvocation";
 
 describe("invocationView", () => {
+	it("reads a workflow's script apart from what was passed beside it", () => {
+		expect(
+			invocationView("Workflow", { script: "run()", args: { n: 1 } }),
+		).toEqual({ kind: "script", script: "run()", rest: { args: { n: 1 } } });
+	});
+
 	it("shows a known file tool's call as its file", () => {
 		expect(invocationView("Read", { file_path: "/w/a.ts", limit: 10 })).toEqual(
 			{ kind: "paths", paths: ["/w/a.ts"] },

@@ -706,7 +706,7 @@ function AttentionStrip({
 /** A task's line 1, worded as its row's: its title, then its detail. */
 function TaskName({ run }: { run: ToolRun }) {
 	const workDir = useWSStore((state) => state.workDir);
-	const summary = toolSummary(run.name, run.input, workDir);
+	const summary = toolSummary(run.name, run.input, workDir, run);
 	return (
 		<>
 			{/* Capped as a row caps an agent's title: it may be whatever an agent's
@@ -741,7 +741,7 @@ function BackgroundTaskItem({
 	const toTranscript =
 		onOpenTranscript && isTaskTool(run.name) && hasProcess(run);
 	const workDir = useWSStore((state) => state.workDir);
-	const summary = toolSummary(run.name, run.input, workDir);
+	const summary = toolSummary(run.name, run.input, workDir, run);
 	// Starting with the visible words (WCAG 2.5.3), as an agents-list entry is
 	// named: the glyph's label would otherwise lead.
 	const label = [

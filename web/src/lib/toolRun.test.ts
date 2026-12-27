@@ -356,6 +356,32 @@ describe("toolSecondLine", () => {
 		).toBe("Completed (exit code 0)");
 	});
 
+	it.each([
+		['Dynamic workflow "Review the diff" completed', "Completed"],
+		[
+			'Dynamic workflow "Review the diff" failed: Error: no file "a.ts" here\n    at <anonymous> (workflow.js:2:7)',
+			'Failed: Error: no file "a.ts" here',
+		],
+		['Dynamic workflow "Review the diff\nand verify" completed', "Completed"],
+		[
+			"The workflow was stopped before it finished.",
+			"The workflow was stopped before it finished.",
+		],
+	])("cuts a workflow's notification to its conclusion: %s", (result, line) => {
+		expect(
+			toolSecondLine(run({ status: "error", fromBackground: true, result }))
+				?.text,
+		).toBe(line);
+	});
+
+	it("leaves out a workflow's progress that only repeats its description", () => {
+		const workflow = { name: "review", description: "Review the diff" };
+		const line = (activity: string) =>
+			toolSecondLine(run({ status: "background", workflow, activity }));
+		expect(line("Review the diff")).toBeNull();
+		expect(line("Verifying 3 findings")?.text).toBe("Verifying 3 findings");
+	});
+
 	// Settled by the process ending, before Pockode wrote what became of it: the
 	// row is mid-transcript, so it keeps a line rather than shrink.
 	it("keeps a line on background work lost with the process", () => {

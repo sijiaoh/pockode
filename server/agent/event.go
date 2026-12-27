@@ -416,6 +416,9 @@ type ToolResultEvent struct {
 	// of this result: who it was and what it did. Nil for every call that is not
 	// a subagent's, and for one whose CLI reported nothing about it.
 	Subagent *SubagentReport
+	// Workflow is which workflow run a call launched; see WorkflowReport. Nil
+	// for every other call, and for a launch that started no run.
+	Workflow *WorkflowReport
 	// ExitCode is the process exit status of a command the agent ran: as a
 	// figure from Codex, and from Claude parsed off a failed Bash result's
 	// first line (see reportedExitCode in the claude package). Nil for every
@@ -481,6 +484,7 @@ func (e ToolResultEvent) ToRecord() ToolResultRecord {
 		Subtype:           e.Subtype,
 		DurationMs:        e.DurationMs,
 		Subagent:          e.Subagent,
+		Workflow:          e.Workflow,
 		ExitCode:          e.ExitCode,
 		Contents:          e.Contents,
 		IsError:           e.IsError,
@@ -566,6 +570,25 @@ type SubagentReport struct {
 	// type, Codex's agent path (whose last segment is the spawn's task name).
 	AgentType string `json:"agent_type,omitempty"`
 	SubagentCounts
+}
+
+// WorkflowReport is which run a workflow call launched (Claude's Workflow tool:
+// a script that orchestrates subagents in the background), as the CLI's launch
+// receipt named it. All of it is settled at launch, and the call's input cannot be
+// relied on for any of it: that may be a script, a saved workflow's name or a
+// path. How the run is going or ended is not here: that is the call's
+// background_result or background_lost record.
+type WorkflowReport struct {
+	// Name and Description are the ones the script declares.
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	// RunID is the CLI's id for the run. Resuming a run keeps it, so two calls
+	// can carry the same one.
+	RunID string `json:"run_id,omitempty"`
+	// TranscriptDir is where the CLI writes the transcripts of the run's agents,
+	// and ScriptPath the script it runs: paths on the machine the CLI runs on.
+	TranscriptDir string `json:"transcript_dir,omitempty"`
+	ScriptPath    string `json:"script_path,omitempty"`
 }
 
 // SubagentProgress is how far a running subagent has come. Live state: it

@@ -177,6 +177,35 @@ func TestItems_BackgroundResults(t *testing.T) {
 	}
 }
 
+// TestItems_WorkflowKeepsItsRun: only the launch receipt names the run, and the
+// item still does once the run ended, or died with the process.
+func TestItems_WorkflowKeepsItsRun(t *testing.T) {
+	const (
+		call    = `T1|{"type":"tool_call","tool_use_id":"w","tool_name":"Workflow"}`
+		receipt = `T1|{"type":"tool_result","tool_use_id":"w","tool_result":"launched","subtype":"background_started","workflow":{"name":"probe","run_id":"wf_1","transcript_dir":"/t"}}`
+	)
+	for _, tt := range []struct {
+		name, ending string
+		status       ItemStatus
+	}{
+		{"running", `T1|{"type":"done"}`, ItemBackground},
+		{"completed", `null|{"type":"tool_result","tool_use_id":"w","tool_result":"ok","subtype":"background_result"}`, ItemSucceeded},
+		{"failed", `null|{"type":"tool_result","tool_use_id":"w","tool_result":"boom","subtype":"background_result","is_error":true}`, ItemFailed},
+		{"lost", `null|{"type":"tool_result","tool_use_id":"w","tool_result":"gone","subtype":"background_lost","is_error":true}`, ItemFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := mustItem(t, fold(prompt1, started1, call, receipt, tt.ending), "w")
+			if w.Status != tt.status {
+				t.Errorf("status = %q, want %q", w.Status, tt.status)
+			}
+			want := agent.WorkflowReport{Name: "probe", RunID: "wf_1", TranscriptDir: "/t"}
+			if w.Result.Workflow == nil || *w.Result.Workflow != want {
+				t.Errorf("workflow = %+v, want %+v", w.Result.Workflow, want)
+			}
+		})
+	}
+}
+
 // TestItems_SubagentNesting: a subagent's calls are its call's children, at any
 // depth; settling a subagent settles what still runs under it, and a call
 // trailing in after its subagent was cut short is born settled — unless a turn

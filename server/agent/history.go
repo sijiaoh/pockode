@@ -269,6 +269,9 @@ type ToolResultRecord struct {
 	// ToolResultEvent.Subagent. Absent on every record written before it
 	// existed.
 	Subagent *SubagentReport `json:"subagent,omitempty"`
+	// Workflow is set on the launch receipt of a workflow call and not repeated
+	// on the outcome that follows it; see WorkflowReport.
+	Workflow *WorkflowReport `json:"workflow,omitempty"`
 	// HTMLPage is the page a successful page tool call stored (package
 	// htmlpage). It is how a client knows which stored page a card is, and how
 	// a fork knows which pages its copied history drew. The CLI does not report

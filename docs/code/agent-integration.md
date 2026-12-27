@@ -2777,7 +2777,7 @@ doing, and how backgrounded work ended. Measured on claude 2.1.263:
 
 | Subtype | Payload | Read as |
 |---|---|---|
-| `task_started` | `task_id`, `tool_use_id`, `description`, `subagent_type`, `is_backgrounded`, `spawn_depth`, `task_type`, `workflow_name`, `prompt`, `skip_transcript`, `ambient` | registers the task: the `task_id` → `tool_use_id` join, and whether this call's own result will be a placeholder |
+| `task_started` | `task_id`, `tool_use_id`, `description`, `subagent_type`, `is_backgrounded`, `spawn_depth`, `task_type`, `workflow_name`, `prompt`, `skip_transcript`, `ambient`, `owned_by_subagent` (seen on 2.1.357) | registers the task: the `task_id` → `tool_use_id` join, and whether this call's own result will be a placeholder |
 | `task_progress` | `task_id`, `tool_use_id`, `summary`, `description`, `last_tool_name`, `usage{total_tokens, tool_uses, duration_ms}` | a `ToolActivityEvent` on that call; on a subagent's task, `usage` and `last_tool_name` are its `Subagent` progress |
 | `task_updated` | `task_id`, `patch{status, description, end_time, total_paused_ms, error, is_backgrounded}` | a field changed; only `is_backgrounded` is read — a status and an end time say the task is over, and the notification says that with the outcome attached and an id to hang it on |
 | `task_notification` | `task_id`, `tool_use_id`, `status` ∈ `completed`/`failed`/`stopped`, `output_file`, `summary`, `usage`, `resource_links` | the outcome, recorded only for a backgrounded call; a subagent's carries its final `usage` into the record's `subagent` |
@@ -2792,10 +2792,10 @@ measured only after the design had assumed the opposite:
   documented field first, so the better line wins the day the CLI starts filling
   it — and emits nothing when both are empty.
 - **A non-backgrounded subagent `Task` also gets a `task_notification`, and it
-  arrives before that call's own `tool_result`.** So only a call `task_started`
-  flagged `is_backgrounded` may turn one into a record; every other call reports
-  its outcome through its ordinary result, and recording both would write one
-  ending into history twice.
+  arrives before that call's own `tool_result`.** So only a call whose task is
+  backgrounded (`is_backgrounded`, or [a workflow run](#workflow-runs)) may turn
+  one into a record; every other call reports its outcome through its ordinary
+  result, and recording both would write one ending into history twice.
 - **`task_started` arrives before the call's `tool_result`**, which is what lets
   the placeholder be stamped as one while it is being parsed, with no retroactive
   record. This one was measured because the code was about to depend on it, and
@@ -2826,6 +2826,16 @@ measured only after the design had assumed the opposite:
   cannot say what asked for it is worse than silence. `ambient` and
   `skip_transcript` tasks are filtered for the same reason, recorded at
   `task_started` so the whole lifecycle is filtered with one decision.
+
+A `stopped` notification's `summary` is empty or repeats the task's description
+(measured on claude 2.1.357, for a command and a workflow), so the adapter says
+that the task was stopped in its own words, followed by the summary only when it
+says something else.
+
+After a process died with background work running, the next one reports that work
+as `stopped` with `reason: "unfinished_at_resume"` and no `task_started` (same
+version, same two kinds of task). The new tracker does not know the task, so the
+frame is dropped, and `background_lost` stays the one record of that ending.
 
 Tracker entries are removed on `task_notification` **whether or not the frame
 produced anything** — the cleanup is deferred at the top of the handler, so the
@@ -2903,6 +2913,63 @@ nudges it
 and why messages sent through the other, non-idle paths are *not* deferred until
 the wait ends
 ([Follow-ups During a Background Wait](work-system.md#follow-ups-during-a-background-wait)).
+
+#### Workflow Runs
+
+Claude's `Workflow` tool runs a script that orchestrates subagents, always in the
+background. A run is recorded as any backgrounded call is — `background_started`,
+then `background_result` or `background_lost` — with no status or subtype of its
+own. What differs is what the CLI says about it, all measured on claude 2.1.357:
+
+**`task_started` carries no `is_backgrounded`**, so `task_type: "local_workflow"`
+is read as backgrounded (`startTask`). It precedes the launch receipt, as for any
+call. A script that does not parse starts no task: its result is an ordinary
+`is_error` one, and stays one.
+
+**The receipt is what identifies the run.** The call's input may be a script, a
+saved name or a path, and need not name the run at all; the receipt's
+`tool_use_result` does, for every way of launching:
+
+| `tool_use_result` | `workflow` on the record | |
+|---|---|---|
+| `workflowName` | `name` | declared by the script's `meta` |
+| `summary` | `description` | likewise |
+| `runId` | `run_id` | `wf_…`; `task_started.run_id` is a different id, which names no run |
+| `transcriptDir` | `transcript_dir` | `<the CLI's session directory>/subagents/workflows/<runId>`, where the CLI writes the transcripts of the run's agents |
+| `scriptPath` | `script_path` | the script's file, for an inline script too |
+
+It also carries `status: "async_launched"`, `taskId` and `taskType`, which are not
+kept: a task id means nothing once its process is gone. The record is
+`agent.WorkflowReport`, on the receipt only; the projection carries it onto the
+result that supersedes the receipt, so an item has it however the run ended.
+
+**How a run ends:**
+
+| Ending | `task_notification` | Wakes the model |
+|---|---|---|
+| completed | `completed`, `Dynamic workflow "<description>" completed`; the output file is JSON whose `result` is what the script returned | yes |
+| failed | `failed`, `Dynamic workflow "<description>" failed: <error and stack>`; the output file is empty | yes |
+| stopped, by [Stop](#stop-ends-the-background-work-too) or the model's `TaskStop` | `stopped`; the output file is empty | not after a Stop |
+
+So the output file is named on the outcome only for a completed run. A run can end
+before the turn that launched it does; its wake-up is then a second turn.
+
+**Resuming a run (`resumeFromRunId`) is a new launch**: a new call and a new task
+with the same `runId`. The earlier call gets no further events and keeps its
+ending, so a run id can be on several calls and is no join key for one.
+
+**The agents inside a run start tasks whose tool calls are never on stdout.**
+Nothing about them has a row, so they are excluded at `task_started`:
+`owned_by_subagent` *and* a `tool_use_id` this process never reported a call for
+(`seenCalls`). Neither half is enough alone — an ordinary subagent's tasks are
+`owned_by_subagent` too, and do have rows. Those running in the background are in
+`background_tasks_changed`, so a Stop stops them, and a process dying counts them
+in `lostTasks` beside the workflow.
+
+**Progress is not read yet.** A run's `task_progress` line only repeats its
+description. The adapter forwards it like any other, and the row leaves it out
+([tool-call-ui.md](../tool-call-ui.md#a-workflow-run)). `workflow_progress`, a list
+the run's `task_notification` also carries, is ignored.
 
 ### Stream Parsing Implementation
 

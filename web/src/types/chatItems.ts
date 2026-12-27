@@ -115,6 +115,7 @@ export interface ToolResult {
 	duration_ms?: number;
 	exit_code?: number;
 	subagent?: Wire.SubagentReport;
+	workflow?: Wire.WorkflowReport;
 	html_page?: string;
 	work_ref?: Wire.WorkRef;
 	observed_at?: string;
