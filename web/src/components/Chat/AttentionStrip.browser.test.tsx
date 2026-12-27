@@ -1,7 +1,14 @@
 import { render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import type { CSSProperties } from "react";
+import { beforeAll, expect, it, vi } from "vitest";
 import type { Message } from "../../types/message";
 import AttentionStrip from "./AttentionStrip";
+
+// The first draw in a document only starts the font's download, so it would be
+// measured in the machine's fallback font, whose widths differ by machine.
+beforeAll(async () => {
+	expect(await document.fonts.load('12px "Geist Variable"')).not.toEqual([]);
+});
 
 const messages = (workflow: string, title: string): Message[] => [
 	{
@@ -40,9 +47,17 @@ const messages = (workflow: string, title: string): Message[] => [
 	},
 ];
 
-function draw(width: number, workflow: string, title: string) {
+function draw(
+	width: number,
+	workflow: string,
+	title: string,
+	textSize?: string,
+) {
 	render(
-		<div data-testid="column" style={{ width }}>
+		<div
+			data-testid="column"
+			style={{ width, "--text-xs": textSize } as CSSProperties}
+		>
 			<AttentionStrip
 				turn={{
 					phase: "blocked",
@@ -73,12 +88,19 @@ function draw(width: number, workflow: string, title: string) {
 const isCut = (el: Element) => el.scrollWidth > el.clientWidth;
 
 // docs/tool-call-ui.md#the-strip
-it("drops the reassurance on a phone rather than the workflow's name or phase", () => {
-	const drawn = draw(360, "review-changes", "Verify");
-	expect(drawn.phraseShown).toBe(false);
-	expect(isCut(drawn.name)).toBe(false);
-	expect(isCut(drawn.title)).toBe(false);
-});
+it.each([
+	["the app's font", undefined],
+	// `text-xs` is 12px: about 6% wider, as another phone's font may be.
+	["somewhat wider text", "12.75px"],
+])(
+	"drops the reassurance on a phone rather than the workflow's name or phase, in %s",
+	(_, textSize) => {
+		const drawn = draw(360, "review-changes", "Verify", textSize);
+		expect(drawn.phraseShown).toBe(false);
+		expect(isCut(drawn.name)).toBe(false);
+		expect(isCut(drawn.title)).toBe(false);
+	},
+);
 
 it("keeps it where there is room", () => {
 	const drawn = draw(680, "review-changes", "Fix what the reviewers found");

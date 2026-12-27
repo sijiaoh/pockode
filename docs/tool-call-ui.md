@@ -4660,8 +4660,8 @@ live task is a workflow:
   read out), then the phase title and the workflow's name truncate, sharing
   what the rest leaves in equal parts, so a short one stays whole. `Waiting on`,
   the count and *Details* never do. This is the one line where `nothing to
-  answer` yields: at 360px it would leave the name and phase about 80px, and a
-  count that moves already says that nothing is stuck.
+  answer` yields: at 360px it would leave the name and phase about 60px between
+  them, and a count that moves already says that nothing is stuck.
 - **Several tasks** read `Waiting on 2 background tasks · nothing to answer.` as
   they do today; a workflow counts as one, whatever it is running.
 

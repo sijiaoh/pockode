@@ -800,6 +800,19 @@ run the file in the Playwright image of the version the lockfile pins
 files with its own `pnpm install` — the host's `node_modules` holds macOS
 binaries.
 
+**Red on Linux alone, in the first test of a browser file, on a text's width:
+the fallback font was measured.** The app's fonts start downloading only when
+something is drawn in them, so a file's first draw is laid out in the machine's
+default font, and later tests usually get the real one. How wide the default is
+depends on the installed fonts, not only on the OS: `AttentionStrip`'s phone
+test failed in an Ubuntu container only with `fonts-dejavu-core` installed (the
+wide DejaVu Sans), and passed without it and in the Playwright image. Install
+that package to reproduce this kind of red. A test that depends on text widths
+loads the font before it draws, and checks that the load found a face, since
+`document.fonts.load` resolves to an empty list for a family nothing declares;
+the `beforeAll` in `web/src/components/Chat/AttentionStrip.browser.test.tsx`
+does both.
+
 **Red in CI's browser alone, and no local run reproduces it: a race the
 machines settle differently.** A view position that is wrong for a moment and
 then put right is a race between the putting right and the scroll event the
