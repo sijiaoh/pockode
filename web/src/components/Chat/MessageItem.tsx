@@ -1029,6 +1029,15 @@ function ContentPartBody(props: ContentPartItemProps) {
 	if (part.type === "thinking") {
 		return <ThinkingItem thoughts={part.thoughts} />;
 	}
+	if (part.type === "record_note") {
+		return (
+			<p className="text-center text-th-text-muted text-xs">
+				{part.note === "compacted"
+					? "Context compacted"
+					: "Some of this agent's work is too large to show here."}
+			</p>
+		);
+	}
 	if (part.type === "workflow_phase") {
 		return <WorkflowPhaseCard phase={part.phase} />;
 	}

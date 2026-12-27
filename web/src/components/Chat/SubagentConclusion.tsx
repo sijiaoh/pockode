@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from "react";
+import { Fragment, type ReactNode, useMemo } from "react";
 import type { FullScreenSource } from "../../lib/fullScreen";
 import {
 	isLiveRun,
@@ -31,13 +31,25 @@ export function FactsLine({ run }: { run: ToolRun }) {
 	const tokens = settledTokens(run);
 	const facts = [
 		type !== undefined && type !== title && type,
-		agentId && (
-			<>
-				agent <span className="break-all font-mono">{agentId}</span>
-			</>
-		),
+		agentId && <AgentIdFact id={agentId} />,
 		tokens !== undefined && `${formatTokens(tokens)} tokens`,
-	].filter((fact) => fact !== false && fact !== undefined && fact !== "");
+	];
+	return <Facts facts={facts} />;
+}
+
+export function AgentIdFact({ id }: { id: string }) {
+	return (
+		<>
+			agent <span className="break-all font-mono">{id}</span>
+		</>
+	);
+}
+
+/** The line a transcript ends on, or nothing when no fact is known. */
+export function Facts({ facts: given }: { facts: ReactNode[] }) {
+	const facts = given.filter(
+		(fact) => fact !== false && fact !== undefined && fact !== "",
+	);
 	if (facts.length === 0) return null;
 	return (
 		<p className="border-t border-th-border p-2 text-th-text-muted">

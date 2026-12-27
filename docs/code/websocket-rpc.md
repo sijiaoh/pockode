@@ -30,6 +30,7 @@ Method names are organized using the `namespace.method` format, solving two prob
 | Namespace | Scope | Handler |
 |-----------|-------|---------|
 | `chat.*` | worktree | `ws/rpc_chat.go` |
+| `workflow_agent.*` | worktree | `ws/rpc_workflow_agent.go`; `workflow_agent.read` and `workflow_agent.image` ([agent-integration.md](agent-integration.md#reading-a-workflow-agents-record)) |
 | `session.*` | worktree | `ws/rpc_session.go` |
 | `session_view.*` | app | `ws/rpc_session_view.go` |
 | `file.*` | worktree | `ws/rpc_file.go` |

@@ -466,6 +466,32 @@ describe("AttentionStrip", () => {
 			expect(onJumpToPhase).toHaveBeenLastCalledWith({ phaseKey: "wf2:1" });
 		});
 
+		it("opens an agent whose work was recorded, in place of its phase", async () => {
+			const user = userEvent.setup();
+			const onJumpToPhase = vi.fn();
+			const onOpenTranscript = vi.fn();
+			const recorded = phase(1, "Scan", ["running"]);
+			if (recorded.type === "workflow_phase") {
+				recorded.phase.agents[0].agentId = "a1";
+			}
+			render(
+				strip([launch("background"), recorded], {
+					onJumpToPhase,
+					onOpenTranscript,
+				}),
+			);
+			await user.click(screen.getByRole("button", { name: "Details" }));
+			const item = screen.getByRole("button", {
+				name: "Scan:0, Scan, running, open its transcript",
+			});
+			await user.click(item);
+			expect(onOpenTranscript).toHaveBeenCalledWith(
+				"workflow_agent:wf:1:100",
+				item,
+			);
+			expect(onJumpToPhase).not.toHaveBeenCalled();
+		});
+
 		it("keeps an agent that settles while Details is open, and lets it go after", async () => {
 			const user = userEvent.setup();
 			const { rerender } = render(

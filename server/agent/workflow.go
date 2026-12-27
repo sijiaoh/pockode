@@ -56,6 +56,12 @@ type WorkflowAgent struct {
 	// every retry.
 	Index int    `json:"index"`
 	Label string `json:"label,omitempty"`
+	// AgentID is the CLI's id for the agent, which names the record it keeps of
+	// the agent's work: with one, workflow_agent.read can be asked for that work.
+	// Absent until the agent has started, on a record that only names it, and
+	// on every record written before this was kept. A retry or a resumed run may
+	// give the agent another one, and a resumed run may go on under the same.
+	AgentID string `json:"agent_id,omitempty"`
 	// Phase is the index of the agent's phase; absent for an agent outside any.
 	Phase int `json:"phase,omitempty"`
 	// State is absent when only the agent's name is known: a record written as
@@ -78,8 +84,11 @@ type WorkflowAgent struct {
 	// EndedWithRun is how the run ended, on an interrupted agent. Absent there
 	// when the CLI did not say how the agent ended.
 	EndedWithRun WorkflowRunEnding `json:"ended_with_run,omitempty"`
-	// Error is the first line of what a failed agent reported.
+	// Error is what a failed agent reported, which can be several lines.
 	Error string `json:"error,omitempty"`
+	// ResultPreview is the beginning of what an agent that finished returned,
+	// as the CLI cut it: what is left to show once its record is gone.
+	ResultPreview string `json:"result_preview,omitempty"`
 }
 
 // EndWithRun is the agent once its run has ended as ending: unchanged if it

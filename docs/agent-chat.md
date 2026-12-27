@@ -31,8 +31,8 @@ React SPA ──WebSocket──▶ Go Server ──spawn──▶ AI CLI (subpro
 | Claude impl | `server/agent/claude/claude.go` | Claude CLI subprocess, stream-json parsing, MCP server config |
 | Process manager | `server/process/manager.go` | Process lifecycle, event stream, lease reaper |
 | Frontend panel | `web/src/components/Chat/ChatPanel.tsx` | The session screen: the header (`SessionHeader.tsx` — the session's title, and the panel behind it holding engine, permission mode, work and usage; over a page, the page's own heading, `Layout/PageHeader.tsx` — [why](#the-session-screen)), the transcript and the composer (`InputBar.tsx`) ([layout](#the-session-screen)) |
-| Transcript | `web/src/components/Chat/MessageList.tsx` | Rendering the loaded messages, and every scroll decision made over them: [where the view sits](#where-the-view-sits) (with `useTranscriptScroll.ts` and `scrollAnchor.ts` beside it), the reserve (`HistoryReserve.tsx`) and trigger behind [history paging](#history-paging), and the jump to a pending permission request ([lifecycle-ui.md §2.2](lifecycle-ui.md#22-chat-the-attention-strip); its landing in `transcriptJump.ts`, shared with a subagent's transcript) |
-| Subagent transcript | `web/src/components/Chat/SubagentTranscript.tsx` | A subagent's work as a transcript of its own, over the chat's: a stack of levels, each a layer with its own scroller on `useTranscriptScroll` ([subagent-transcript-ui.md](subagent-transcript-ui.md)) |
+| Transcript | `web/src/components/Chat/MessageList.tsx` | Rendering the loaded messages, and every scroll decision made over them: [where the view sits](#where-the-view-sits) (with `useTranscriptScroll.ts` and `scrollAnchor.ts` beside it), the reserve (`HistoryReserve.tsx`) and trigger (`useOlderPages.ts`) behind [history paging](#history-paging), and the jump to a pending permission request ([lifecycle-ui.md §2.2](lifecycle-ui.md#22-chat-the-attention-strip); its landing in `transcriptJump.ts`, shared with a subagent's transcript) |
+| Subagent transcript | `web/src/components/Chat/SubagentTranscript.tsx` | A subagent's work as a transcript of its own, over the chat's: a stack of levels, each a layer with its own scroller on `useTranscriptScroll` ([subagent-transcript-ui.md](subagent-transcript-ui.md)). A level is `TranscriptLevel.tsx` whoever's work it shows; a workflow agent's gets its content in `WorkflowAgentLevel.tsx` ([tool-call-ui.md](tool-call-ui.md#a-workflow-agents-transcript)) |
 | Chat hook | `web/src/hooks/useChatMessages.ts` | Message state, streaming, permission handling, and the session's unanswered questions |
 | RPC actions | `web/src/lib/rpc/chat.ts` | `sendMessage` (which carries `answering` when it is an answer, [answering-ui.md §3](answering-ui.md#3-the-answer-panel)), `interrupt`, `permissionResponse` |
 
@@ -471,7 +471,10 @@ repaired.
   the field named after its kind: `message`, `text`, `thinking`, `tool`,
   `question`, `plan`, `workflow_phase`, `read`, `system`, `warning`, `error`,
   `raw`, `command_output`, `peer_message`. The shapes are the `projection.PageItem`
-  family ([`server/projection/page.go`](../server/projection/page.go)). Not items: a
+  family ([`server/projection/page.go`](../server/projection/page.go)); its
+  `record_note` is only in
+  [a workflow agent's record](code/agent-integration.md#reading-a-workflow-agents-record),
+  never in a page here. Not items: a
   turn's ending (`done`, `interrupted`, `process_ended` are its `turn`; an
   `error` is both an item and the turn's outcome), a `turn_started`, a
   `background_wait`, and the records that settle an item, which are folded

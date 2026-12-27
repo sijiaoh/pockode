@@ -53,7 +53,9 @@ export type ItemKind =
 	| "warning"
 	| "error"
 	| "raw"
-	| "command_output";
+	| "command_output"
+	/** Only in a workflow agent's record, never in a session's transcript. */
+	| "record_note";
 
 export interface MessageItem {
 	message_id?: string;
@@ -204,6 +206,14 @@ export interface PeerMessageItem {
 	observed_at?: string;
 }
 
+/** `projection.RecordNoteItem`: a remark on a place in a record. */
+export interface RecordNoteItem {
+	kind: RecordNoteKind;
+}
+
+/** Something too large to send, or where the agent's context was compacted. */
+export type RecordNoteKind = "omitted" | "compacted";
+
 export interface NoteItem {
 	content?: string;
 }
@@ -243,6 +253,7 @@ export interface PageItem {
 	error?: ErrorItem;
 	raw?: NoteItem;
 	command_output?: NoteItem;
+	record_note?: RecordNoteItem;
 }
 
 /** `projection.Page`. */

@@ -90,7 +90,7 @@ function caption(item: MediaItem, loaded: MediaMetadata | null): string {
 		: item.kind === "html"
 			? undefined
 			: item.dimensions;
-	if (item.kind === "image" && item.source.kind === "external") {
+	if (item.kind === "image" && item.source?.kind === "external") {
 		return formatExternalImageCaption(item.source.url, dimensions);
 	}
 	return formatMediaCaption(item.mime, item.size, {
@@ -119,6 +119,7 @@ async function saveItem(
 ): Promise<void> {
 	switch (item.kind) {
 		case "image":
+			if (!item.source) throw new Error("the image has not loaded");
 			await saveImage(queryClient, item.source, item.saveAs);
 			return;
 		case "video":
@@ -201,7 +202,7 @@ export function MediaViewer({ item, openInFiles, onClose }: MediaViewerProps) {
 	// Save would be a cross-origin `fetch`, which fails on every host that sends
 	// no CORS headers. Its own server is where to get it instead.
 	const externalUrl =
-		item.kind === "image" && item.source.kind === "external"
+		item.kind === "image" && item.source?.kind === "external"
 			? item.source.url
 			: null;
 
@@ -274,9 +275,10 @@ export function MediaViewer({ item, openInFiles, onClose }: MediaViewerProps) {
 							<button
 								type="button"
 								onClick={save}
+								disabled={item.kind === "image" && !item.source}
 								aria-label="Save"
 								title="Save"
-								className={headerButtonClass("lg")}
+								className={`${headerButtonClass("lg")} disabled:cursor-not-allowed disabled:opacity-50`}
 							>
 								<Download size={16} aria-hidden="true" />
 							</button>

@@ -37,6 +37,11 @@ strip, and in the composer before it is sent
 />
 ```
 
+An image opened before its bytes are to be had — one in a workflow agent's record
+([tool-call-ui.md](tool-call-ui.md#images)) — has `source: null`: the stage shows
+its spinner and Save is disabled until the host passes a source, or a `failure`,
+drawn as the image's failure card, with Retry only when it has an `onRetry`.
+
 A video is `kind: "video"` with an `origin` (what the stage asks a raw
 capability for) in place of `source`, the `dimensions` and `duration` the
 opener's player already knows, and an optional `handoff` (see

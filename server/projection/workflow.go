@@ -123,3 +123,23 @@ func runEnding(item *Item) (ending agent.WorkflowRunEnding, over bool) {
 	}
 	return agent.WorkflowRunFailed, true
 }
+
+// WorkflowAgent is agent index of the run toolUseID launched, as recorded, and
+// what the launch reported of the run: nil before its receipt. ok is false when
+// no record names the agent; run is still the launch's then.
+func (p *Projection) WorkflowAgent(toolUseID string, index int) (a agent.WorkflowAgent, run *agent.WorkflowReport, ok bool) {
+	launch, ok := p.item(toolUseID)
+	if !ok {
+		return agent.WorkflowAgent{}, nil, false
+	}
+	if launch.Result != nil {
+		run = launch.Result.Workflow
+	}
+	for _, i := range p.phases[toolUseID] {
+		agents := p.state.WorkflowPhases[i].Agents
+		if n, found := agent.FindWorkflowAgent(agents, index); found {
+			return agents[n], run, true
+		}
+	}
+	return agent.WorkflowAgent{}, run, false
+}

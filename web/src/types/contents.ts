@@ -33,7 +33,12 @@ export type Encoding = "text" | "http" | "none";
  * produces (`FileBlock.omitted`), which is the same statement about the same
  * kind of thing — one vocabulary rather than two that drift.
  */
-export type OmitReason = "too_large" | "binary" | "unavailable" | "not_fetched";
+export type OmitReason =
+	| "too_large"
+	| "binary"
+	| "unavailable"
+	| "not_fetched"
+	| "not_loaded";
 
 export interface Entry {
 	name: string;

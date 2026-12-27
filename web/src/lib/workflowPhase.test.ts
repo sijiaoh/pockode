@@ -108,7 +108,10 @@ describe("agentLine", () => {
 		["1 tool use", { state: "done", toolUses: 1 }],
 		["Done", { state: "done" }],
 		["Reused from an earlier run", { state: "done", cached: true }],
-		["4 tool uses · boom", { state: "failed", toolUses: 4, error: "boom" }],
+		[
+			"4 tool uses · boom",
+			{ state: "failed", toolUses: 4, error: "boom\nat line 2" },
+		],
 		["Attempt 2 · 1 tool use", { state: "running", attempt: 2, toolUses: 1 }],
 		[
 			"3 tool uses · Stopped with the workflow",

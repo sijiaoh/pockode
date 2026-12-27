@@ -730,6 +730,8 @@ an answer folded behind a chevron has not been shown. A block marked
 `not_fetched` is not that: nobody read it, so it is a pointer at a file rather
 than an answer, and it is drawn beside the result inside the body
 (`partitionFileBlocks`, [tool-call-ui.md](tool-call-ui.md#the-body-problems-2-and-3)).
+`not_loaded`, an image in a workflow agent's record, is in the strip and waits
+there for a press ([tool-call-ui.md](tool-call-ui.md#images)).
 The body keeps the prose — and opens whether or not there is any: a tool row's
 chevron is unconditional, because there is always at least the invocation to
 show ([tool-call-ui.md](tool-call-ui.md#the-row)).

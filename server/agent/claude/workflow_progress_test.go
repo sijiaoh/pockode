@@ -146,7 +146,7 @@ func TestWorkflowProgress_ToolIsNamedOnlyWhileCurrent(t *testing.T) {
 
 func TestWorkflowProgress_AgentFields(t *testing.T) {
 	events := parseTestTurnsWithTracker(t, launched(t), wfList(entrySlowDone, entryOutside,
-		`{"type":"workflow_agent","index":5,"label":"`+strings.Repeat("é", 300)+`","phaseIndex":3,"phaseTitle":"▸ child","state":"done","startedAt":1,"cached":true}`))
+		`{"type":"workflow_agent","index":5,"label":"`+strings.Repeat("é", 1300)+`","phaseIndex":3,"phaseTitle":"▸ child","state":"done","startedAt":1,"cached":true}`))
 	var phases []agent.WorkflowPhaseEvent
 	for _, ev := range events {
 		if p, ok := ev.(agent.WorkflowPhaseEvent); ok {
@@ -161,14 +161,14 @@ func TestWorkflowProgress_AgentFields(t *testing.T) {
 	if phases[0].Workflow != "inline-probe" || phases[0].ToolUseID != "toolu_wf" || phases[0].Phase != 1 {
 		t.Errorf("phase = %+v", phases[0])
 	}
-	if first.Label != "slow" || first.DurationMs != 13733 || *first.TotalTokens != 14601 || first.StartedAt.UnixMilli() != 1798383868096 || first.ToolName != "" || first.Attempt != 0 {
+	if first.Label != "slow" || first.DurationMs != 13733 || *first.TotalTokens != 14601 || first.StartedAt.UnixMilli() != 1798383868096 || first.ToolName != "" || first.AgentID != "a01" || first.ResultPreview != "done" || first.Attempt != 0 {
 		t.Errorf("a finished agent = %+v", first)
 	}
 	failed := phases[1].Agents[0]
 	if phases[1].Phase != 0 || phases[1].Title != "" {
 		t.Errorf("the agents outside any phase are filed as %+v", phases[1])
 	}
-	if failed.State != agent.WorkflowAgentFailed || failed.Error != "There's an issue with the selected model" || failed.Attempt != 2 {
+	if failed.State != agent.WorkflowAgentFailed || failed.Error != "There's an issue with the selected model\nsecond line" || failed.AgentID != "a04" || failed.Attempt != 2 {
 		t.Errorf("a failed agent = %+v", failed)
 	}
 	cached := phases[2].Agents[0]

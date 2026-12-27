@@ -1,5 +1,4 @@
 import type { AttachmentSource, FileBlock } from "../types/content";
-import type { OmitReason } from "../types/contents";
 import { formatBytes } from "./bytes";
 import {
 	formatMimeLabel,
@@ -112,6 +111,8 @@ function imageOrFile(file: FileBlock): string {
 export function attachmentName(file: FileBlock): string {
 	const named = namedFile(file);
 	if (named) return named;
+	// Its detail names the type, beside why it is not there.
+	if (file.omitted === "not_loaded") return "Image";
 	if (file.mime) return `${formatMimeLabel(file.mime)} ${imageOrFile(file)}`;
 	return "File";
 }
@@ -153,12 +154,24 @@ export function attachmentDetail(file: FileBlock): string {
 		.join(" · ");
 }
 
+/** `JPEG`, `412 KB`: what is known of an image before it is loaded. */
+export function typeAndSize(
+	file: Pick<Partial<FileBlock>, "mime" | "size">,
+): string[] {
+	return [
+		file.mime ? formatMimeLabel(file.mime) : "",
+		file.size ? formatBytes(file.size) : "",
+	].filter(Boolean);
+}
+
 /**
  * Why a block carries no content, in the few words a strip entry has room for.
  * The full wording belongs to the cards in `FileBody`, which is what the reader
  * gets on anything they can open.
  */
-export function omittedLabel(file: { omitted?: OmitReason }): string | null {
+export function omittedLabel(
+	file: Pick<FileBlock, "omitted"> & Partial<FileBlock>,
+): string | null {
 	switch (file.omitted) {
 		case "too_large":
 			return "Too large to preview";
@@ -178,6 +191,9 @@ export function omittedLabel(file: { omitted?: OmitReason }): string | null {
 		// reason never reaches the strip at all (`partitionFileBlocks`).
 		case "not_fetched":
 			return "Not fetched";
+		// An image in a workflow agent's record, described and not sent.
+		case "not_loaded":
+			return [...typeAndSize(file), "not shown"].join(" · ");
 		default:
 			return null;
 	}

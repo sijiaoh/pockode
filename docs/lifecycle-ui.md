@@ -675,8 +675,8 @@ scroll-and-highlight is a second set of edge cases.
 
 It is the only jump to a **permission card** on this strip; the other way the
 strip reaches into the transcript is the background row's task list, which goes
-to a task's row by its `tool_use_id`, to a workflow's phase card, or opens a
-subagent's transcript (below). The
+to a task's row by its `tool_use_id`, to a workflow's phase card, or opens the
+transcript of a subagent or a workflow's agent (below). The
 question row's action opens the answer panel instead, and the pending-question
 pill is deleted, because both existed to reach the place answering happened and
 answering does not happen in the transcript any more

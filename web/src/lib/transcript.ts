@@ -1119,6 +1119,12 @@ function freshItemPart(
 				markdown: peer.body !== undefined,
 			};
 		}
+		case "record_note": {
+			const note = item.record_note?.kind;
+			return note === "omitted" || note === "compacted"
+				? { id, type: "record_note", note }
+				: undefined;
+		}
 		case "warning":
 			return {
 				id,
@@ -1224,6 +1230,8 @@ function workflowAgent(
 		...(raw.cached ? { cached: true } : {}),
 		...(raw.ended_with_run ? { endedWithRun: raw.ended_with_run } : {}),
 		...(raw.error ? { error: raw.error } : {}),
+		...(raw.agent_id ? { agentId: raw.agent_id } : {}),
+		...(raw.result_preview ? { resultPreview: raw.result_preview } : {}),
 	};
 	cache.agents.set(raw, agent);
 	return agent;

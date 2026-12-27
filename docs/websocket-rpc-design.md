@@ -40,6 +40,7 @@ Method names use the `namespace.method` format with namespaces.
 | `session_view.*` | app | `ws/rpc_session_view.go` |
 | `file.*` | worktree | `ws/rpc_file.go` |
 | `attachment.*` | worktree | `ws/rpc_attachment.go` |
+| `workflow_agent.*` | worktree | `ws/rpc_workflow_agent.go` |
 | `git.*` | worktree | `ws/rpc_git.go` |
 | `fs.*` | worktree | `ws/rpc_fs.go` |
 | `shell.*` | worktree | `ws/rpc_shell.go` ([shell.md](shell.md#rpc-contract)) |

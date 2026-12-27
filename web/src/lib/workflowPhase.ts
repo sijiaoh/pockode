@@ -51,6 +51,17 @@ export function currentPhase(
 	);
 }
 
+/**
+ * Whether the agent's work can be asked for: it has started, and the id its
+ * record goes by was kept. The record may still be gone.
+ */
+export function hasAgentRecord(agent: WorkflowAgent): boolean {
+	return (
+		agent.agentId !== undefined &&
+		(agent.state === "running" || hasAgentEnded(agent))
+	);
+}
+
 export const isRunningAgent = (agent: WorkflowAgent) =>
 	agent.state === "running";
 
@@ -230,7 +241,7 @@ export function agentLine(agent: WorkflowAgent): AgentLine {
 					: {}),
 			};
 		case "failed":
-			return { lead, tail: agent.error ?? "Failed" };
+			return { lead, tail: agent.error?.split("\n", 1)[0] ?? "Failed" };
 		case "interrupted":
 			return {
 				lead,

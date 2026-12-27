@@ -43,19 +43,24 @@ func (h *rpcMethodHandler) handleAttachmentGet(ctx context.Context, conn *jsonrp
 		return
 	}
 
-	file, ok := h.readAttachment(ctx, conn, req, wt.DataDir, params.SessionID, params.ID)
+	file, ok := h.describeAttachment(ctx, conn, req, wt, params.SessionID, params.ID)
 	if !ok {
-		return
-	}
-	if !h.withImagePath(ctx, conn, req, file, func(sessionToken string) (string, error) {
-		return h.rawCapabilities.AttachmentImagePath(sessionToken, wt.Name, params.SessionID, params.ID)
-	}) {
 		return
 	}
 
 	if err := conn.Reply(ctx, req.ID, rpc.AttachmentGetResult{File: file}); err != nil {
 		h.log.Error("failed to send attachment get response", "error", err)
 	}
+}
+
+// describeAttachment is readAttachment for a session of wt, with where a raster
+// image's bytes are loaded from.
+func (h *rpcMethodHandler) describeAttachment(ctx context.Context, conn *jsonrpc2.Conn, req *jsonrpc2.Request, wt *worktree.Worktree, sessionID, id string) (*contents.FileContent, bool) {
+	file, ok := h.readAttachment(ctx, conn, req, wt.DataDir, sessionID, id)
+	ok = ok && h.withImagePath(ctx, conn, req, file, func(sessionToken string) (string, error) {
+		return h.rawCapabilities.AttachmentImagePath(sessionToken, wt.Name, sessionID, id)
+	})
+	return file, ok
 }
 
 // readAttachment resolves one attachment id inside one session's attachment

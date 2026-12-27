@@ -445,3 +445,21 @@ func fromCharacter(b []byte) []byte {
 	}
 	return b
 }
+
+// WorkflowAgent is how agent index of the workflow run toolUseID launched stands
+// now, while that run is live: ok is false once it has ended, when the session's
+// history says it.
+func (w *ChatMessagesWatcher) WorkflowAgent(sessionID, toolUseID string, index int) (a agent.WorkflowAgent, ok bool) {
+	w.sessionMu.RLock()
+	defer w.sessionMu.RUnlock()
+	st := w.streams[sessionID]
+	if st == nil || st.tools[toolUseID] == nil || st.tools[toolUseID].workflow == nil {
+		return agent.WorkflowAgent{}, false
+	}
+	agents := st.tools[toolUseID].workflow.agents
+	i, found := agent.FindWorkflowAgent(agents, index)
+	if !found {
+		return agent.WorkflowAgent{}, false
+	}
+	return agents[i], true
+}

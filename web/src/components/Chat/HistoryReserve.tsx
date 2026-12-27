@@ -4,7 +4,8 @@ interface Props {
 	ref?: Ref<HTMLDivElement>;
 	/** Why the last page failed; the reserve then offers a retry. */
 	error: string | null;
-	onRetry: () => void;
+	/** Absent when asking again cannot help. */
+	onRetry?: () => void;
 }
 
 /**
@@ -44,13 +45,15 @@ function HistoryReserve({ ref, error, onRetry }: Props) {
 						className="flex flex-wrap items-center justify-center gap-2 text-th-error text-xs"
 					>
 						<span>{error}</span>
-						<button
-							type="button"
-							onClick={onRetry}
-							className="touch-target rounded px-1 underline transition-colors hover:text-th-text-primary"
-						>
-							Retry
-						</button>
+						{onRetry && (
+							<button
+								type="button"
+								onClick={onRetry}
+								className="touch-target rounded px-1 underline transition-colors hover:text-th-text-primary"
+							>
+								Retry
+							</button>
+						)}
 					</div>
 				</div>
 			)}

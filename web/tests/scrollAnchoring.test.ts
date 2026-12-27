@@ -21,7 +21,7 @@ const DISABLES = [/\[overflow-anchor:/i, /overflowAnchor\s*:/];
 
 const ENTITLED = [
 	"web/src/components/Chat/MessageList.tsx",
-	"web/src/components/Chat/SubagentTranscript.tsx",
+	"web/src/components/Chat/TranscriptLevel.tsx",
 	"web/src/components/Shell/ShellHistory.tsx",
 ];
 

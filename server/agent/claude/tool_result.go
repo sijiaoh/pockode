@@ -3,11 +3,11 @@ package claude
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 
 	"github.com/pockode/server/agent"
-	"github.com/pockode/server/attachments"
 	"github.com/pockode/server/contents"
 )
 
@@ -25,6 +25,16 @@ type toolResultBlock struct {
 	// found rather than carrying content of their own.
 	ToolName string `json:"tool_name,omitempty"`
 }
+
+// imageStore is where the images of a tool result are kept: the session's
+// attachment store, or recordImages for a result in a workflow agent's record.
+type imageStore interface {
+	Put(data []byte, ext string) (string, error)
+}
+
+// errImageNotLoaded is an imageStore's answer for an image it does not keep,
+// beside what the image can be asked for by. It is described all the same.
+var errImageNotLoaded = errors.New("image not loaded")
 
 // toolResult is what one tool_result block says, in the two shapes
 // agent.ToolResultEvent accepts: prose alone, or ordered blocks.
@@ -44,7 +54,7 @@ type toolResult struct {
 // Anything not recognised is passed through as its own raw JSON rather than
 // dropped: a block type nobody has seen yet is then visible in the transcript,
 // where it can be reported, instead of vanishing.
-func parseToolResult(log *slog.Logger, store attachments.Store, content json.RawMessage) toolResult {
+func parseToolResult(log *slog.Logger, store imageStore, content json.RawMessage) toolResult {
 	// A result the CLI wrote as a plain JSON string is the common case and
 	// carries nothing but prose.
 	var text string
@@ -130,7 +140,7 @@ func parseToolResult(log *slog.Logger, store attachments.Store, content json.Raw
 // beside it: the block type is what the CLI is asserting, and reading the
 // answer off a string it also sends would turn a missing media_type into a
 // dropped image.
-func fileBlock(log *slog.Logger, store attachments.Store, elem toolResultBlock, isImage bool) *agent.FileBlock {
+func fileBlock(log *slog.Logger, store imageStore, elem toolResultBlock, isImage bool) *agent.FileBlock {
 	file := &agent.FileBlock{MIME: elem.Source.MediaType}
 
 	if elem.Source.Type != "base64" {
@@ -168,6 +178,10 @@ func fileBlock(log *slog.Logger, store attachments.Store, elem toolResultBlock, 
 	// No extension: the content arrived inline, with no file name to take one
 	// from, and everything the CLI encodes is a format sniffing can name.
 	id, err := store.Put(data, "")
+	if errors.Is(err, errImageNotLoaded) {
+		file.Omitted, file.RecordImage = contents.OmitNotLoaded, id
+		return file
+	}
 	if err != nil {
 		log.Warn("failed to store tool result attachment", "error", err, "mime", file.MIME)
 		file.Omitted = contents.OmitUnavailable

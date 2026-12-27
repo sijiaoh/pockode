@@ -798,6 +798,11 @@ func (h *rpcMethodHandler) Handle(ctx context.Context, conn *jsonrpc2.Conn, req 
 		h.handleInterrupt(ctx, conn, req, wt)
 	case "chat.permission_response":
 		h.handlePermissionResponse(ctx, conn, req, wt)
+	// workflow_agent namespace
+	case "workflow_agent.read":
+		h.handleWorkflowAgentRead(ctx, conn, req, wt)
+	case "workflow_agent.image":
+		h.handleWorkflowAgentImage(ctx, conn, req, wt)
 	// session namespace
 	case "session.create":
 		h.handleSessionCreate(ctx, conn, req, wt)
