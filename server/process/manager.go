@@ -82,7 +82,7 @@ type Manager struct {
 	// planSeedWait caps how long a new process's plan seed waits for the
 	// session's earlier processes to drain (see planSeed).
 	planSeedWait time.Duration
-	// handoverLapse is how long a turn an ending handed over to may go
+	// handoverLapse is how long a turn handed over to, or held open, may go
 	// without the agent showing it started on it (see watchHandover).
 	handoverLapse time.Duration
 	// agentCounts is how many of processes run each agent type, kept beside
@@ -233,8 +233,9 @@ type Process struct {
 	// opener is the id of the message that opened the turn now running, until
 	// the agent reports reading it; see dropsReadPoint. Guarded by mu.
 	opener string
-	// handover is the turn an ending handed over to, while the agent has not
-	// yet shown it started on it; see watchHandover. Guarded by mu.
+	// handover is the turn an ending handed over to, or one held open for its
+	// message, while the agent has not yet shown it started on it; see
+	// watchHandover. Guarded by mu.
 	handover handoverWatch
 	// pageCalls stamps a page tool's result with the page it stored.
 	pageCalls pageCalls
@@ -1983,6 +1984,12 @@ func (p *Process) inject(events ...agent.AgentEvent) {
 // may move the turn, it is usually recorded, and it is always broadcast.
 func (p *Process) handleEvent(ctx context.Context, log *slog.Logger, event agent.AgentEvent) {
 	if p.dropsReadPoint(event) {
+		// Passed over as a record, but proof all the same that the agent
+		// started on the message (watchHandover).
+		p.disarmHandover()
+		return
+	}
+	if p.holdsTurn(log, event) {
 		return
 	}
 	event = agent.ObserveAt(event, time.Now())

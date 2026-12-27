@@ -602,6 +602,17 @@ func (s *cliSession) takeNote() string {
 // message back: in the echo that is its read point, or in the list of a Stop
 // that discards it unread (see unreadMessages).
 func (s *cliSession) SendMessage(prompt agent.Prompt) error {
+	encode := func() ([]byte, error) { return s.encodeMessage(prompt) }
+	if err := s.unread.send(prompt.ID, encode, s.writeStdin); err != nil {
+		return err
+	}
+	s.thinking.messageSent(time.Now())
+	return nil
+}
+
+// encodeMessage is prompt as the line the CLI reads, with its attachments and
+// the note queued for it.
+func (s *cliSession) encodeMessage(prompt agent.Prompt) ([]byte, error) {
 	// Read before anything else is done with the prompt: a file that cannot be
 	// read fails the send, and the queued note must still be there for the
 	// prompt the user sends next.
@@ -610,7 +621,7 @@ func (s *cliSession) SendMessage(prompt agent.Prompt) error {
 	for _, a := range images {
 		data, err := os.ReadFile(a.Path)
 		if err != nil {
-			return fmt.Errorf("read attachment %q: %w", a.File.Name, err)
+			return nil, fmt.Errorf("read attachment %q: %w", a.File.Name, err)
 		}
 		content = append(content, inputBlock{
 			Type: "image",
@@ -642,14 +653,10 @@ func (s *cliSession) SendMessage(prompt agent.Prompt) error {
 	}
 	data, err := json.Marshal(msg)
 	if err != nil {
-		return fmt.Errorf("failed to marshal message: %w", err)
+		return nil, fmt.Errorf("failed to marshal message: %w", err)
 	}
 	s.log.Debug("sending prompt", "length", len(text), "images", len(images), "files", len(byPath))
-	if err := s.unread.send(prompt.ID, func() error { return s.writeStdin(data) }); err != nil {
-		return err
-	}
-	s.thinking.messageSent(time.Now())
-	return nil
+	return data, nil
 }
 
 // Limits on what goes to claude as image content, from the Anthropic API's
@@ -1019,7 +1026,7 @@ func streamOutput(ctx context.Context, log *slog.Logger, stdout io.Reader, event
 		for _, ev := range plans.observe(event, parsed) {
 			// Here, on the reader, so that every echo on stdout before this
 			// ending has already been taken off the unread set.
-			ev = queuedHandover(log, unread, ev)
+			ev = queuedHandover(log, unread, event, ev)
 			if !send(ev, arrived) {
 				return
 			}
@@ -1560,14 +1567,15 @@ type cliEvent struct {
 	// IsReplay marks a user frame as the CLI echoing a message back under
 	// --replay-user-messages rather than producing one; IsSynthetic and Origin
 	// say the message was not Pockode's. See readPoint, and peerMessage for the
-	// one kind of somebody else's message that is recorded.
+	// one kind of somebody else's message that is recorded. On a result, Origin
+	// says what the turn answered if not a message (answersNotification).
 	IsReplay    bool            `json:"isReplay,omitempty"`
 	IsSynthetic bool            `json:"isSynthetic,omitempty"`
 	Origin      json.RawMessage `json:"origin,omitempty"`
 }
 
-// hasOrigin reports whether a replay carried an origin. Kept raw: only its
-// presence matters here.
+// hasOrigin reports whether a frame carried an origin. Kept raw: for a replay
+// only its presence matters.
 func hasOrigin(origin json.RawMessage) bool {
 	return len(origin) > 0 && string(origin) != "null"
 }

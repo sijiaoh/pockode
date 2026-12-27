@@ -291,12 +291,14 @@ knows whether it opens a turn or joins one, so it carries no turn, and the
 `turn_started` naming it says which turn it opened. A message it does not name
 joined a turn already running. One that the *next* turn's `turn_started` names
 was queued behind the turn it joined, and a handover opened the next turn on it
-— nearly always; the one look-alike is in the comment on
-`projection.handsOver`. Which message the output *answers* is a separate
-relation, kept by [the read point](#the-read-point-message_ingested): Claude
-answers a message that reached it after its turn's last step only once that
-turn's result is out, and when the turn ended rather than parked, that
-message's read point is the next turn's first item.
+— nearly always; one look-alike is in the comment on `projection.handsOver`, and
+the other is a message whose own turn ended on an error that was not about it
+([code/agent-integration.md](code/agent-integration.md#a-result-ahead-of-the-message)).
+Which message the output *answers* is a separate relation, kept by
+[the read point](#the-read-point-message_ingested): Claude answers a message
+that reached it after its turn's last step only once that turn's result is out,
+and when the turn ended rather than parked, that message's read point is the
+next turn's first item.
 
 It moves nothing — the turn was opened by the input it records — and the client
 does not draw it.

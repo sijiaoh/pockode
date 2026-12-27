@@ -3,6 +3,7 @@ package claude
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -458,5 +459,211 @@ func TestSession_AMessageWithNoIDHoldsItsPlaceInTheQueue(t *testing.T) {
 	want := []agent.AgentEvent{agent.DoneEvent{}, agent.DoneEvent{NextMessageID: "msg-2"}}
 	if !agentEventsEqual(got, want) {
 		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// What claude 2.1.357 writes when it is resumed after its predecessor died
+// with background work running, before it reads the message it was sent: one
+// notification per lost task, then a single empty result answering them.
+const (
+	resumeLostTask     = `{"type":"system","subtype":"task_notification","task_id":"t1","tool_use_id":"toolu_1","status":"stopped","reason":"unfinished_at_resume"}` + "\n"
+	resumeLostTask2    = `{"type":"system","subtype":"task_notification","task_id":"t2","tool_use_id":"toolu_2","status":"stopped","reason":"unfinished_at_resume"}` + "\n"
+	resumeInit         = `{"type":"system","subtype":"init","session_id":"s"}` + "\n"
+	notificationResult = `{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","stop_reason":null,"origin":{"kind":"task-notification"}}` + "\n"
+	resumePreamble     = resumeLostTask + resumeInit + notificationResult + resumeInit
+	replyText          = `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"HI"}]},"session_id":"s","parent_tool_use_id":null}` + "\n"
+)
+
+// endings is the turn endings among events, in order.
+func endings(events []agent.AgentEvent) []agent.AgentEvent {
+	var out []agent.AgentEvent
+	for _, ev := range events {
+		switch ev.(type) {
+		case agent.DoneEvent, agent.ErrorEvent, agent.InterruptedEvent, agent.MessageDiscardedEvent:
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+func stopSession(t *testing.T, sess *cliSession) (requestID string) {
+	t.Helper()
+	if err := sess.SendInterrupt(); err != nil {
+		t.Fatalf("SendInterrupt: %v", err)
+	}
+	sess.pendingRequests.Range(func(k, _ any) bool { requestID = k.(string); return false })
+	return requestID
+}
+
+// The empty result a resumed CLI writes ahead of the message answers the lost
+// tasks, not the message: it names the message as what comes next, and the
+// message's own result is the one that ends its turn.
+func TestSession_AResumesEmptyResultIsNotTheMessagesEnding(t *testing.T) {
+	opener := agent.Prompt{Text: "go", ID: "msg-1"}
+	next := agent.DoneEvent{NextMessageID: "msg-1"}
+	reply := replayLine("msg-1", "go", "") + replyText + handoverDone
+	for _, tc := range []struct {
+		name    string
+		prompts []agent.Prompt
+		lines   string
+		want    []agent.AgentEvent
+	}{
+		{"one lost task", []agent.Prompt{opener}, resumePreamble + reply,
+			[]agent.AgentEvent{next, agent.DoneEvent{}}},
+		{"two lost tasks", []agent.Prompt{opener}, resumeLostTask + resumeLostTask2 + resumeInit + notificationResult + resumeInit + reply,
+			[]agent.AgentEvent{next, agent.DoneEvent{}}},
+		{"two messages answered together", []agent.Prompt{opener, {Text: "also", ID: "msg-2"}},
+			resumePreamble + replayLine("msg-1", "go", "") + replayLine("msg-2", "also", "") + replyText + handoverDone,
+			[]agent.AgentEvent{next, agent.DoneEvent{}}},
+		// Never echoed, so the ending lets it go as the opener it is.
+		{"the message fails", []agent.Prompt{opener}, resumePreamble + handoverError,
+			[]agent.AgentEvent{next, agent.ErrorEvent{Error: "API Error: 529 Overloaded"}}},
+		// A local command: num_turns 0 as well, but with no origin.
+		{"a local command", []agent.Prompt{{Text: "/context", ID: "msg-1"}},
+			resumePreamble + `{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"usage"}` + "\n",
+			[]agent.AgentEvent{next, agent.DoneEvent{}}},
+		{"the result is an error", []agent.Prompt{opener},
+			strings.Replace(notificationResult, `"is_error":false,"num_turns":0,"result":""`, `"is_error":true,"num_turns":0,"result":"boom"`, 1) + reply,
+			[]agent.AgentEvent{agent.ErrorEvent{Error: "boom", NextMessageID: "msg-1"}, agent.DoneEvent{}}},
+		{"no message was sent", nil, resumePreamble, []agent.AgentEvent{agent.DoneEvent{}}},
+		// A CLI that puts no origin on results cannot be told apart.
+		{"no origin", []agent.Prompt{opener}, strings.Replace(notificationResult, `,"origin":{"kind":"task-notification"}`, "", 1),
+			[]agent.AgentEvent{agent.DoneEvent{}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess := sentSession(t, tc.prompts...)
+			got := endings(runSessionStream(t, sess, tc.lines))
+			if !agentEventsEqual(got, tc.want) {
+				t.Errorf("got %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A message whose echo was lost is still let go by its own result, so one
+// notification after another cannot keep naming it.
+func TestSession_AnUnechoedMessageIsLetGoAfterANotificationsResult(t *testing.T) {
+	sess := sentSession(t, agent.Prompt{Text: "go", ID: "msg-1"})
+	got := endings(runSessionStream(t, sess, resumePreamble+handoverDone+notificationResult))
+	want := []agent.AgentEvent{agent.DoneEvent{NextMessageID: "msg-1"}, agent.DoneEvent{}, agent.DoneEvent{}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// A Stop reaching the CLI before it reads the message discards it, and the
+// empty result then comes with nothing left to hand over to: whichever side of
+// the acknowledgement it falls on, the turn ends (measured, claude 2.1.357).
+func TestSession_StopBeforeTheMessageIsReadOnAResume(t *testing.T) {
+	sess := sentSession(t, agent.Prompt{Text: "go", ID: "msg-1"})
+	ack := string(interruptAck(stopSession(t, sess), `["msg-1"]`)) + "\n"
+	got := endings(runSessionStream(t, sess, resumeLostTask+resumeInit+ack+notificationResult))
+	want := []agent.AgentEvent{agent.MessageDiscardedEvent{MessageID: "msg-1"}, agent.InterruptedEvent{}, agent.DoneEvent{}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// A Stop sent before the empty result was read here, but which the CLI took
+// after writing it. The result is none of the Stop's endings, so both are
+// still counted: a message sent between them is not the stopped turn's to let
+// go of, and the one queued behind it is still handed over to.
+func TestSession_AStopRacingTheEmptyResultKeepsItsEndings(t *testing.T) {
+	sess := sentSession(t, agent.Prompt{Text: "go", ID: "msg-1"})
+	ack := string(interruptAck(stopSession(t, sess), `[]`)) + "\n"
+	got := endings(runSessionStream(t, sess, resumePreamble+ack))
+
+	if err := sess.SendMessage(agent.Prompt{Text: "later", ID: "msg-2"}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	// The stopped message is echoed after all, on its way to being aborted.
+	rest := runSessionStream(t, sess, replayLine("msg-1", "go", "")+abortedResult+"\n"+replayLine("msg-2", "later", "")+handoverDone)
+
+	want := []agent.AgentEvent{agent.DoneEvent{NextMessageID: "msg-1"}, agent.InterruptedEvent{}}
+	if !agentEventsEqual(got, want) {
+		t.Errorf("around the stop: got %#v, want %#v", got, want)
+	}
+	want = []agent.AgentEvent{agent.InterruptedEvent{}, agent.MessageIngestedEvent{MessageID: "msg-2"}, agent.DoneEvent{}}
+	if !agentEventsEqual(rest, want) {
+		t.Errorf("after it: got %#v, want %#v", rest, want)
+	}
+}
+
+// A message is known to be on its way before its attachments are read, so a
+// result that comes in meanwhile is not taken for its ending, and a Stop, whose
+// endings are about what the CLI was given, does not let go of it.
+func TestUnreadMessages_WhatComesInWhileAMessageIsPrepared(t *testing.T) {
+	write := func([]byte) error { return nil }
+	for _, tc := range []struct {
+		name  string
+		while func(u *unreadMessages)
+	}{
+		{"a notification's result", func(u *unreadMessages) {
+			if next := u.handOver(testLogger(), true); next != "msg-1" {
+				t.Errorf("handed over to %q, want msg-1", next)
+			}
+		}},
+		{"a stop", func(u *unreadMessages) {
+			u.stopRequested()
+			u.stopped(testLogger())
+			u.stopped(testLogger())
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var u unreadMessages
+			if err := u.send("msg-1", func() ([]byte, error) { tc.while(&u); return nil, nil }, write); err != nil {
+				t.Fatalf("send: %v", err)
+			}
+			// Queued behind msg-1, so its ending goes on to this one.
+			if err := u.send("msg-2", func() ([]byte, error) { return nil, nil }, write); err != nil {
+				t.Fatalf("send: %v", err)
+			}
+			if !u.take("msg-1") {
+				t.Error("msg-1 was let go before the CLI had it")
+			}
+			if next := u.handOver(testLogger(), false); next != "msg-2" {
+				t.Errorf("handed over to %q, want msg-2", next)
+			}
+		})
+	}
+}
+
+// A message that cannot be sent is forgotten.
+func TestSession_AMessageThatCannotBeSentIsForgotten(t *testing.T) {
+	sess := sentSession(t)
+	missing := agent.Attachment{Path: t.TempDir() + "/gone.png", File: agent.FileBlock{Name: "gone.png", MIME: "image/png", Size: 1, Width: 1, Height: 1}}
+	if err := sess.SendMessage(agent.Prompt{Text: "look", ID: "msg-2", Attachments: []agent.Attachment{missing}}); err == nil {
+		t.Fatal("SendMessage succeeded, want the unreadable attachment's error")
+	}
+	if got := endings(runSessionStream(t, sess, notificationResult)); !agentEventsEqual(got, []agent.AgentEvent{agent.DoneEvent{}}) {
+		t.Errorf("got %#v, want nothing handed over to", got)
+	}
+}
+
+// A queued message whose turn ends while it is being prepared is what the CLI
+// was to go on to; when it then cannot be sent, the CLI is idle, and the next
+// message opens a turn of its own, whose failure lets go of it.
+func TestUnreadMessages_AMessageHandedOverToButNeverSentLeavesTheCLIIdle(t *testing.T) {
+	var u unreadMessages
+	ready := func() ([]byte, error) { return nil, nil }
+	write := func([]byte) error { return nil }
+	if err := u.send("msg-1", ready, write); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	u.take("msg-1")
+	err := u.send("msg-2", func() ([]byte, error) {
+		if next := u.handOver(testLogger(), false); next != "msg-2" {
+			t.Errorf("handed over to %q, want msg-2", next)
+		}
+		return nil, errors.New("unreadable attachment")
+	}, write)
+	if err == nil {
+		t.Fatal("send succeeded, want the attachment's error")
+	}
+	if err := u.send("msg-3", ready, write); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if next := u.handOver(testLogger(), false); next != "" {
+		t.Errorf("the failed turn handed over to %q, want nothing", next)
 	}
 }

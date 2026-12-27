@@ -253,10 +253,13 @@ behind a message of several MB blocked on a full pipe would stop draining the
 very stdout that write is waiting on. A second lock, which only senders take,
 is held across the write, so that the set keeps the order the CLI is given the
 messages in ([Handing Over to a Queued Message](#handing-over-to-a-queued-message)). An id is
-added before the write, so its echo cannot arrive first, and removed if the
-write fails. An echo of a message carrying images comes back with their base64
-and can be too long to buffer; it still gives its read point, read from the
-line's tail (*A line too large to buffer*, under [Graceful Degradation](#graceful-degradation)).
+added before the message's attachments are read and the message is written, so
+neither its echo nor a result that says nothing about it
+([A Result Ahead of the Message](#a-result-ahead-of-the-message)) can arrive
+first, and removed if either fails. An echo of a message carrying images comes
+back with their base64 and can be too long to buffer; it still gives its read
+point, read from the line's tail (*A line too large to buffer*, under
+[Graceful Degradation](#graceful-degradation)).
 
 Two rules are load-bearing and easy to lose:
 
@@ -2559,7 +2562,9 @@ it. The same holds once the turn
 is over: a task that outlives the wait's budget is recorded when it finishes and
 leaves the session idle, and only the model's reply to it starts a turn. A
 `background_lost` delivered when a session restarts cannot open a turn ahead of
-the prompt the process was started for, either.
+the prompt the process was started for, either; nor can the CLI's own report of
+the lost work end that prompt's turn
+([A Result Ahead of the Message](#a-result-ahead-of-the-message)).
 
 **Tracking what is live.** The only usable signal is `system` /
 `background_tasks_changed`, whose payload is every live task after the change.
@@ -2842,6 +2847,10 @@ After a process died with background work running, the next one reports that wor
 as `stopped` with `reason: "unfinished_at_resume"` and no `task_started` (same
 version, same two kinds of task). The new tracker does not know the task, so the
 frame is dropped, and `background_lost` stays the one record of that ending.
+Tasks a Stop ended are reported again the same way, without the `reason`, and
+dropped the same way: their `background_result` was recorded at the Stop. Either
+report is followed by a result of its own
+([A Result Ahead of the Message](#a-result-ahead-of-the-message)).
 
 Tracker entries are removed on `task_notification` **whether or not the frame
 produced anything** — the cleanup is deferred at the top of the handler, so the
@@ -4002,14 +4011,16 @@ What does *not* move it is as deliberate:
 - **The time a turn is over or parked.** An ending clears the main thread's
   start, and so does parking, so what follows begins from a message — Pockode's,
   or another agent's that the CLI opened the turn for — or from the result that
-  ends the wait. The one exception is a message sent after the
+  ends the wait. One exception is a message sent after the
   turn's last output that the ending had not answered — the CLI had finished
   before it arrived — which opens the next turn, so its send time is kept and
-  that turn counts as running. Not after Stop, which may have discarded it with
-  the turn; then the next message sent starts the clock. An
-  ending also forgets the calls the turn left unanswered (a web search's result
-  is not a tool result; Stop cuts calls off), except backgrounded ones whose
-  subagents run on.
+  that turn counts as running. The other is the message that opened the turn,
+  when the ending answered a notification ahead of it
+  ([A Result Ahead of the Message](#a-result-ahead-of-the-message)). Neither
+  holds after Stop, which may have discarded the message with the turn;
+  then the next message sent starts the clock. An ending also forgets the calls
+  the turn left unanswered (a web search's result is not a tool result; Stop
+  cuts calls off), except backgrounded ones whose subagents run on.
 
 A thinking with no start to measure from is recorded without a duration, never
 with one guessed.
@@ -4787,7 +4798,9 @@ The parts, in the order an ending passes through them:
   else that turn says, so one still unread at that turn's ending is never coming:
   the turn failed before it reached the model (a 529, an auth failure, a usage
   limit), or the echo was lost. The ending lets it go rather than hand over to
-  the message the turn just failed on, so a stale id costs one turn at most. A
+  the message the turn just failed on, so a stale id costs one turn at most. The
+  exception is a result that was not about the message at all
+  ([A Result Ahead of the Message](#a-result-ahead-of-the-message)). A
   Stop ends a turn twice ([Turn Identity](#turn-identity)), and both endings let
   go only of what was sent before the Stop. How `unreadMessages` tells these
   apart (`opensTurn`, `busy`, the Stop's mark) is in its comments.
@@ -4829,6 +4842,43 @@ left of the race — an event proving work reduced at the very moment the lapse
 fires — is in the comment on `handoverLapsed`. Its worst case is how such output
 was read before handovers: the turn ends as failed and the output opens a turn of
 its own.
+
+#### A Result Ahead of the Message
+
+A Claude process resumed after its predecessor left background tasks unfinished,
+or had them ended by a Stop, reports those tasks before it reads the message it
+was started for: a `task_notification` for each, then a single empty `result`
+for all of them, then the message's echo and the reply (measured on claude
+2.1.357). Read as the turn's ending, that result reports the turn finished
+before its reply. The session goes idle with the agent at work, Stop disappears,
+and a work item whose agent takes longer than the settle delay to say anything
+is nudged while it is answering.
+
+**What tells it apart is `origin.kind: "task-notification"` on the result**
+(`claude.answersNotification`). Neither of the more obvious marks works:
+`num_turns: 0` is also what a local command such as `/context` ends with, and
+the notifications' `reason: "unfinished_at_resume"` is absent after a Stop. A
+CLI that writes the result without an `origin` cannot be told apart, and its
+turn still ends early.
+
+**Such a result says nothing about a message still unread**, so the adapter
+keeps the turn's opening message and names it as `NextMessageID`. It does not
+drop the result: with nothing unread it is an ordinary ending, which is how a
+turn the CLI started on a finished task ends. After a Stop that discarded the
+message it is also the only result that comes, and must not hold anything open.
+
+**A `done` that names its own turn's opener holds the turn**
+(`process.Process.holdsTurn`). It is neither recorded nor reduced, and the turn
+stays open for the reply. Handing over instead would also keep the session
+running, but leave an empty `done` and a second turn on the same message in the
+history. An error has something to tell the user, so it is recorded and does
+hand over; the new turn then names the message that opened the one before, and
+gets no read point, since the message is still an opener. No such error has been
+seen from the CLI.
+
+A held turn rests on the same belief as a handover, that the CLI holds the
+message unread, so the same lapse watches it. The opener's echo ends the watch
+even though it writes no record.
 
 #### Settling
 

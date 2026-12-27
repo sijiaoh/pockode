@@ -294,6 +294,15 @@ func TestThinkingClock_Duration(t *testing.T) {
 			},
 			want: []int64{2000, 0},
 		},
+		{
+			name: "a done that goes on to the message leaves its quiet running",
+			steps: []clockStep{
+				{at: 0, sent: true},
+				{at: 1 * time.Second, event: agent.DoneEvent{NextMessageID: "msg-1"}},
+				{at: 5 * time.Second, event: agent.ThinkingEvent{}},
+			},
+			want: []int64{5000},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
