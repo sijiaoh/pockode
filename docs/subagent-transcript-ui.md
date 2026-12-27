@@ -24,6 +24,12 @@ phone no inline nesting reads well; a view of its own is the honest answer.
 The inline Process stays exactly as it is. This is a second way to read the same
 children, offered beside it, never instead of it.
 
+**A Claude workflow's agent opens in this same layer.** Everything here holds
+for it except where its content comes from and what follows from that: it is
+read in parts from a record on disk, not from the loaded chat. Only the
+differences are written down, in
+[tool-call-ui.md](tool-call-ui.md#a-workflow-agents-transcript).
+
 ## Words
 
 - **The layer** — the whole thing this document describes.
@@ -181,7 +187,8 @@ lines up with the rows at every width while its hairline runs edge to edge.
 - **The last crumb is the shown subagent**: `text-th-text-primary font-medium`,
   not a button, `aria-current="page"`, with the `Bot` mark before it (`size-3`,
   the row's own mark, `aria-hidden`) — the one place in the header that says
-  *this is a subagent*, as the mark does on its row.
+  *this is a subagent*, as the mark does on its row. A name that is cut there can
+  be [unfolded](tool-call-ui.md#its-header).
 - **Every earlier crumb is a button** in `text-th-text-secondary` (underlined on
   hover with a fine pointer, with a `touch-target` hit area) that goes up to
   that level: `Explore` pops every level above Explore's, `Chat` closes the

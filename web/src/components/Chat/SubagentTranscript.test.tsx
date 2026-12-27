@@ -18,10 +18,8 @@ import type {
 	Message,
 	ToolRun,
 } from "../../types/message";
-import {
-	SubagentTranscript,
-	type SubagentTranscriptHandle,
-} from "./SubagentTranscript";
+import { SubagentTranscript } from "./SubagentTranscript";
+import type { SubagentTranscriptHandle } from "./TranscriptLevel";
 
 type History = ReturnType<typeof createMemoryHistory>;
 

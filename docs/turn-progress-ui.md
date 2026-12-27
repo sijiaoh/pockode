@@ -887,7 +887,7 @@ The strip is drawn by `ChatPanel`, outside the transcript, so it cannot read
 `ToolJumpContext`, which `MessageList` provides only inside its own list. It
 reaches the jump the way the permission row does, through `MessageListHandle`:
 `jumpToCall(toolUseId)` beside `jumpToRequest`, and `jumpToPhase` for a
-workflow's agents; a subagent's transcript is
+workflow's phase card; the transcript of a subagent or a workflow's agent is
 opened through the same opener the chat provides, which `ChatPanel` owns. The jump
 honours the strip's `jumpDisabled` like the permission row's jump, for the same
 reason: the jump closes the answer panel on its way. That close-then-jump step

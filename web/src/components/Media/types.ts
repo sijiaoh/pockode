@@ -16,7 +16,13 @@ export interface ImageMediaItem {
 	saveAs: string;
 	mime: string;
 	size: number;
-	source: ImageSource;
+	/** Null while the image is on its way, or once it could not be had. */
+	source: ImageSource | null;
+	/**
+	 * Why there is no source and none is coming. No reason for bytes that are not
+	 * a picture; no `onRetry` where trying again cannot help.
+	 */
+	failure?: { reason?: string; onRetry?: () => void };
 	/** What the bytes will decode to, when something already knows. */
 	dimensions?: ImageDimensions;
 }

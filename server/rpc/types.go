@@ -1295,6 +1295,114 @@ type ChatMessagesHistoryResult struct {
 	ServerTime time.Time `json:"server_time"`
 }
 
+// WorkflowAgentReadParams asks for one part of the record the CLI keeps of a
+// workflow agent's work: with neither cursor the newest, with one of them what
+// comes before or after it. The agent is named by what the client has of it, and
+// which file that is is the server's to say.
+type WorkflowAgentReadParams struct {
+	SessionID string `json:"session_id"`
+	// ToolUseID is the call that launched the run, and Index the agent in it
+	// (agent.WorkflowAgent.Index).
+	ToolUseID string `json:"tool_use_id"`
+	Index     int    `json:"index"`
+	// RecordID is the record the cursor is from, and goes with every cursor: an
+	// agent tried again may go on in another record, where it means nothing.
+	RecordID string `json:"record_id,omitempty"`
+	// Before and After are cursors the server handed out. At most one is set.
+	Before *int64 `json:"before,omitempty"`
+	After  *int64 `json:"after,omitempty"`
+	// Limit is in messages of the record; zero is 50, and more than 200 is 200.
+	// It is a guide: a part can hold more, so as not to part a call from its
+	// result, or fewer.
+	Limit int `json:"limit,omitempty"`
+}
+
+// WorkflowAgentRecordStatus says whether there was something to read, and why
+// not.
+type WorkflowAgentRecordStatus string
+
+const (
+	WorkflowAgentRecordOK WorkflowAgentRecordStatus = "ok"
+	// WorkflowAgentRecordPending is an agent at work with nothing written yet.
+	WorkflowAgentRecordPending WorkflowAgentRecordStatus = "pending"
+	// WorkflowAgentRecordEmpty is an agent that ended with nothing written.
+	WorkflowAgentRecordEmpty WorkflowAgentRecordStatus = "empty"
+	// WorkflowAgentRecordNone is an agent no record can be named for: it has not
+	// started, it was recorded before Pockode kept agents' ids, or the receipt
+	// that says where its run keeps them was never recorded.
+	WorkflowAgentRecordNone WorkflowAgentRecordStatus = "none"
+	// WorkflowAgentRecordGone is a record that is not on this machine any more,
+	// also when it went away while the agent runs and the client follows it.
+	WorkflowAgentRecordGone WorkflowAgentRecordStatus = "gone"
+	// WorkflowAgentRecordUnknownFormat is a record with lines, none of which
+	// this version can read.
+	WorkflowAgentRecordUnknownFormat WorkflowAgentRecordStatus = "unknown_format"
+	// WorkflowAgentRecordUnreadable is a file that could not be read, or that
+	// was refused; Reason says which.
+	WorkflowAgentRecordUnreadable WorkflowAgentRecordStatus = "unreadable"
+	// WorkflowAgentRecordSuperseded is a cursor from another record than the one
+	// the agent has now, which RecordID names.
+	WorkflowAgentRecordSuperseded WorkflowAgentRecordStatus = "superseded"
+	// WorkflowAgentRecordNotImage is what was asked for as an image and holds
+	// something else. Only workflow_agent.image answers it.
+	WorkflowAgentRecordNotImage WorkflowAgentRecordStatus = "not_image"
+)
+
+// WorkflowAgentReadResult is one part of a workflow agent's record.
+type WorkflowAgentReadResult struct {
+	Status WorkflowAgentRecordStatus `json:"status"`
+	// Reason is why, for an unreadable record.
+	Reason string `json:"reason,omitempty"`
+	// RecordID is the record this is from (agent.WorkflowAgent.AgentID).
+	RecordID string `json:"record_id,omitempty"`
+	// Ended says the agent had been reported ended before the record was read.
+	// Nothing more is to come once HasNewer is false, but for the agent's last
+	// line: the CLI writes that a moment after its report, so a client that saw
+	// the agent at work reads once more half a second later.
+	Ended bool `json:"ended,omitempty"`
+	// Items are oldest first, with ids that are the record's own: they grow along
+	// it, and an item that comes again replaces the one of its id. None has a
+	// seq. Never null.
+	Items []projection.PageItem `json:"items"`
+	// Prompt is what the agent was asked, sent with the part that has the
+	// record's beginning.
+	Prompt string `json:"prompt,omitempty"`
+	// HasMore says there is something older, and Before is the cursor for it.
+	// Not set in the answer to After, which says nothing about older parts.
+	HasMore bool   `json:"has_more,omitempty"`
+	Before  *int64 `json:"before,omitempty"`
+	// After is the cursor for what comes next, and HasNewer says some of it is
+	// there already. Not set in the answer to Before.
+	After    *int64 `json:"after,omitempty"`
+	HasNewer bool   `json:"has_newer,omitempty"`
+	// ServerTime follows ChatMessagesSubscribeResult.ServerTime.
+	ServerTime time.Time `json:"server_time"`
+}
+
+// WorkflowAgentImageParams asks for one image of a workflow agent's record,
+// which workflow_agent.read describes and does not send.
+type WorkflowAgentImageParams struct {
+	SessionID string `json:"session_id"`
+	// ToolUseID and Index name the agent as in WorkflowAgentReadParams.
+	ToolUseID string `json:"tool_use_id"`
+	Index     int    `json:"index"`
+	// RecordID is the record the image was described in, and Image its name
+	// there (agent.FileBlock.RecordImage).
+	RecordID string `json:"record_id"`
+	Image    string `json:"image"`
+}
+
+// WorkflowAgentImageResult is one image, by now an attachment of the session:
+// File is what attachment.get answers for AttachmentID. Both are set only with
+// WorkflowAgentRecordOK.
+type WorkflowAgentImageResult struct {
+	Status WorkflowAgentRecordStatus `json:"status"`
+	// Reason is why, for an unreadable record.
+	Reason       string                `json:"reason,omitempty"`
+	AttachmentID string                `json:"attachment_id,omitempty"`
+	File         *contents.FileContent `json:"file,omitempty"`
+}
+
 // Worktree namespace
 
 type WorktreeInfo struct {

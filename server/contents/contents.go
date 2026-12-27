@@ -132,6 +132,10 @@ const (
 	// OmitUnavailable, which is a failure; this is a choice, and the path beside
 	// it is how the content can still be reached.
 	OmitNotFetched OmitReason = "not_fetched"
+	// OmitNotLoaded means the content is an image in a workflow agent's record
+	// (workflow_agent.read), described there and not sent with it: images are
+	// nearly all of such a record's bytes.
+	OmitNotLoaded OmitReason = "not_loaded"
 )
 
 type Entry struct {

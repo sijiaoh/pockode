@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { useTurnOverview } from "../../hooks/useTurnOverview";
@@ -15,6 +15,7 @@ import MessageList from "./MessageList";
 import {
 	type OpenSubagentTranscript,
 	SubagentTranscriptContext,
+	WorkflowRecordsContext,
 } from "./subagentTranscriptContext";
 import { IDLE_TAIL } from "./turnTailContext";
 
@@ -99,9 +100,11 @@ function Transcript({
 		),
 	};
 	return (
-		<SubagentTranscriptContext value={openTranscript}>
-			<MessageList sessionId="s" messages={messages} tail={tail} />
-		</SubagentTranscriptContext>
+		<WorkflowRecordsContext value={openTranscript !== null}>
+			<SubagentTranscriptContext value={openTranscript}>
+				<MessageList sessionId="s" messages={messages} tail={tail} />
+			</SubagentTranscriptContext>
+		</WorkflowRecordsContext>
 	);
 }
 
@@ -826,6 +829,49 @@ describe("a workflow's agents", () => {
 		await user.click(entry(/^15 more/));
 		expect(card("Verify")).toHaveClass("jump-highlight");
 		expect(card("Verify")).toHaveFocus();
+	});
+
+	it("open their transcript once their work is recorded, whoever has the place by the end of the press", () => {
+		const open = vi.fn();
+		const messages = (labels: string[]): Message[] => [
+			reply("m", [
+				launch,
+				{
+					type: "workflow_phase",
+					id: "part-wf-1",
+					phase: {
+						launchId: "wf",
+						index: 1,
+						title: "Scan",
+						workflow: "review-changes",
+						agents: labels.map((label, index) => ({
+							index,
+							label,
+							agentId: `a${index}`,
+							state: index < labels.length - 5 ? "done" : "running",
+						})),
+					},
+				},
+			]),
+		];
+		const draw = (labels: string[]) => (
+			<Transcript
+				messages={messages(labels)}
+				phase="running"
+				openTranscript={open}
+			/>
+		);
+		const { rerender } = render(draw(["a", "b", "c", "d", "e"]));
+		fireEvent.click(statusLine());
+		const first = entry(/^a, .*open its transcript$/);
+		fireEvent.click(first);
+		expect(open).toHaveBeenLastCalledWith("workflow_agent:wf:1:0", first);
+
+		fireEvent.pointerDown(first);
+		rerender(draw(["a", "b", "c", "d", "e", "f"]));
+		expect(first).toHaveAccessibleName(/^f, /);
+		fireEvent.click(first, { detail: 1 });
+		expect(open).toHaveBeenLastCalledWith("workflow_agent:wf:1:0", first);
 	});
 
 	// A press that lands late still finds a button, and the same card.

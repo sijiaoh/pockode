@@ -1,5 +1,10 @@
 import type { AppAuthCredentialParams } from "../lib/loginTicket";
-import type { ChatPage, ChatStreams, ChatUpdate } from "./chatItems";
+import type {
+	ChatPage,
+	ChatStreams,
+	ChatUpdate,
+	RecordNoteKind,
+} from "./chatItems";
 import type { ContentBlock, FileBlock } from "./content";
 import type { AgentType } from "./settings";
 import type * as Wire from "./wire.generated";
@@ -552,6 +557,11 @@ export interface WorkflowAgent {
 	index: number;
 	label: string;
 	/**
+	 * Names the CLI's record of its work, which can be opened with one
+	 * (`workflow_agent.read`). A later try may have another.
+	 */
+	agentId?: string;
+	/**
 	 * Absent while only its name is known: the run goes on and its progress has
 	 * not arrived.
 	 */
@@ -574,8 +584,10 @@ export interface WorkflowAgent {
 	 * CLI left out of its final list.
 	 */
 	endedWithRun?: Wire.WorkflowRunEnding;
-	/** The first line of its own failure. */
+	/** Its own failure, which can be several lines. */
 	error?: string;
+	/** The beginning of what it returned, for when its record cannot be read. */
+	resultPreview?: string;
 }
 
 /**
@@ -636,6 +648,8 @@ export type ContentPart = { id: string } & (
 			parentToolUseId?: string;
 	  }
 	| { type: "workflow_phase"; phase: WorkflowPhase }
+	/** Only in a workflow agent's record: what is not there, and why. */
+	| { type: "record_note"; note: RecordNoteKind }
 	| { type: "system"; content: string }
 	| {
 			type: "warning";

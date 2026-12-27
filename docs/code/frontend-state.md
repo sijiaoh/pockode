@@ -1090,6 +1090,15 @@ does not name keeps its identity: only the phases with a changed agent are
 rebuilt, the launching call's row is not, and an unchanged agent is the same
 object, which is what its memoized row compares.
 
+An opened agent's work is not in that store. It is read from the CLI's record
+([agent-integration.md](agent-integration.md#reading-a-workflow-agents-record))
+into a `ChatItems` of its own, held by the open level (`WorkflowAgentRecord`,
+`web/src/lib/workflowAgentRecord.ts`) and dropped with it: the record can be large,
+and its items' ids and cursors mean nothing in the session's history. The items
+are the chat's shape, so paging, replacing by id and `buildTranscript` are the
+chat's own code. The level's header still comes from the live agent, so its state
+has one source whether or not the record can be read.
+
 #### Times on a run
 
 A run's times are not live state: `startedAt` and `endedAt` are the item's

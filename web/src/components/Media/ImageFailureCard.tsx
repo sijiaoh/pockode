@@ -13,7 +13,8 @@ interface Props {
 	 * and reports no type or size: the host is all there is to say.
 	 */
 	host?: string;
-	onRetry: () => void;
+	/** Absent where trying again cannot help. */
+	onRetry?: () => void;
 }
 
 /**
@@ -34,7 +35,7 @@ export function ImageFailureCard({
 				iconClassName="text-th-error"
 				title="Couldn't load image"
 				description={`${host} didn't send an image the browser could show.`}
-				action={{ label: "Retry", onClick: onRetry }}
+				action={onRetry && { label: "Retry", onClick: onRetry }}
 			/>
 		);
 	}
@@ -50,7 +51,7 @@ export function ImageFailureCard({
 				{ label: "Type", value: getMimeType(mime) },
 				{ label: "Size", value: formatBytes(size) },
 			]}
-			action={{ label: "Retry", onClick: onRetry }}
+			action={onRetry && { label: "Retry", onClick: onRetry }}
 		/>
 	);
 }

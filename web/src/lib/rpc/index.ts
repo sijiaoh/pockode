@@ -69,4 +69,8 @@ export {
 	shellRefusedReason,
 } from "./shell";
 export { createWorkActions, type WorkActions } from "./work";
+export {
+	createWorkflowAgentActions,
+	type WorkflowAgentActions,
+} from "./workflowAgent";
 export { createWorktreeActions, type WorktreeActions } from "./worktree";

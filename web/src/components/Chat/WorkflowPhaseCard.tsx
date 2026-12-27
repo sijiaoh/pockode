@@ -1,7 +1,17 @@
-import { Fragment, memo, useLayoutEffect, useMemo, useRef } from "react";
+import { Maximize2 } from "lucide-react";
+import {
+	Fragment,
+	memo,
+	useContext,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+} from "react";
+import { workflowAgentKey } from "../../lib/transcriptLevels";
 import {
 	agentCounts,
 	agentLine,
+	hasAgentRecord,
 	listedAgents,
 	phaseKey,
 	phaseProgress,
@@ -9,6 +19,12 @@ import {
 import type { WorkflowAgent, WorkflowPhase } from "../../types/message";
 import { anchorCandidateProps } from "./scrollAnchor";
 import { useIsCompact } from "./stepWindowContext";
+import {
+	SUBAGENT_OPENER_ATTR,
+	useOpenSubagentTranscript,
+	useOpenWorkflowAgent,
+	WorkflowRecordsContext,
+} from "./subagentTranscriptContext";
 import {
 	AgentStatusGlyph,
 	ElapsedCounter,
@@ -82,9 +98,13 @@ function AgentLineContent({ agent }: { agent: WorkflowAgent }) {
 /**
  * One agent's row in the parts a row takes, as `subagentHeader` gives a
  * subagent's. `detail` is where the agent belongs, for a row drawn away from a
- * header that says so.
+ * header that says so; `live` hides the second line from a screen reader while
+ * it moves, for a row whose accessible name has to keep still.
  */
-export function workflowAgentHeader(agent: WorkflowAgent, detail = "") {
+export function workflowAgentHeader(
+	agent: WorkflowAgent,
+	{ detail = "", live = false }: { detail?: string; live?: boolean } = {},
+) {
 	const failed = agent.state === "failed";
 	return {
 		failed,
@@ -106,26 +126,28 @@ export function workflowAgentHeader(agent: WorkflowAgent, detail = "") {
 			error: failed,
 		},
 		secondLine: {
-			// Exposed while it moves too: the row is no button, so there is no
-			// accessible name to keep still.
 			richSecondLine: {
 				content: <AgentLineContent agent={agent} />,
-				live: false,
+				live: live && agent.state === "running",
 			},
 		},
 	};
 }
 
 /**
- * The name of a list entry standing for an agent, which goes to its phase:
- * starting with the visible words (WCAG 2.5.3), as a subagent's entry is named.
+ * The name of a list entry standing for an agent, which opens its transcript
+ * or goes to its phase: starting with the visible words (WCAG 2.5.3), as a
+ * subagent's entry is named.
  */
-export function agentEntryLabel(agent: WorkflowAgent, detail: string): string {
+export function agentEntryLabel(
+	agent: WorkflowAgent,
+	detail: string,
+	opens: boolean,
+): string {
 	const glyph = (agent.state && GLYPHS[agent.state]) ?? "queued";
 	const status = glyph === "queued" ? glyph : toolStatusWord(glyph);
-	return [agent.label, detail, status, "go to its phase"]
-		.filter(Boolean)
-		.join(", ");
+	const does = opens ? "open its transcript" : "go to its phase";
+	return [agent.label, detail, status, does].filter(Boolean).join(", ");
 }
 
 /** The same for the running agents of a phase that have no entry. */
@@ -138,28 +160,62 @@ export function phaseLabel(phase: WorkflowPhase): string {
 	return [phase.title, phase.workflow].filter(Boolean).join(" · ");
 }
 
+const OPENS = (
+	<Maximize2
+		aria-hidden
+		className="mt-0.5 size-3 shrink-0 text-th-text-muted"
+	/>
+);
+
 /**
  * An agent of a workflow, two lines in every state so that it never changes
- * height. Memoized: a phase can hold hundreds, and an update names a few.
+ * height. Memoized: a phase can hold hundreds, and an update names a few. One
+ * whose work can be opened is a button in the same box, led by a ⤢ and not a
+ * chevron: it opens in a layer, and nothing unfolds here.
  */
 const WorkflowAgentRow = memo(function WorkflowAgentRow({
 	agent,
+	levelId,
 	detail,
 }: {
 	agent: WorkflowAgent;
+	/** What its transcript is opened by. */
+	levelId: string;
 	detail?: string;
 }) {
-	const { failed, glyph, firstLine, secondLine } = workflowAgentHeader(
-		agent,
+	const open = useOpenWorkflowAgent(agent);
+	const { failed, glyph, firstLine, secondLine } = workflowAgentHeader(agent, {
 		detail,
-	);
-	return (
-		<StaticRow glyph={glyph} error={failed}>
+		live: open !== null,
+	});
+	const lines = (
+		<>
 			<span className="flex items-baseline gap-1.5">
 				<ToolRowFirstLine {...firstLine} />
 			</span>
 			<ToolRowSecondLine {...secondLine} />
-		</StaticRow>
+		</>
+	);
+	if (!open) {
+		return (
+			<StaticRow glyph={glyph} error={failed}>
+				{lines}
+			</StaticRow>
+		);
+	}
+	return (
+		<RowButton
+			expanded={false}
+			toggleable={false}
+			lead={OPENS}
+			onToggle={(event) => open(levelId, event.currentTarget)}
+			glyph={glyph}
+			error={failed}
+			data={{ [SUBAGENT_OPENER_ATTR]: levelId }}
+		>
+			{lines}
+			<span className="sr-only">, open its transcript</span>
+		</RowButton>
 	);
 });
 
@@ -251,6 +307,8 @@ export function WorkflowPhaseCard({ phase }: { phase: WorkflowPhase }) {
 		setUnfolded(count);
 	};
 
+	const canOpen = useOpenSubagentTranscript() !== null;
+	const opens = useContext(WorkflowRecordsContext) && canOpen;
 	const alone = agents.length === 1;
 	return (
 		// biome-ignore lint/a11y/useSemanticElements: a card of agents, not form controls a fieldset would group
@@ -294,13 +352,15 @@ export function WorkflowPhaseCard({ phase }: { phase: WorkflowPhase }) {
 				{listed.map((agent) => (
 					<li
 						key={agent.index}
-						tabIndex={-1}
+						// A jump focuses the row: its button when it is one, else this.
+						tabIndex={opens && hasAgentRecord(agent) ? undefined : -1}
 						data-workflow-agent={agent.index}
 						{...anchorCandidateProps}
 						className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset"
 					>
 						<WorkflowAgentRow
 							agent={agent}
+							levelId={workflowAgentKey(phase, agent)}
 							detail={alone ? phaseLabel(phase) : undefined}
 						/>
 					</li>

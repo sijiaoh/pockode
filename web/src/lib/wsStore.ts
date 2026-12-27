@@ -125,6 +125,7 @@ import {
 	createSettingsActions,
 	createShellActions,
 	createWorkActions,
+	createWorkflowAgentActions,
 	createWorktreeActions,
 	type FileActions,
 	type GitActions,
@@ -138,6 +139,7 @@ import {
 	type SettingsActions,
 	type ShellActions,
 	type WorkActions,
+	type WorkflowAgentActions,
 	type WorktreeActions,
 } from "./rpc";
 import {
@@ -399,6 +401,7 @@ type RPCActions = ConnectionActions &
 	HtmlPageActions &
 	WatchActions &
 	WorkActions &
+	WorkflowAgentActions &
 	WorktreeActions;
 
 interface WSState {
@@ -1230,6 +1233,7 @@ const fileActions = createFileActions(getClient);
 const htmlPageActions = createHtmlPageActions(getClient);
 const gitActions = createGitActions(getClient, getCommitDraftClient);
 const workActions = createWorkActions(getClient, getAgentStartClient);
+const workflowAgentActions = createWorkflowAgentActions(getClient);
 const worktreeRpcActions = createWorktreeActions(getClient);
 
 // Listener for worktree deleted notification
@@ -2083,6 +2087,7 @@ export const useWSStore = create<WSState>((set, get) => ({
 		...gitActions,
 		...htmlPageActions,
 		...workActions,
+		...workflowAgentActions,
 		...worktreeRpcActions,
 	},
 }));

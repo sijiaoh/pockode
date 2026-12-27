@@ -11,13 +11,16 @@ import (
 	"github.com/pockode/server/agent"
 )
 
-// Limits on the text kept of an agent, in characters. A row shows one line of
-// each, and a run can have a thousand agents, all of which a subscriber
-// arriving mid-run is sent.
+// Limits on the text kept of an agent, in characters: a run can have a thousand
+// agents, all of which a subscriber arriving mid-run is sent. A row shows one
+// line of each; the label, the error and the result are whole only in the
+// agent's transcript, which shows them from here. The CLI has cut the result
+// already (the longest measured was 401 characters).
 const (
-	maxAgentLabel       = 200
-	maxAgentToolSummary = 160
-	maxAgentError       = 300
+	maxAgentLabel         = 1000
+	maxAgentToolSummary   = 160
+	maxAgentError         = 2000
+	maxAgentResultPreview = 1000
 )
 
 // The entry types of a workflow_progress list, and the states of an agent in it.
@@ -41,6 +44,7 @@ type workflowProgressEntry struct {
 	Title string `json:"title"`
 
 	Label      string `json:"label"`
+	AgentID    string `json:"agentId"`
 	PhaseIndex int    `json:"phaseIndex"`
 	PhaseTitle string `json:"phaseTitle"`
 	State      string `json:"state"`
@@ -54,6 +58,7 @@ type workflowProgressEntry struct {
 	DurationMs      int64  `json:"durationMs"`
 	Cached          bool   `json:"cached"`
 	Error           string `json:"error"`
+	ResultPreview   string `json:"resultPreview"`
 	// EndedWithRun is how the run ended, on an agent the CLI reports as an
 	// error only because of that.
 	EndedWithRun string `json:"endedWithRun"`
@@ -70,6 +75,7 @@ func (e workflowProgressEntry) agent() agent.WorkflowAgent {
 	a := agent.WorkflowAgent{
 		Index:          e.Index,
 		Label:          clip(e.Label, maxAgentLabel),
+		AgentID:        e.AgentID,
 		Phase:          e.PhaseIndex,
 		DurationMs:     e.DurationMs,
 		SubagentCounts: agent.SubagentCounts{ToolUses: e.ToolCalls, TotalTokens: e.Tokens},
@@ -100,7 +106,9 @@ func (e workflowProgressEntry) agent() agent.WorkflowAgent {
 	case agent.WorkflowAgentRunning:
 		a.ToolName, a.ToolSummary = e.LastToolName, clip(e.LastToolSummary, maxAgentToolSummary)
 	case agent.WorkflowAgentFailed:
-		a.Error = clip(e.Error, maxAgentError)
+		a.Error = clipLines(e.Error, maxAgentError)
+	case agent.WorkflowAgentDone:
+		a.ResultPreview = clipLines(e.ResultPreview, maxAgentResultPreview)
 	}
 	return a
 }
@@ -108,6 +116,11 @@ func (e workflowProgressEntry) agent() agent.WorkflowAgent {
 // clip is the first line of s, cut to limit characters.
 func clip(s string, limit int) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return clipLines(s, limit)
+}
+
+// clipLines is s with its lines kept, cut to limit characters.
+func clipLines(s string, limit int) string {
 	s = strings.TrimSpace(s)
 	if utf8.RuneCountInString(s) <= limit {
 		return s

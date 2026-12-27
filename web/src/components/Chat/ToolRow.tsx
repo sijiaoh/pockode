@@ -427,6 +427,10 @@ interface RowButtonProps {
 	 * it goes to rather than opens, with no column of rows to line up with.
 	 */
 	noLead?: boolean;
+	/** Drawn in the chevron's column in its place, for a row that opens elsewhere. */
+	lead?: ReactNode;
+	/** For a caller that has to know what was there as the press began. */
+	onPointerDown?: () => void;
 	/**
 	 * As tall as a two-line row on either pointer, for a row that takes the
 	 * place of one.
@@ -486,6 +490,8 @@ export function RowButton({
 	controls,
 	label,
 	noLead,
+	lead,
+	onPointerDown,
 	tall,
 	data,
 	children,
@@ -494,6 +500,7 @@ export function RowButton({
 		<button
 			type="button"
 			{...data}
+			onPointerDown={onPointerDown}
 			onClick={onToggle}
 			aria-expanded={toggleable ? expanded : undefined}
 			aria-controls={toggleable ? controls : undefined}
@@ -519,7 +526,7 @@ export function RowButton({
 							className={`mt-0.5 size-3 shrink-0 text-th-text-muted transition-transform ${expanded ? "rotate-90" : ""}`}
 						/>
 					) : (
-						NO_CHEVRON
+						(lead ?? NO_CHEVRON)
 					)
 				}
 				glyph={glyph}

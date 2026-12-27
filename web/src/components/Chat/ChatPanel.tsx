@@ -58,7 +58,7 @@ import {
 } from "../../lib/sessionDetailStore";
 import { NEW_SESSION_TITLE, useSessionStore } from "../../lib/sessionStore";
 import { type SessionView, SessionViewProvider } from "../../lib/sessionView";
-import { subagentPath } from "../../lib/subagentRun";
+import { levelPath } from "../../lib/transcriptLevels";
 import { useWorkStore } from "../../lib/workStore";
 import { useIsGitRepo, useWorktreeStore } from "../../lib/worktreeStore";
 import {
@@ -133,14 +133,13 @@ import ReadOnlyBar from "./ReadOnlyBar";
 import ReviewerOriginBar from "./ReviewerOriginBar";
 import SessionHeader from "./SessionHeader";
 import SessionOriginBar from "./SessionOriginBar";
-import {
-	SubagentTranscript,
-	type SubagentTranscriptHandle,
-} from "./SubagentTranscript";
+import { SubagentTranscript } from "./SubagentTranscript";
 import {
 	openerOrSuccessor,
 	SubagentTranscriptContext,
+	WorkflowRecordsContext,
 } from "./subagentTranscriptContext";
+import type { SubagentTranscriptHandle } from "./TranscriptLevel";
 import type { PhaseTarget } from "./toolJumpContext";
 
 const noop = () => {};
@@ -1282,13 +1281,16 @@ function ChatPanel({
 	// The ⤢ in the chat that opened the subagent's transcript, for focus to go
 	// back to when it closes. The list was inert meanwhile, so it is still
 	// there — or, if its bubble was redrawn, its successor is.
-	const transcriptOpenerRef = useRef<HTMLElement | null>(null);
+	const transcriptOpenerRef = useRef<{
+		el: HTMLElement;
+		levelId: string;
+	} | null>(null);
 	const openSubagentTranscript = useCallback(
-		(toolUseId: string, opener: HTMLElement) => {
-			transcriptOpenerRef.current = opener;
+		(levelId: string, opener: HTMLElement) => {
+			transcriptOpenerRef.current = { el: opener, levelId };
 			// The whole path down to it, so that ← always goes up
 			// (docs/subagent-transcript-ui.md#back-at-each-depth).
-			setSubagentLevels(subagentPath(messagesRef.current, toolUseId));
+			setSubagentLevels(levelPath(messagesRef.current, levelId));
 		},
 		[],
 	);
@@ -1297,7 +1299,7 @@ function ChatPanel({
 		const opener = transcriptOpenerRef.current;
 		transcriptOpenerRef.current = null;
 		if (!opener) return;
-		openerOrSuccessor(opener, transcriptRef.current)?.focus({
+		openerOrSuccessor(opener.el, opener.levelId, transcriptRef.current)?.focus({
 			preventScroll: true,
 		});
 	}, [subagentLayerUp]);
@@ -1360,10 +1362,10 @@ function ChatPanel({
 	// No pending jump: nothing lands in the chat, so there is no inert
 	// transcript to wait out.
 	const handleOpenTranscriptFromStrip = useCallback(
-		(toolUseId: string, opener: HTMLElement) => {
+		(levelId: string, opener: HTMLElement) => {
 			setAnswerPanelOpen(false);
 			setAnswerAnchor(null);
-			openSubagentTranscript(toolUseId, opener);
+			openSubagentTranscript(levelId, opener);
 		},
 		[openSubagentTranscript],
 	);
@@ -1474,89 +1476,91 @@ function ChatPanel({
 		const onAnswerQuestion = noInput ? undefined : handleAnswerQuestion;
 		return (
 			<PermissionReviewContext.Provider value={permissionReview}>
-				{/* Inert under the subagent's transcript, and never unmounted for
+				<WorkflowRecordsContext value={!isReadOnly}>
+					{/* Inert under the subagent's transcript, and never unmounted for
 				    it: closing the layer gives back the list as it was left. */}
-				<div inert={subagentLayerUp} className="flex min-h-0 flex-1 flex-col">
-					<SubagentTranscriptContext value={openSubagentTranscript}>
-						<MessageList
-							key={sessionId}
-							ref={messageListRef}
-							sessionId={sessionId}
+					<div inert={subagentLayerUp} className="flex min-h-0 flex-1 flex-col">
+						<SubagentTranscriptContext value={openSubagentTranscript}>
+							<MessageList
+								key={sessionId}
+								ref={messageListRef}
+								sessionId={sessionId}
+								messages={messages}
+								tail={tail}
+								openedThoughtIds={openedThoughtIds}
+								hasMoreHistory={hasMoreHistory}
+								isLoadingMoreHistory={isLoadingMoreHistory}
+								historyError={historyError}
+								loadedHistoryPages={loadedHistoryPages}
+								onLoadMoreHistory={loadMoreHistory}
+								isCodex={agentType === "codex"}
+								// The openers a transcript carries for answering back, all
+								// withheld on a viewed session for the one reason: there is no
+								// process there to hear any of them. Each card already draws
+								// itself without a control when it is given none — a pending
+								// card that offers nothing is the truth here, not the dead end
+								// it would be in a live session. The question card is the one
+								// that needs this: its status comes from its item, not from
+								// the turn, so "Answer this" otherwise survives into a screen
+								// whose answer panel is not rendered at all. The other two are
+								// the same statement made where it cannot drift.
+								onPermissionRespond={onPermissionRespond}
+								onAnswerQuestion={onAnswerQuestion}
+								onHintClick={noInput ? undefined : handleHintSend}
+								isReadOnly={noInput}
+								readOnlyEmptyText={
+									isReviewer && !isReadOnly
+										? "No requests have been reviewed yet."
+										: undefined
+								}
+								emptyStateSwitch={
+									htmlFirstOffered ? (
+										<HtmlFirstSwitch control={htmlFirstSwitch} />
+									) : undefined
+								}
+								promptError={promptError ?? undefined}
+								onOpenWorkDetail={onOpenWorkDetail}
+								onOpenFile={onOpenFile}
+								forkedFromSessionId={forkedFromSessionId}
+								onOpenSession={onSelectSession}
+								// Forking without a way to open the result would leave the user in
+								// the parent with no sign anything happened, so the fork row waits
+								// for a host that can navigate. Restoring a discarded message needs
+								// none and brings its own slot (docs/session-fork-ui.md, "Which rows
+								// reserve a slot").
+								// A helper session keeps no CLI conversation to fork from.
+								onForkMessage={
+									!isReadOnly &&
+									!isHelper &&
+									onSelectSession &&
+									forkSupport !== "none"
+										? handleStartFork
+										: undefined
+								}
+								onSignIn={isReadOnly ? undefined : handleSignIn}
+								onSwitchAccount={handleSwitchAccount}
+								onRestoreMessages={noInput ? undefined : handleRestoreMessages}
+							/>
+						</SubagentTranscriptContext>
+					</div>
+					{subagentLayerUp && (
+						<SubagentTranscript
+							ref={subagentTranscriptRef}
 							messages={messages}
-							tail={tail}
-							openedThoughtIds={openedThoughtIds}
-							hasMoreHistory={hasMoreHistory}
-							isLoadingMoreHistory={isLoadingMoreHistory}
-							historyError={historyError}
-							loadedHistoryPages={loadedHistoryPages}
-							onLoadMoreHistory={loadMoreHistory}
-							isCodex={agentType === "codex"}
-							// The openers a transcript carries for answering back, all
-							// withheld on a viewed session for the one reason: there is no
-							// process there to hear any of them. Each card already draws
-							// itself without a control when it is given none — a pending
-							// card that offers nothing is the truth here, not the dead end
-							// it would be in a live session. The question card is the one
-							// that needs this: its status comes from its item, not from
-							// the turn, so "Answer this" otherwise survives into a screen
-							// whose answer panel is not rendered at all. The other two are
-							// the same statement made where it cannot drift.
-							onPermissionRespond={onPermissionRespond}
-							onAnswerQuestion={onAnswerQuestion}
-							onHintClick={noInput ? undefined : handleHintSend}
-							isReadOnly={noInput}
-							readOnlyEmptyText={
-								isReviewer && !isReadOnly
-									? "No requests have been reviewed yet."
-									: undefined
-							}
-							emptyStateSwitch={
-								htmlFirstOffered ? (
-									<HtmlFirstSwitch control={htmlFirstSwitch} />
-								) : undefined
-							}
-							promptError={promptError ?? undefined}
-							onOpenWorkDetail={onOpenWorkDetail}
-							onOpenFile={onOpenFile}
-							forkedFromSessionId={forkedFromSessionId}
-							onOpenSession={onSelectSession}
-							// Forking without a way to open the result would leave the user in
-							// the parent with no sign anything happened, so the fork row waits
-							// for a host that can navigate. Restoring a discarded message needs
-							// none and brings its own slot (docs/session-fork-ui.md, "Which rows
-							// reserve a slot").
-							// A helper session keeps no CLI conversation to fork from.
-							onForkMessage={
-								!isReadOnly &&
-								!isHelper &&
-								onSelectSession &&
-								forkSupport !== "none"
-									? handleStartFork
-									: undefined
-							}
-							onSignIn={isReadOnly ? undefined : handleSignIn}
-							onSwitchAccount={handleSwitchAccount}
-							onRestoreMessages={noInput ? undefined : handleRestoreMessages}
+							path={subagentLevels}
+							onPathChange={setSubagentLevels}
+							escapeHeld={answerPanelShown}
+							partProps={{
+								sessionId,
+								isCodex: agentType === "codex",
+								onPermissionRespond,
+								onAnswerQuestion,
+								promptError: promptError ?? undefined,
+								onOpenFile,
+							}}
 						/>
-					</SubagentTranscriptContext>
-				</div>
-				{subagentLayerUp && (
-					<SubagentTranscript
-						ref={subagentTranscriptRef}
-						messages={messages}
-						path={subagentLevels}
-						onPathChange={setSubagentLevels}
-						escapeHeld={answerPanelShown}
-						partProps={{
-							sessionId,
-							isCodex: agentType === "codex",
-							onPermissionRespond,
-							onAnswerQuestion,
-							promptError: promptError ?? undefined,
-							onOpenFile,
-						}}
-					/>
-				)}
+					)}
+				</WorkflowRecordsContext>
 			</PermissionReviewContext.Provider>
 		);
 	};

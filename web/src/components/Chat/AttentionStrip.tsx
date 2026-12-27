@@ -27,9 +27,11 @@ import {
 	WORKFLOW_TOOL,
 	workflowName,
 } from "../../lib/toolSummary";
+import { workflowAgentKey } from "../../lib/transcriptLevels";
 import { backgroundTaskRuns, phasesByLaunch } from "../../lib/turnOverview";
 import {
 	currentPhase,
+	hasAgentRecord,
 	type PhaseEntry,
 	phaseEntries,
 	phaseKey,
@@ -45,6 +47,7 @@ import type {
 	ToolRun,
 	TurnBlocker,
 	WatchedStory,
+	WorkflowAgent,
 	WorkflowPhase,
 } from "../../types/message";
 import { formatTime, isInstant } from "../../utils/dateTime";
@@ -54,6 +57,7 @@ import { Armed } from "./SendStopSlot";
 import {
 	type OpenSubagentTranscript,
 	SUBAGENT_OPENER_ATTR,
+	usePressedAgent,
 } from "./subagentTranscriptContext";
 import {
 	Chip,
@@ -820,6 +824,7 @@ function BackgroundTaskItem({
 							key={entry.key}
 							entry={entry}
 							onJump={onJumpToPhase}
+							onOpenTranscript={onOpenTranscript}
 							jumpDisabled={jumpDisabled}
 						/>
 					))}
@@ -830,34 +835,53 @@ function BackgroundTaskItem({
 }
 
 /**
- * One agent of a background workflow, or how many more are running, and the way
- * to its phase's card (docs/tool-call-ui.md#the-strip).
+ * One agent of a background workflow, and the way to its transcript, or how many
+ * more are running, and the way to their phase's card
+ * (docs/tool-call-ui.md#the-strip).
  */
 function WorkflowAgentItem({
 	entry,
 	onJump,
+	onOpenTranscript,
 	jumpDisabled,
 }: {
 	entry: PhaseEntry;
 	onJump?: (target: PhaseTarget) => void;
+	onOpenTranscript?: OpenSubagentTranscript;
 	jumpDisabled?: boolean;
 }) {
 	const { phase } = entry;
-	const agent = entry.type === "workflow_agent" ? entry.agent : undefined;
+	const current = entry.type === "workflow_agent" ? entry : undefined;
+	const agent = current?.agent;
 	const detail = phase.title ?? "";
-	const header = agent && workflowAgentHeader(agent, detail);
+	const header = agent && workflowAgentHeader(agent, { detail });
+	const opens = (candidate: WorkflowAgent | undefined) =>
+		onOpenTranscript !== undefined &&
+		candidate !== undefined &&
+		hasAgentRecord(candidate);
+	const press = usePressedAgent(current, (pressed, button) => {
+		if (onOpenTranscript && pressed && opens(pressed.agent)) {
+			onOpenTranscript(workflowAgentKey(pressed.phase, pressed.agent), button);
+		} else {
+			onJump?.({
+				phaseKey: phaseKey(pressed?.phase ?? phase),
+				agent: pressed?.agent.index,
+			});
+		}
+	});
 	return (
 		<li>
 			<button
 				type="button"
-				onClick={() =>
-					onJump?.({ phaseKey: phaseKey(phase), agent: agent?.index })
-				}
-				disabled={!onJump || jumpDisabled}
+				{...press}
+				disabled={!(onJump || opens(agent)) || jumpDisabled}
+				{...(agent && {
+					[SUBAGENT_OPENER_ATTR]: workflowAgentKey(phase, agent),
+				})}
 				aria-label={
 					entry.type === "more_running"
 						? moreRunningLabel(entry.count, phase)
-						: agentEntryLabel(entry.agent, detail)
+						: agentEntryLabel(entry.agent, detail, opens(entry.agent))
 				}
 				// In by the width of the task's own glyph and its gap.
 				className={`${WATCHED_STORY_ROW} pl-6.5 disabled:opacity-50`}

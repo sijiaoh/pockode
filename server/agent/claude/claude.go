@@ -2098,7 +2098,7 @@ func textEvent(event cliEvent, parts []string) agent.TextEvent {
 	}
 }
 
-func parseUserEvent(log *slog.Logger, event cliEvent, backgroundTasks *backgroundTaskTracker, callNames *toolCallNames, store attachments.Store) []agent.AgentEvent {
+func parseUserEvent(log *slog.Logger, event cliEvent, backgroundTasks *backgroundTaskTracker, callNames *toolCallNames, store imageStore) []agent.AgentEvent {
 	if event.Message == nil {
 		return nil
 	}

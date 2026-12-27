@@ -78,6 +78,10 @@ type FileBlock struct {
 	Height int `json:"height,omitempty"`
 	// AttachmentID names the content in the session's attachment store.
 	AttachmentID string `json:"attachment_id,omitempty"`
+	// RecordImage names an image omitted as contents.OmitNotLoaded, for
+	// workflow_agent.image to fetch it by. It means something only within the
+	// record the block was read from.
+	RecordImage string `json:"record_image,omitempty"`
 	// Path is the file this content came from, absolute and in the form the
 	// machine the agent runs on uses. Set only when the agent named one, and it
 	// may well be outside the work directory — codex's view_image reads from

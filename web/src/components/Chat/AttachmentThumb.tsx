@@ -1,4 +1,5 @@
 import { ImageOff } from "lucide-react";
+import type { CSSProperties } from "react";
 import {
 	useAttachmentContent,
 	useAttachmentOrigin,
@@ -29,6 +30,20 @@ interface Props {
 	onOpen: (item: MediaItem) => void;
 	/** Opens the path in Files, for one that turns out not to be a file. */
 	onOpenInFiles?: () => void;
+	/**
+	 * As wide at least as the box a record's image waits in, which this then
+	 * takes the place of (`RecordImageEntry`).
+	 */
+	wide?: boolean;
+}
+
+/** The box's width: from its height, by the image's shape. */
+export function thumbStyle(file: FileBlock, wide?: boolean): CSSProperties {
+	return {
+		aspectRatio:
+			file.width && file.height ? file.width / file.height : FALLBACK_ASPECT,
+		minWidth: wide ? "6rem" : undefined,
+	};
 }
 
 /**
@@ -46,7 +61,7 @@ interface Props {
  * session shares one capability, so a transcript of dozens of images spends
  * one, not one each.
  */
-function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
+function AttachmentThumb({ file, source, onOpen, onOpenInFiles, wide }: Props) {
 	const { ref, inView } = useInView<HTMLDivElement>();
 	const origin = useAttachmentOrigin(source);
 	const { data, error, refetch, notAFile } = useAttachmentContent(
@@ -57,8 +72,7 @@ function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
 	const image = useImage(view?.kind === "image" ? view.source : null, inView);
 
 	const name = attachmentName(file);
-	const aspect =
-		file.width && file.height ? file.width / file.height : FALLBACK_ASPECT;
+	const style = thumbStyle(file, wide);
 
 	if (notAFile) {
 		return (
@@ -140,7 +154,7 @@ function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
 			<div
 				ref={ref}
 				className="h-24 min-w-11 max-w-full shrink-0 overflow-hidden rounded-lg sm:h-32"
-				style={{ aspectRatio: aspect }}
+				style={style}
 			>
 				<Skeleton className="h-full w-full rounded-lg" label={name} />
 			</div>
@@ -174,7 +188,7 @@ function AttachmentThumb({ file, source, onOpen, onOpenInFiles }: Props) {
 			// both themes; `object-contain` keeps a wide screenshot from being
 			// cropped to a square.
 			className="relative h-24 min-w-11 max-w-full shrink-0 overflow-hidden rounded-lg border border-th-border bg-th-bg-secondary pointer-fine:cursor-zoom-in sm:h-32"
-			style={{ aspectRatio: aspect }}
+			style={style}
 		>
 			<img
 				key={image.attempt}

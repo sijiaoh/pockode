@@ -24,6 +24,7 @@ const omitReasons: Record<OmitReason, true> = {
 	binary: true,
 	unavailable: true,
 	not_fetched: true,
+	not_loaded: true,
 };
 
 function asOmitReason(value: unknown): OmitReason | undefined {
@@ -44,6 +45,7 @@ function parseFileBlock(raw: unknown): FileBlock | null {
 		width: asNumber(r.width),
 		height: asNumber(r.height),
 		attachment_id: asString(r.attachment_id),
+		record_image: asString(r.record_image),
 		path: asString(r.path),
 		omitted: asOmitReason(r.omitted),
 		limit: asNumber(r.limit),

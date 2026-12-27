@@ -5,7 +5,8 @@ import {
 	VideoOff,
 	VolumeX,
 } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { RecordImagesContext } from "../../hooks/useRecordImages";
 import { useWSStore } from "../../lib/wsStore";
 import type { FileBlock } from "../../types/content";
 import {
@@ -22,6 +23,7 @@ import { type MediaItem, MediaViewer } from "../Media";
 import AttachmentChip from "../ui/AttachmentChip";
 import AttachmentThumb from "./AttachmentThumb";
 import PlayableEntry from "./PlayableEntry";
+import RecordImageEntry from "./RecordImageEntry";
 
 /**
  * The icon of an entry with nothing behind it. Media gets one of its own: the
@@ -69,6 +71,7 @@ function AttachmentStrip({
 	divided = true,
 }: Props) {
 	const workDir = useWSStore((state) => state.workDir);
+	const recordImages = useContext(RecordImagesContext);
 	// Held here rather than by the thumbnail, so a thumbnail that changes state
 	// underneath (a read retried, a decode failing) does not take the viewer with
 	// it. The strip sits inside the transcript's `CoveredSurface`, which is what
@@ -95,6 +98,18 @@ function AttachmentStrip({
 						path && onOpenFile ? () => onOpenFile(path) : undefined;
 					const open = (item: MediaItem) => setViewing({ item, openInFiles });
 
+					if (recordImages && file.record_image) {
+						return (
+							<RecordImageEntry
+								key={key}
+								file={file}
+								name={file.record_image}
+								images={recordImages}
+								sessionId={sessionId}
+								openInFiles={openInFiles}
+							/>
+						);
+					}
 					if (source && previewsAsImage(file)) {
 						return (
 							<AttachmentThumb

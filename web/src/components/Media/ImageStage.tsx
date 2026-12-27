@@ -208,7 +208,8 @@ export default function ImageStage({
 		onMetadata(null);
 	}, [src, onMetadata]);
 
-	const failed = status === "failed";
+	const { failure } = item;
+	const failed = status === "failed" || failure !== undefined;
 
 	// The library hears of a new size here, not from its ResizeObserver: WebKit
 	// delivers that late, and the library realigns on it by cancelling a key's
@@ -350,15 +351,21 @@ export default function ImageStage({
 			{failed ? (
 				<div className="flex size-full items-center justify-center overflow-auto">
 					<ImageFailureCard
-						readError={image.error}
+						readError={
+							failure
+								? failure.reason !== undefined
+									? new Error(failure.reason)
+									: null
+								: image.error
+						}
 						mime={item.mime}
 						size={item.size}
 						host={
-							item.source.kind === "external"
+							item.source?.kind === "external"
 								? new URL(item.source.url).host
 								: undefined
 						}
-						onRetry={image.retry}
+						onRetry={failure ? failure.onRetry : image.retry}
 					/>
 				</div>
 			) : (

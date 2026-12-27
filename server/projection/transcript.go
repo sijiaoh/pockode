@@ -41,6 +41,10 @@ const (
 	KindError         ItemKind = "error"
 	KindRaw           ItemKind = "raw"
 	KindCommandOutput ItemKind = "command_output"
+	// KindRecordNote is a remark on a place in a workflow agent's record, which
+	// is read from the CLI's own file and never folded from a history
+	// (claude.ReadAgentRecord).
+	KindRecordNote ItemKind = "record_note"
 )
 
 // entry is one transcript item as the fold keeps it: where it sits, which

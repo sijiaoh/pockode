@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pockode/server/agent"
 	"github.com/pockode/server/session"
 )
 
@@ -192,6 +193,15 @@ func (l *Live) Message(ctx context.Context, sessionID, messageID string) (Record
 		return nil
 	})
 	return msg, ok, err
+}
+
+// WorkflowAgent is Projection.WorkflowAgent as of the same moment State is.
+func (l *Live) WorkflowAgent(ctx context.Context, sessionID, toolUseID string, index int) (a agent.WorkflowAgent, run *agent.WorkflowReport, ok bool, err error) {
+	err = l.read(ctx, sessionID, func(p *Projection) error {
+		a, run, ok = p.WorkflowAgent(toolUseID, index)
+		return nil
+	})
+	return a, run, ok, err
 }
 
 // read calls view with the session's projection: the one kept for it, under

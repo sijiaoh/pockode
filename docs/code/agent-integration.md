@@ -1130,6 +1130,7 @@ namespace omits with, so one client code path renders both:
 | A PDF or other non-image | `binary` | the UI lists it rather than rendering it, and the read that produced it names the file on disk in the text block beside it, so half a megabyte of base64 would buy nothing. The file namespace omits non-image binaries for the same reason. On the Codex side this is also the boundary of the copy: the event says the file is an image and the path is the agent's, so what does not sniff as one is described where it lies rather than copied in on the strength of that claim |
 | An image over its ceiling | `too_large` (+ `limit`) | a raster image is held to what a client can be shown; an SVG is read back as text in one JSON-RPC message, which refuses past 2 MiB, so storing more would keep bytes no client can be shown |
 | Content that could not be read, decoded or stored; a path the server cannot use | `unavailable` | there is nothing to keep |
+| An image in a workflow agent's record ([why](#reading-a-workflow-agents-record)) | `not_loaded` | described with the part, and fetched by its `record_image` when somebody opens it |
 | A file the agent only named and Pockode deliberately did not read — a background task's log | `not_fetched` | nothing was attempted. The answer to that call is the prose beside the block, and the log can be arbitrarily large; the path is how it is still reached. A client draws such a block as a reference line in the body rather than as an attachment ([tool-call-ui.md](../tool-call-ui.md#the-body-problems-2-and-3)) |
 
 Of the three reasons that report a failed attempt, `unavailable` is the one a
@@ -3015,20 +3016,21 @@ A list has two kinds of entry:
 - Never seen: an `attempt` above 1, and a run of more than 40 agents.
 
 **An agent's whole work is in its transcript**,
-`<transcript_dir>/agent-<agentId>.jsonl`, which the CLI writes as the agent goes.
-Pockode does not read these files, and keeps no `agentId`: `WorkflowAgent` does
-not carry one, so a record cannot lead to the file. Beside each is
-`agent-<agentId>.meta.json`, whose `description` is the agent's `label` and
-`workflowPhase` its phase's title. A resumed run has the run id of the one it
-resumes and so writes to the same directory, where a cached agent keeps the
-`agentId` it ran under. The directory can also hold transcripts that the resumed
-run's list does not name: in the one resumed run looked at there were two, with
-the labels of agents it did list, so probably earlier tries of agents it ran
-again.
+`<transcript_dir>/agent-<agentId>.jsonl`, which the CLI writes as the agent goes,
+and nowhere else: neither `--forward-subagent-text` nor the `initialize` option
+`forwardSubagentText` puts these messages on stdout. `WorkflowAgent` keeps the
+`agentId` (`agent_id`), and the file is read when somebody opens the agent
+([below](#reading-a-workflow-agents-record)). A resumed run writes to the same
+directory. An agent it runs again may keep its id and go on in the same file, or
+get a new id and file; both were seen. So the id is always taken from the
+launch's own list, never found by label.
 
 What is read of a list becomes `agent.WorkflowAgent`, by the agent's `index` in
 the run. A list names an agent's current tool, a count does not, so `tool_name`
-is present only while the last list's `toolCalls` equals the newest count. An
+is present only while the last list's `toolCalls` equals the newest count. The
+texts are kept up to a limit (`workflow_progress.go`), since a run can have a
+thousand agents: 1,000 characters of a label's first line, 2,000 of an error, and
+1,000 of the `resultPreview`, which the CLI has itself cut to about 400. An
 agent the CLI reports as an `error` with `endedWithRun` was cut short by its
 run, not failed.
 
@@ -3057,6 +3059,140 @@ A phase record moves no turn. A run usually outlives the turn that launched it,
 so most phases begin during a background wait, which their records must not end;
 measured, they are filed in the parked turn. One recorded with no turn open goes
 to the end of the newest turn, and opens none.
+
+#### Reading a Workflow Agent's Record
+
+`workflow_agent.read` (`ws/rpc_workflow_agent.go`) serves one part of an agent's
+transcript file. **The file is read when somebody opens the agent, a part at a
+time, and never copied into the history.** The 87 files of one machine were 1.3 GB
+together (median 5.9 MB, largest 66.5 MB), nearly all of it images and lines the
+CLI writes for itself. What outlives the file is what the phase's record holds:
+the agent's state, figures, error and `resultPreview`.
+
+**The format is internal to the CLI.** It was measured on claude 2.1.357, the only
+version whose workflow records were at hand. Ordinary subagents' files have the
+same format, and the fields read here were in all seven versions looked at, 2.1.330
+to 2.1.357. So a line of an unknown type is skipped, and a file with lines of
+which none can be read is `unknown_format`, not an empty transcript. A change of
+format costs this view and nothing else.
+
+**Nothing from a client becomes part of a path.** The request names a session of
+the bound worktree, the launching call and the agent's `index`; the run's
+directory and the agent's id are what Pockode holds of them, the live state first
+and then the history. The directory is CLI output, so it is not opened as it
+stands either. Its last segments must be
+`projects/<project>/<session>/subagents/workflows/<run id>`, with the recorded run
+id, and only what is below `projects` is used, looked up through an `os.Root` in
+the `projects` directory of each Claude profile. So a link cannot lead out, a run
+made under a profile since removed is still found, and the file itself has to be
+regular (`agent/claude/agent_record.go`).
+
+**The parser and the fold are the stream's own.** A line has the stream's
+`message` unchanged, so it goes through `parseAssistantEvent` /
+`parseUserEvent`, the thinking clock (on the lines' timestamps) and a
+`projection.Projection` of its own, and comes out as the `PageItem`s a chat is
+made of. What a record adds (`agent_record_lines.go`):
+
+- The CLI's other line types, `isMeta` notes, the summary after a compaction and
+  `[Request interrupted by user]` are dropped. A compaction itself is a
+  `record_note` item. An unknown type is skipped.
+- The first user line is the prompt, sent as `prompt`, not as an item.
+- The CLI's messages about the account keep their text and lose
+  `auth_failure` and `usage_limit`: those would offer to act on an old state.
+- Images are described (type, size, dimensions) and marked `not_loaded`, with a
+  `record_image` to fetch each by ([below](#one-image-of-a-record)). They are
+  nearly all of a record's bytes.
+- A result has no `duration_ms` or `exit_code` of its own: the tool's structured
+  output, where the stream has them, is missing from 97% of the results. Its
+  `started_at` and `ended_at` are the two lines' timestamps.
+
+**Ids and cursors are places in the file.** A cursor is the byte offset of a line;
+an item's id is its line's offset × 1024 plus the block's place in it. So the
+same item has the same id in every part. The fold's own ids count from one per
+fold and would collide between parts. Bytes behind the last line end are a line
+still being written, and wait for the next read.
+
+**Every part stands alone** (`agent_record_window.go`). An older part goes back
+until each of its results has its call. A newer part starts at the oldest call
+the agent is still making, so that call is sent again, under its id, when its
+result arrives or the agent ends; and one that has to stop short of the end goes
+on until the calls of the message it is in are answered. A call with no result is
+`running` only while the agent is, and only until the model writes another
+message: an agent cut short and resumed leaves calls that will never be answered.
+
+**What bounds a read:**
+
+| | Limit |
+|---|---|
+| messages in a part | 50, up to 200 on request |
+| text and input in a part | stops after 1 MB |
+| one value, one line | 256 KB, 1 MB; the rest is cut, with an `omitted` note |
+| a line held in memory | `agent.MaxLineBytes`; of a longer one only the ends are read, to say what it was |
+| file gone through | 64 MB |
+| to keep a call with its result | up to 1,000 more messages and 64 MB more of the file; past 2 MB of text, 1 KB of each |
+| reads at once | 3 per process |
+
+Measured over the 87 records on one machine, whole, page by page: 81 ms for the
+worst page and 414 KB for the largest.
+
+| Request | |
+|---|---|
+| `session_id`, `tool_use_id`, `index` | the agent |
+| `before` or `after`, with `record_id` | a cursor and the record it is from; neither for the newest part |
+| `limit` | in messages |
+
+| Reply | |
+|---|---|
+| `status` | `ok`, or why there is nothing: `pending` (running, nothing written yet), `empty`, `none` (no id: not started, or recorded before ids were kept; or no launch receipt, so no directory), `gone`, `unknown_format`, `unreadable` (with `reason`), `superseded` |
+| `record_id` | the record this is from. `superseded` is a cursor of another one than the agent has now |
+| `ended` | whether the agent had been reported ended before the file was read. With no `has_newer` this was the last read, unless the client saw the agent at work: the CLI writes an agent's last line just *after* reporting it done (15–17 ms after for five agents of six, claude 2.1.357), so such a client reads once more 500 ms later |
+| `items`, `prompt` | the part, and the prompt when the part has the beginning |
+| `has_more`, `before` | older parts; not in the reply to `after` |
+| `has_newer`, `after` | newer ones; not in the reply to `before` |
+
+There is no subscription: a client follows by asking with `after`
+([when it does](../tool-call-ui.md#following-a-running-agent)).
+
+**Known limits:**
+
+- **A record can be gone while the session is not.** The CLI deletes its files
+  after 30 days by default, and a run made on another machine, or under a
+  `CLAUDE_CONFIG_DIR` that is no profile's directory now, is not found.
+- **An agent can have a file and no id to find it by**: one recorded before ids
+  were kept, and one whose phase's newest record has names only, because the
+  server was killed during the run or a fork was cut there. The file is not
+  looked up by label, which a resumed run can have in two files.
+- **An earlier run's agent can show work done after its row ended**
+  ([why](../tool-call-ui.md#following-a-running-agent)).
+- **A thinking step can lack its duration**, when it opens a part and the message
+  before it is more than 1 MB back in the file.
+- **A user message in the middle of a record is not shown.** None was found in the
+  60 smallest records.
+- **Only the bound worktree's sessions are served**; `session_view.*` has no
+  counterpart.
+- **Not measured:** an agent that starts a subagent of its own, and an agent the
+  CLI counts as a second attempt within a run (whether it gets another id). A
+  request the CLI sends again after its own five-minute timeout is not one: the
+  agent goes on under its id, in the same file (claude 2.1.357).
+
+##### One Image of a Record
+
+`workflow_agent.image` fetches one image a part described: `session_id`,
+`tool_use_id`, `index`, the `record_id` the part was from, and `image`, the
+block's `record_image`. That name is the line's place in the file and the image's
+place among the line's, so finding it reads one line, never the file again. The
+agent and its file are found as for a part, under the same limit on reads at once.
+The name is the client's word, so it is held to a line's beginning, a line no
+longer than `agent.MaxLineBytes`, and what a part would have described there:
+no name reaches anything `workflow_agent.read` would not show. An image over
+`contents.MaxImageSize` never gets one (`agent_record_image.go`).
+
+The image is then put in the session's attachment store, and the reply is its
+`attachment_id` with the `file` that `attachment.get` answers for it, `raw_path`
+included, so from there it is an attachment like any other: it outlives the
+record, and is deleted with the session. Bytes that do not sniff as a raster image
+are not kept, whatever the record calls them. `status` is as for a part, with
+`not_image` for those; a name that is no image of the record is an error.
 
 ### Stream Parsing Implementation
 
@@ -6374,7 +6510,8 @@ The following conditions send an `ErrorEvent` and end the session:
 | Subprocess lifecycle | `server/agent/process.go`, `server/internal/proctree/` |
 | Claude implementation | `server/agent/claude/claude.go` |
 | Claude background waits | `server/agent/claude/background_tasks.go`, `background_loss.go` |
-| Claude workflow runs | `server/agent/claude/workflow.go` (the launch receipt), `workflow_progress.go` (its agents), `server/agent/workflow.go` (the event and the agent's shape), `server/projection/workflow.go`, `server/watch/chat_streams.go` (pacing), `web/src/lib/workflowPhase.ts`, `web/src/components/Chat/WorkflowPhaseCard.tsx` |
+| Claude workflow runs | `server/agent/claude/workflow.go` (the launch receipt), `workflow_progress.go` (its agents), `server/agent/workflow.go` (the event and the agent's shape), `server/projection/workflow.go`, `server/watch/chat_streams.go` (pacing), `web/src/lib/workflowPhase.ts`, `web/src/components/Chat/WorkflowPhaseCard.tsx`; an agent's record opened: `web/src/lib/workflowAgentRecord.ts` (when to read, and the parts), `web/src/components/Chat/WorkflowAgentLevel.tsx`; its images: `web/src/lib/recordImages.ts`, `web/src/components/Chat/RecordImageEntry.tsx` |
+| Workflow agents' records | `server/agent/claude/agent_record.go` (finding and opening the file), `agent_record_window.go` (paging), `agent_record_lines.go` (what a line means), `agent_record_image.go` (one image), `server/ws/rpc_workflow_agent.go` |
 | Codex implementation | `server/agent/codex/codex.go` (process, JSON-RPC, thread lifecycle), `events.go` (notification mapping), `approval.go` (server requests), `resume.go` (`codex_resume.json`), `view_image.go` (the image an `imageView` item names), `tool_items.go` (web searches, image generations, sleeps, agent calls, dynamic tools) |
 | Thinking | `server/agent/claude/thinking.go` (the `--thinking-display` gate, `thinkingClock`), `server/agent/codex/reasoning.go` |
 | Content blocks and attachments | `server/agent/content.go` (block shapes), `server/agent/claude/tool_result.go` (Claude's blocks), `server/attachments/attachments.go` (per-session store), `server/ws/rpc_attachment.go` (`attachment.get`), `server/filetransfer/raw.go` (an image's bytes, `AttachmentImagePath`), `web/src/lib/contentBlocks.ts`, `web/src/components/Chat/AttachmentStrip.tsx` |

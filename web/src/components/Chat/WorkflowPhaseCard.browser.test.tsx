@@ -34,6 +34,9 @@ const agents = (
 
 /** A run with a phase of twenty at the end of a transcript taller than its view. */
 async function openRun() {
+	// A row's mono words, in WebKit, are a fraction of a pixel taller until their
+	// face has loaded, which it is asked to only once they are drawn.
+	await Promise.all(Array.from(document.fonts, (face) => face.load()));
 	resetItems();
 	const rendered = await renderTranscript({
 		pages: [

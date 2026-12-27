@@ -4528,11 +4528,10 @@ nothing the CLI says.
 #### An agent's row
 
 The subagent row's grammar and components (`ToolRowFirstLine`,
-`ToolRowSecondLine`, `AgentTitle`, the glyph, the meta clock), **not openable**:
-no button, no hover fill, no chevron. The chevron's column stays blank
-(`StaticRow`), so the glyphs line up with the rows of
-every other list, and opening an agent can later add a chevron without moving
-anything.
+`ToolRowSecondLine`, `AgentTitle`, the glyph, the meta clock). A press opens
+[the agent's transcript](#a-workflow-agents-transcript); a row that cannot be
+opened is `StaticRow`, the same box with nothing to press
+([which rows open](#which-rows-open)).
 
 - **Line 1**: glyph, agent mark, the agent's `label` as the title, the time at
   the right. In a card the title has no 45% cap (`titleUncapped`), since nothing
@@ -4576,9 +4575,10 @@ anything.
 - **The clock** follows [the live run's rules](#live-run): `startedAt` is a time
   on the server's machine, so it is counted on the server's clock and never the
   phone's, from 3s, ticking locally between updates.
-- **What a row cuts is nowhere whole in this version**: a long label, a failed
-  agent's error. It breaks [the rule](#the-rules) that a body holds what its row
-  cuts, because there is no body yet; opening an agent is what brings one.
+- **What a row cuts is whole in the agent's transcript**: a long label
+  ([the header](#its-header)), a failed agent's error
+  ([how it ended](#how-it-ended)). A row that cannot be opened still has
+  nowhere to show them.
 
 #### Many agents
 
@@ -4668,7 +4668,8 @@ live task is a workflow:
 **Details** keeps its copy and its list. A workflow's entry is its launching
 row's, as today, and goes to that row. Under it, indented by the glyph column,
 are its running agents: the row's line 1 with the phase as its detail
-(`verify:web  Verify`) and its clock, no second line. The list still scrolls in
+(`verify:web  Verify`) and its clock, no second line. A press on one opens
+[its transcript](#a-workflow-agents-transcript). The list still scrolls in
 `max-h-32`.
 
 #### The running-agents chip
@@ -4689,42 +4690,326 @@ are its running agents: the row's line 1 with the phase as its detail
 - **At most 5 entries per phase**, at every width, then `7 more running`, which
   goes to the card. These lists sit in a panel and a small scroller, where a
   wider screen adds no height.
-- **Every entry of a phase goes to that phase's card**: the
+- **An entry opens its agent's [transcript](#a-workflow-agents-transcript)**,
+  as a subagent's entry does. One whose agent cannot be opened, and
+  `7 more running`, go to the phase's card: the
   [jump](#from-a-file-to-the-calls-that-changed-it) lands on the agent's row
   when it is listed there, else on the card, and rings and focuses what it
-  lands on (a card's ring is drawn outside it, where its header does not cover
-  it). Neither holds a control to take the focus, so both are
-  `tabIndex={-1}`. It is disabled by whatever disables the list's other jumps.
+  lands on: the row's button when it is one, else the row or the card, which
+  are `tabIndex={-1}` for it. A card's ring is drawn outside it, where its
+  header does not cover it. Every entry is disabled by whatever disables the
+  list's other jumps.
 - **A finished agent's entry stays, settled, until a newly running agent of the
   phase needs its place**; the oldest settled goes first, and the new one takes
-  its very place, in the same button, so the entries around it do not move and a
-  press under way is not lost. Subagent entries never give up their place, so
-  that nothing changes under a finger; here every entry of a phase leads to the
-  same card, so a press that lands late is still right, and the list stays
-  bounded over a run of hundreds.
+  its very place, in the same button, so the entries around it do not move and
+  the list stays bounded over a run of hundreds. Subagent entries never give up
+  their place. **A press opens the agent that was there when it went down**
+  (`pointerdown`), not the one that took the place before it was let go. A
+  finger that comes down just after a swap opens the new agent; the transcript
+  is headed by its name, and Back undoes it.
 
 #### Reading it aloud, and themes
 
 - A card is `role="group"` named `Verify, review-changes workflow`; its count
   reads `1 of 3 agents ended`. The agents are a list. A lone row is a group
   named the same way. Each title is preceded by the hidden `Subagent `.
-- Rows are text, not buttons, so line 2 is exposed while live too: with no
-  accessible name to keep still, there is no reason to hide it.
+- A row that opens is a button, so its line 2 is `aria-hidden` while the agent
+  runs, as a subagent row's is, to keep its name still; its name ends with the
+  hidden `, open its transcript`. A row that does not open is text, and its
+  line 2 is always exposed.
 - **The glyphs are `role="img"`, never `role="status"`**, named `queued`,
   `running`, `succeeded`, `failed`, `interrupted`. A status region would announce
   each agent as it takes a row, dozens of times. Nothing in a card is a live
   region.
 - The last line has `aria-expanded` and is named by its words, `Show 55 more
   agents: 1 failed, 8 running, …`. An entry in either list is named as its
-  siblings are, ending `go to its phase`.
+  siblings are, ending `open its transcript` or `go to its phase`, whichever a
+  press does.
 - Only existing `th-` tokens, in both themes. Every state differs by shape and
   words, not only by colour, and `RunningGlyph` is still under reduced motion.
 
 #### Left out
 
-Opening an agent, a page or fixed bar for a workflow, a list of past runs,
-stopping one workflow or agent. A workflow's agents are not counted in
+A page or fixed bar for a workflow, a list of past runs, stopping one workflow or
+agent. A workflow's agents are not counted in
 [the work figures](#the-work-figures), as a subagent's steps are not.
+
+### A workflow agent's transcript
+
+A workflow agent opens in [the subagent transcript layer](subagent-transcript-ui.md),
+and everything written there holds: where the layer sits, the breadcrumb, a
+level's parts, following, Back at each depth, focus, widths. This section is
+only what differs, and all of it has one cause. A subagent's work is in the
+loaded chat; a workflow agent's is in a record the CLI keeps on disk, read when
+it is opened and a part at a time.
+
+```
+┌──────────────────────────────────────────┐
+│ ←  Chat › ⧉ verify:web                   │
+│    ⟳  Verify · review-changes       47s  │  the row's lines, from the same
+│       5 tool uses · Bash go test ./…     │  live state as the row
+├──────────────────────────────────────────┤
+│ ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │  older parts still to load
+│ The 503 path ignores the header.         │
+│ ┌──────────────────────────────────────┐ │
+│ │ ›  ✓  Read  server/relay/backoff.go  │ │
+│ │ ›  ⟳  Bash  go test ./relay/…        │ │
+│ └──────────────────────────────────────┘ │
+└──────────────────────────────────────────┘
+```
+
+#### Which rows open
+
+```
+│ ⤢  ✓  ⧉ verify:api                    2m 2s  │  opens
+│       12 tool uses · 45.6K tokens            │
+├──────────────────────────────────────────────┤
+│    ○  ⧉ verify:docs                          │  does not
+│       Queued                                 │
+```
+
+**A row that opens carries a ⤢ in the chevron's column**: `Maximize2`,
+`size-3`, `text-th-text-muted`, `aria-hidden`. It is not a chevron. Every
+chevron in the transcript unfolds something in place, the card's own last line
+included, while ⤢ already means *opens in a layer* on a subagent's Process. The
+whole row is the button (`RowButton`, with its hover fill and focus ring,
+without `aria-expanded`), so the target is the full 44px row and nothing in it
+moves.
+
+| Agent | Row |
+|---|---|
+| has a recorded id: running, done, failed, cut short, cached | opens |
+| queued or *Not started* | `StaticRow` |
+| ended, but no id was kept: recorded before Pockode kept ids, or known by name only | `StaticRow` |
+| any, in a read-only view of another worktree's session | `StaticRow` |
+
+- **A row that does not open looks like text**, not like a disabled control:
+  the column blank, no hover, no dimming, no note. For a queued agent line 2
+  already says why; for the others a note would repeat on every row of the card.
+- **A queued row gains its ⤢ when the agent starts**, in place. The box, its
+  height and its columns are the same, so nothing shifts.
+- **An id is not a promise that the record still exists.** Nobody checks before
+  the press; a record that is gone [says so](#when-there-is-nothing-to-read) in
+  the layer.
+- **The agents list's entries carry no ⤢**, since no entry there has a leading
+  column, and neither do Details'. A press on them opens it all the same
+  ([the running-agents chip](#the-running-agents-chip)).
+- **Focus on the way back** goes to what was pressed, if it still stands for
+  that agent; else to the agent's row in its card, else to the card.
+- **The path** is `Chat › verify:web`. The workflow is not a crumb: it has no
+  level to go to. In a workflow that a subagent launched, the subagent is one,
+  as for any nested subagent: `Chat › Explore › verify:web`.
+
+#### Its header
+
+The [layer's header](subagent-transcript-ui.md#the-header), filled from the
+agent's row (`workflowAgentHeader`): line 2 is the glyph, `Verify ·
+review-changes` and the clock, line 3 the row's second line. They follow the live
+progress, which can run a moment ahead of the parts below.
+
+**A label too long for its crumb can be unfolded.** While the last crumb is
+cut, a chevron button follows it (`ChevronDown`, `touch-target`,
+`Show full name` / `Hide full name`, `aria-expanded`). It opens the whole label
+under line 1, `text-sm`, wrapping anywhere, at most `max-h-32` and scrolling
+past that. It is in the header because that is on screen wherever the reader
+is; a place among the parts would be pages away. A label that fits has no
+button. A subagent's crumb is cut the same way and gets the same button. A label
+longer than [what Pockode keeps](code/agent-integration.md#workflow-runs) ends in
+`…` even here.
+
+#### Where it opens, and older parts
+
+- **A running agent opens at its end**, following, as a subagent does.
+- **An ended one opens on [how it ended](#how-it-ended)**, not on its prompt.
+  A subagent opens on its prompt because its row's body has already shown the
+  report; a workflow agent's row has no body, so the ending is what the reader
+  has not seen. It is also in the first part to arrive, while the prompt of a
+  long record is the last. When the ending is shorter than the view, the view
+  is at the end, with the work before it above.
+- **The newest part comes first**, and older ones load as the reader nears the
+  top, as the chat's history does and with its code: `HistoryReserve`, asked a
+  view ahead (`PAGE_AHEAD_VIEWS`). There is no button to press.
+- **Loaded parts shorter than the view sit at its bottom** when the record comes
+  in more than one, as a short chat does, so that older ones land above without
+  moving them. A record that came whole reads from the top, as a subagent's
+  level does.
+- **Nothing the reader is looking at moves when a part lands above.** It goes
+  into the reserve, and the view is held by the same anchor and seam as the
+  chat's. A group whose calls span two parts joins, as it does there.
+- **The prompt is drawn once the beginning is loaded**, at the top, under its
+  label. Until then the reserve is there. It is never shown above a gap.
+- **A part that fails to load** leaves everything loaded in place, stills the
+  reserve and says so above the oldest part:
+  `Failed to load earlier work: <reason>` with **Retry**. It is the chat's
+  failure band, announced the same way.
+- **What a part leaves out is said where it would be**, on a muted centred
+  `text-xs` line: `Some of this agent's work is too large to show here.`
+- **A compaction** is one such line, `Context compacted`, without the CLI's
+  summary. The CLI's `[Request interrupted by user]` is not drawn: how the
+  agent ended is said at the end.
+
+#### Following a running agent
+
+The layer reads the record about every 2 seconds while the level is on top, the
+page is visible and the agent runs. One that was covered or hidden meanwhile
+reads at once when it is back, the last read of an agent that ended included.
+
+- **New work arrives whole**: a paragraph or a call at a time, never letter by
+  letter. Nothing animates it in, and no countdown or *updated* time is shown;
+  the header's spinner and clock already say the agent is moving.
+- **The view** follows the layer's rules: at the end it stays at the end,
+  anywhere else it does not move and the ↓ button gets its dot, `Scroll to
+  bottom, new steps`. A call whose result comes in changes its own row in place.
+- **A running call shows no output yet.** The record has none until the call
+  ends.
+- **Reading that fails** shows nothing the first time. From the second time in
+  a row, a line stands after the newest part, `text-th-text-muted`,
+  `role="status"`: `Not up to date: <reason>. Trying again.` with **Retry**. It
+  goes when a read succeeds. While Pockode itself is disconnected the page's own
+  banner says so, this line does not, and reading resumes on reconnect.
+- **When the agent ends**, done, failed or cut short, the header settles at
+  once. The record is read a last time, half a second later, since the CLI
+  writes the last line just after it reports the end
+  ([agent-integration.md](code/agent-integration.md#reading-a-workflow-agents-record)),
+  and only then does the ending appear, so it never lands above work that is
+  still to come. A reader who was following is taken to its top and is no longer
+  following; one who was not stays put and gets the dot. If that last read
+  fails, the ending appears from what Pockode kept, with the failure line above
+  it.
+- **An agent retried while open** may go on in a new record. The parts on
+  screen are not swapped under the reader. They stop growing, and after them
+  stands `Attempt 2 has a record of its own.` with **Show attempt 2** (`A later
+  attempt` where the CLI gave no number), which opens that one in the same
+  level, at its end, with focus on the scroller. Every answer therefore says
+  which record it is from, since the layer asks by agent. What
+  was not loaded of the earlier one cannot be asked for any more: the band above,
+  and an image not yet opened, say `The earlier attempt can no longer be read`,
+  without Retry.
+- **A resumed run can write on in the same record**, so an earlier run's agent
+  may show work done after its row ended. It is that agent's own record, and is
+  drawn as it is.
+
+#### How it ended
+
+The level's last block, drawn once the agent has ended, in the place and with
+the parts of a subagent's conclusion (label, clamp, ⤢ *Full screen*, facts
+line).
+
+| Agent | Block |
+|---|---|
+| done, returned structured data | `Result`: the input of its last successful `StructuredOutput` call, as highlighted JSON; that call is not drawn again as a row. It comes first because it is what the workflow received, whatever the agent said after it |
+| done, last words are text | `Report`, as Markdown; that text is not drawn again among the parts |
+| done, neither | `Result preview`, if one was kept; else `The agent finished without reporting anything.` |
+| failed | `Error`, `text-th-error`, whole, wrapping, line breaks kept; none kept: `The agent failed without saying why.` |
+| cut short | its row's words as a sentence: `Stopped with the workflow.`, `Stopped when the workflow failed.`, `Stopped when the workflow finished.`, `Stopped when the CLI process ended.`, `Interrupted.` |
+| cached | `Reused from an earlier run. This is the work it did then.` above its report or result |
+
+The facts line is `agent <id> · 45.6K tokens`, with `attempt 2` between them
+from the second attempt on.
+
+The error and the result preview are the ones Pockode keeps with the phase
+([their limits](code/agent-integration.md#workflow-runs)), not the record's, so
+they are there without it.
+
+A call still unfinished when its agent ended is *interrupted*, never spinning. A
+CLI message about the account (a usage limit, a sign-in) keeps its text and
+offers no action: it was true when it was written.
+
+#### When there is nothing to read
+
+The layer opens at once in every case, with the header filled in, and the level
+says the rest. Nothing sends the reader back by itself.
+
+| State | What the level shows |
+|---|---|
+| first part loading | nothing for 150 ms, then the reserve's skeleton over the whole level, still under reduced motion; a hidden `role="status"` says `Loading transcript` |
+| first part failed: disconnected, timed out, a server error | `Couldn't load this agent's transcript` · `<reason>` · **Retry**; tried again by itself on reconnect, and every 2 seconds while the agent runs |
+| running, no record yet or an empty one | `No messages yet`; goes with the first part |
+| ended, the record is empty | `This agent's record is empty` |
+| the record is gone | `This agent's record is no longer here` · `Claude Code deletes old records, after 30 days by default. A run made on another machine keeps its records there.` |
+| Pockode kept no reference to the record: no id for the agent, or no receipt of the launch, which names the directory | `This agent's record can't be found` · `Pockode kept no reference to it.` It does not say the record is gone, which nobody knows |
+| the record has lines, but none Pockode can read | `This agent's record could not be read` · `It is in a format this version of Pockode doesn't know. Claude Code may have changed it.` |
+| the file could not be read, or was refused | `This agent's record could not be read` · `<reason>` · **Retry** |
+
+- **Its shape**: a headline in `text-sm text-th-text-primary` and the
+  explanation in `text-xs text-th-text-muted`, at the top of the level,
+  left-aligned on the reading track, `role="status"` (`role="alert"` where there
+  is a Retry). It is not red: the agent did not fail, and red would say so. It
+  is no centred empty state either, since text follows it.
+- **Below it, what Pockode kept**: for an ended agent, the ending above, with
+  `Result preview` in the place of the report or result. With none kept,
+  `No result was kept.` A failed or cut short agent has its error or sentence as
+  ever, so the reason it ended never depends on the record.
+- **Retry only where pressing it can help.** A record that is gone, cannot be
+  found or is in an unknown format has none; opening the agent again looks again.
+- **A record that disappears while open** leaves what is loaded. The place that
+  was being read says `The rest of this agent's record is no longer here`: the
+  band above for older parts, the line below for new ones. If it is the
+  reference that was lost, they say `The rest of this agent's record can't be
+  found`.
+
+#### Images
+
+A record is nearly all images by weight, so none is loaded until the reader
+opens it.
+
+```
+┌────────────────┐   ┌────────────────┐   ┌────────────────┐
+│       ▣        │   │                │   │                │
+│  JPEG · 412 KB │   │   ░ skeleton   │   │   the picture  │
+└────────────────┘   └────────────────┘   └────────────────┘
+     unopened             loading              opened
+```
+
+- **Unopened**: a button in the call's attachment strip, in a thumbnail's box
+  (`h-24 sm:h-32`, its aspect ratio when the record tells the dimensions, else
+  4:3), so becoming one moves nothing. It holds lucide's `Image`, muted, over
+  `JPEG · 412 KB`, on `bg-th-bg-secondary` with a dashed `border-th-border`,
+  the one thing that tells it from a picture that is merely plain. Named `View
+  image, JPEG, 412 KB, not loaded`. `min-w-24`, so its words fit, and the
+  loaded thumbnail keeps that width where its own would be less.
+- **A press opens the media viewer at once**, which shows its own spinner until
+  the picture is there. The reader pressed to look at it, and a 96px thumbnail
+  is not a look. Meanwhile the box shows the strip's skeleton, and then the
+  picture.
+- **Closing the viewer early** does not cancel the load, and the viewer never
+  opens again by itself.
+- **Opened**, it is an ordinary thumbnail for as long as the level is open, and
+  pressing it opens the viewer. Nothing loads its neighbours.
+- **It cannot be read**: the viewer shows its failure card and the box becomes
+  the strip's chip, `Couldn't load image` with the reason in its tooltip and
+  **Retry**, which loads it in place. When the record is gone the chip reads
+  `Record no longer here`, and with no reference kept `Record can't be found`,
+  both without Retry. Bytes that are not a picture:
+  `Image can't be displayed`. The chip is lower than the box, so the row
+  shrinks once, under the reader's own press.
+- **An earlier attempt's image**, asked for once the agent has gone on in another
+  record: the chip reads `The earlier attempt can no longer be read`, without
+  Retry.
+- **Focus** stays with the image: a viewer closed gives it back to the box or to
+  what has taken its place, and a box replaced while focused hands it on.
+
+#### Keyboard, screen reader and Back
+
+As for any level: opening focuses the level's scroller, so the arrow keys, Page
+Up and Home scroll it, and Home loads older parts by reaching the top. Back, ←,
+Escape and `Chat` close it. Beyond that:
+
+- The region is `verify:web subagent's transcript`, the word subagents are read
+  with everywhere.
+- Parts that arrive, above or below, are not announced. A first load, a failure
+  and the states with nothing to read are.
+- Pressing **Retry** or **Show attempt 2** removes the button, so focus goes to
+  the level's scroller.
+- The level closes if its phase leaves the loaded transcript (a rewind), as a
+  subagent's does with its run.
+
+#### Not offered
+
+Opening from a read-only view of another worktree's session, opening a subagent
+that a workflow agent started (its row has no ⤢), searching a record, jumping to
+its beginning in one step, exporting it, and pushing new work instead of reading
+for it.
 
 ## Pockode's own work calls
 
@@ -6246,11 +6531,21 @@ calls](#pockodes-own-work-calls):
 71. A [workflow](#a-workflows-agents-the-phase-cards) of three phases with 1, 3
     and 40 agents, at 360px: a lone row, a card, and a card of five rows and
     one line whose height, once reached, never changes. A tool name
-    appearing or going moves nothing. No row looks tappable. The strip reads
+    appearing or going moves nothing. A running or ended agent's row carries a
+    ⤢, a queued one none, and gaining it moves nothing. The strip reads
     `Waiting on <name> · <phase> n/m` with the count whole. Reload mid-run and
     after the end: the same rows, with nothing spinning once it has ended.
     Stop it: running agents read *Stopped with the workflow*, queued ones *Not
     started*, none red.
+72. A [workflow agent's transcript](#a-workflow-agents-transcript), at 360px
+    and on a desktop, from the card, Details and the agents list. Running: it
+    opens at the end and follows; scroll up, and new work brings only the dot.
+    Ended: it opens on how it ended. A long record: read up to the prompt
+    without the view jumping once. A failed agent: its whole error. A label of
+    300 characters: whole, from the header. Delete the record's file, then
+    open it: why, and the result preview. An image: nothing is loaded until it
+    is pressed. Back and Escape return to the chat as it was, with focus on
+    what was pressed.
 
 ## Out of scope
 

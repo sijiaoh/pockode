@@ -966,6 +966,12 @@ export interface FileBlock {
 	 */
 	attachment_id?: string;
 	/**
+	 * RecordImage names an image omitted as contents.OmitNotLoaded, for
+	 * workflow_agent.image to fetch it by. It means something only within the
+	 * record the block was read from.
+	 */
+	record_image?: string;
+	/**
 	 * Path is the file this content came from, absolute and in the form the
 	 * machine the agent runs on uses. Set only when the agent named one, and it
 	 * may well be outside the work directory — codex's view_image reads from
@@ -1125,6 +1131,14 @@ export interface WorkflowAgent {
 	index: number;
 	label?: string;
 	/**
+	 * AgentID is the CLI's id for the agent, which names the record it keeps of
+	 * the agent's work: with one, workflow_agent.read can be asked for that work.
+	 * Absent until the agent has started, on a record that only names it, and
+	 * on every record written before this was kept. A retry or a resumed run may
+	 * give the agent another one, and a resumed run may go on under the same.
+	 */
+	agent_id?: string;
+	/**
 	 * Phase is the index of the agent's phase; absent for an agent outside any.
 	 */
 	phase?: number;
@@ -1174,9 +1188,14 @@ export interface WorkflowAgent {
 	 */
 	ended_with_run?: WorkflowRunEnding;
 	/**
-	 * Error is the first line of what a failed agent reported.
+	 * Error is what a failed agent reported, which can be several lines.
 	 */
 	error?: string;
+	/**
+	 * ResultPreview is the beginning of what an agent that finished returned,
+	 * as the CLI cut it: what is left to show once its record is gone.
+	 */
+	result_preview?: string;
 }
 
 /**
@@ -1304,7 +1323,12 @@ export interface QuestionResolver {
  * OmitReason explains an EncodingNone response, so the client can tell "too big
  * to show" apart from "nothing to show".
  */
-export type OmitReason = "too_large" | "binary" | "unavailable" | "not_fetched";
+export type OmitReason =
+	| "too_large"
+	| "binary"
+	| "unavailable"
+	| "not_fetched"
+	| "not_loaded";
 
 /**
  * StepInfo is a 1-indexed step position carried by a system message's summary.

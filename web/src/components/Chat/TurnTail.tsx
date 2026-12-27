@@ -6,6 +6,7 @@ import { hasProcess, subagentNow } from "../../lib/subagentRun";
 import { hasText, type LiveThinking, latestLine } from "../../lib/thinking";
 import { formatElapsed, toolRunLook } from "../../lib/toolRun";
 import { isTaskTool, toolSummary } from "../../lib/toolSummary";
+import { workflowAgentKey } from "../../lib/transcriptLevels";
 import {
 	type AgentEntry,
 	type AgentsOverview,
@@ -16,7 +17,12 @@ import {
 	statusLineLabel,
 	type TurnPanel,
 } from "../../lib/turnOverview";
-import { agentLine, type PhaseEntry, phaseKey } from "../../lib/workflowPhase";
+import {
+	agentLine,
+	hasAgentRecord,
+	type PhaseEntry,
+	phaseKey,
+} from "../../lib/workflowPhase";
 import type { AwaitedFetch, ToolRun, ToolRunPlan } from "../../types/message";
 import { CollapsibleBody, Spinner } from "../ui";
 import { BareBody, BareRow } from "./BareRow";
@@ -25,6 +31,8 @@ import MessageActions, { type MessageActionsProps } from "./MessageActions";
 import {
 	SUBAGENT_OPENER_ATTR,
 	useOpenSubagentTranscript,
+	useOpenWorkflowAgent,
+	usePressedAgent,
 } from "./subagentTranscriptContext";
 import { LatestChildLabel, subagentHeader } from "./TaskItem";
 import { THOUGHT_BODY, ThoughtBody } from "./ThinkingItem";
@@ -302,12 +310,26 @@ function SubagentEntry({ run }: { run: ToolRun }) {
 const NO_GLYPH = <span className="size-3 shrink-0" />;
 
 /**
- * What a workflow's phase lists here: an agent's row, or how many more are
- * running. Either goes to the phase's card.
+ * What a workflow's phase lists here: an agent's row, which opens its
+ * transcript, or how many more are running, which goes to the phase's card.
  */
 function PhaseAgentEntry({ entry }: { entry: PhaseEntry }) {
 	const goToPhase = useGoToPhase();
 	const { phase } = entry;
+	const current = entry.type === "workflow_agent" ? entry : undefined;
+	const open = useOpenWorkflowAgent(current?.agent);
+	const press = usePressedAgent(current, (pressed, button) => {
+		if (!pressed) return;
+		// Openable then or not is asked of the agent pressed.
+		if (open && hasAgentRecord(pressed.agent)) {
+			open(workflowAgentKey(pressed.phase, pressed.agent), button);
+		} else {
+			goToPhase?.({
+				phaseKey: phaseKey(pressed.phase),
+				agent: pressed.agent.index,
+			});
+		}
+	});
 	const box = { expanded: false, toggleable: false, noLead: true } as const;
 	if (entry.type === "more_running") {
 		return (
@@ -327,20 +349,19 @@ function PhaseAgentEntry({ entry }: { entry: PhaseEntry }) {
 	}
 	const { agent } = entry;
 	const detail = phaseLabel(phase);
-	const { failed, glyph, firstLine, secondLine } = workflowAgentHeader(
-		agent,
+	const { failed, glyph, firstLine, secondLine } = workflowAgentHeader(agent, {
 		detail,
-	);
+	});
 	return (
 		<li>
 			<RowButton
 				{...box}
-				onToggle={() =>
-					goToPhase?.({ phaseKey: phaseKey(phase), agent: agent.index })
-				}
+				onPointerDown={press.onPointerDown}
+				onToggle={press.onClick}
 				glyph={glyph}
 				error={failed}
-				label={agentEntryLabel(agent, detail)}
+				label={agentEntryLabel(agent, detail, open !== null)}
+				data={{ [SUBAGENT_OPENER_ATTR]: workflowAgentKey(phase, agent) }}
 			>
 				<span className="flex items-baseline gap-1.5">
 					<ToolRowFirstLine {...firstLine} />

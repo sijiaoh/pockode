@@ -22,14 +22,14 @@ describe("openerOrSuccessor", () => {
 	it("is the opener while it is still there", () => {
 		const root = chat(row(""));
 		const opener = root.querySelector<HTMLElement>("#row");
-		expect(opener && openerOrSuccessor(opener, root)).toBe(opener);
+		expect(opener && openerOrSuccessor(opener, "a", root)).toBe(opener);
 	});
 
 	it("is the ⤢ now standing for the same run when the opener has gone", () => {
 		const root = chat(
 			row('<div><button id="open" data-subagent-opener="a">⤢</button></div>'),
 		);
-		expect(openerOrSuccessor(goneOpener(), root)?.id).toBe("open");
+		expect(openerOrSuccessor(goneOpener(), "a", root)?.id).toBe("open");
 	});
 
 	// An agents-list entry opens a transcript without its row ever opening.
@@ -39,15 +39,26 @@ describe("openerOrSuccessor", () => {
 				'<div hidden><button id="open" data-subagent-opener="a">⤢</button></div>',
 			),
 		);
-		expect(openerOrSuccessor(goneOpener(), closed)?.id).toBe("row");
+		expect(openerOrSuccessor(goneOpener(), "a", closed)?.id).toBe("row");
 		const never = chat(row(""));
-		expect(openerOrSuccessor(goneOpener(), never)?.id).toBe("row");
+		expect(openerOrSuccessor(goneOpener(), "a", never)?.id).toBe("row");
 	});
 
-	it("is nothing for an opener that named no run", () => {
-		const root = chat(row(""));
+	// A place in the running-agents list passes from one agent to the next.
+	it("is not an opener that now stands for another agent, but the agent's row, else its card", () => {
+		const card = (rows: string) => `
+			<button id="entry" data-subagent-opener="workflow_agent:wf:1:9"></button>
+			<div id="card" data-workflow-phase="wf:1">${rows}</div>`;
+		const opened = "workflow_agent:wf:1:3";
+		const from = (root: HTMLElement) =>
+			openerOrSuccessor(
+				root.querySelector<HTMLElement>("#entry") ?? goneOpener(),
+				opened,
+				root,
+			)?.id;
 		expect(
-			openerOrSuccessor(document.createElement("button"), root),
-		).toBeUndefined();
+			from(chat(card(`<button id="r" data-subagent-opener="${opened}">`))),
+		).toBe("r");
+		expect(from(chat(card("")))).toBe("card");
 	});
 });

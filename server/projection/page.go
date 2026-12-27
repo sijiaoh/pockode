@@ -109,6 +109,7 @@ type PageItem struct {
 	Error         *ErrorItem         `json:"error,omitempty"`
 	Raw           *NoteItem          `json:"raw,omitempty"`
 	CommandOutput *NoteItem          `json:"command_output,omitempty"`
+	RecordNote    *RecordNoteItem    `json:"record_note,omitempty"`
 }
 
 // MessageItem is a message sent to the agent (agent.MessageRecord), its
@@ -228,6 +229,22 @@ type NoteItem struct {
 	Content string `json:"content,omitempty"`
 }
 
+// RecordNoteKind is what a RecordNoteItem says.
+type RecordNoteKind string
+
+const (
+	// RecordNoteOmitted is a place where something was too large to send.
+	RecordNoteOmitted RecordNoteKind = "omitted"
+	// RecordNoteCompacted is where the agent's context was compacted.
+	RecordNoteCompacted RecordNoteKind = "compacted"
+)
+
+// RecordNoteItem is a remark on a place in a workflow agent's record. No
+// session's transcript holds one.
+type RecordNoteItem struct {
+	Kind RecordNoteKind `json:"kind"`
+}
+
 // WarningItem is a non-fatal problem; see agent.WarningRecord.
 type WarningItem struct {
 	Message     string             `json:"message,omitempty"`
@@ -321,6 +338,18 @@ func (p *Projection) page(beforeSeq session.HistorySeq, limit int) (Page, error)
 		page.Turns[n-1].Items = append(page.Turns[n-1].Items, p.pageItem(top[i]))
 	}
 	return page, nil
+}
+
+// Items is every item of the transcript, oldest first, in no turn: for a fold of
+// something that has none, which is a workflow agent's record.
+func (p *Projection) Items() []PageItem {
+	view := p.settledView()
+	top := view.topLevel()
+	items := make([]PageItem, 0, len(top))
+	for _, i := range top {
+		items = append(items, view.pageItem(i))
+	}
+	return items
 }
 
 func (p *Projection) pageTurn(turn int, continued bool) PageTurn {
