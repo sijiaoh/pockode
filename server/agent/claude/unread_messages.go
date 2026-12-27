@@ -1,7 +1,9 @@
 package claude
 
 import (
+	"encoding/json"
 	"log/slog"
+	"math"
 	"slices"
 	"sync"
 
@@ -34,6 +36,13 @@ import (
 // transcripts, which log each dequeue: it follows a result flagged is_error
 // as it follows a finished one, so a failed turn hands over too. A Stop does
 // not — its cancel_queued throws them away.
+//
+// The CLI also ends turns nobody opened. A process resumed after its
+// predecessor died with background work running — or was stopped with some —
+// first answers the notifications of what was lost with an empty result, and
+// only then reads the message it was sent (measured on claude 2.1.357). Such a
+// result names what it answers (answersNotification), so it is no ending of a
+// message still unread, the turn's opener included.
 type unreadMessages struct {
 	// sendMu is held from remembering a message to the end of its write, so
 	// that ids are in the order the CLI is given them, which is the order it
@@ -63,42 +72,81 @@ type unreadMessages struct {
 	stopEndings int
 }
 
+// unwritten is the number of a message still being prepared. It is after every
+// Stop and every ending: the CLI has not been given the message, so neither can
+// be about it.
+const unwritten = math.MaxUint64
+
 type unreadMessage struct {
 	id string
-	n  uint64
+	// n is the message's place among those sent; unwritten until its write.
+	n uint64
 	// opensTurn is set on the message the CLI's current turn was opened by:
 	// one sent while it was idle, or one an ending handed over to. Its echo
 	// comes before anything of that turn, so one still unread when the turn
 	// ends is never coming — a turn that failed before reaching the model, an
 	// echo that was lost — and the ending lets it go rather than hand over to
-	// the very message the turn just answered.
+	// the very message the turn just answered. A result that answers a
+	// notification is not that turn's ending, and keeps it.
 	opensTurn bool
 }
 
-// send remembers a message and writes it. Remembered first, so that the echo
-// can never arrive before its id is known; forgotten again if the write fails,
-// as nothing reached the CLI. A message with no id cannot be recognised when it
+// send remembers a message, encodes it and writes it. Remembered before either,
+// so that the echo can never arrive before its id is known, nor a result be
+// read as though no message were on its way: encoding reads the attachments,
+// slow enough for one to come in meanwhile. Forgotten again if either fails, as
+// nothing reached the CLI. A message with no id cannot be recognised when it
 // comes back, so it has no record for a read point or a discard to name; it is
 // remembered all the same, as a place in the queue, because the CLI still
 // answers it in a turn of its own and the messages behind it wait for that.
-func (u *unreadMessages) send(id string, write func() error) error {
+func (u *unreadMessages) send(id string, encode func() ([]byte, error), write func([]byte) error) error {
 	u.sendMu.Lock()
 	defer u.sendMu.Unlock()
 	u.idsMu.Lock()
-	wasBusy := u.busy
+	u.ids = append(u.ids, unreadMessage{id: id, n: unwritten, opensTurn: !u.busy})
 	u.busy = true
-	u.sent++
-	n := u.sent
-	u.ids = append(u.ids, unreadMessage{id: id, n: n, opensTurn: !wasBusy})
 	u.idsMu.Unlock()
-	if err := write(); err != nil {
+
+	forget := func(n uint64) {
 		u.idsMu.Lock()
-		u.busy = wasBusy
-		u.ids = slices.DeleteFunc(u.ids, func(m unreadMessage) bool { return m.n == n })
-		u.idsMu.Unlock()
+		defer u.idsMu.Unlock()
+		u.ids = slices.DeleteFunc(u.ids, func(m unreadMessage) bool {
+			if m.n != n {
+				return false
+			}
+			// The opener by now, not when it was sent: the turn it was to
+			// queue behind may have ended meanwhile and handed over to it.
+			if m.opensTurn {
+				u.busy = false
+			}
+			return true
+		})
+	}
+	data, err := encode()
+	if err != nil {
+		forget(unwritten)
+		return err
+	}
+	n := u.number()
+	if err := write(data); err != nil {
+		forget(n)
 		return err
 	}
 	return nil
+}
+
+// number gives the message about to be written its place. There is only the
+// one unwritten: sendMu is held.
+func (u *unreadMessages) number() uint64 {
+	u.idsMu.Lock()
+	defer u.idsMu.Unlock()
+	u.sent++
+	for i := range u.ids {
+		if u.ids[i].n == unwritten {
+			u.ids[i].n = u.sent
+		}
+	}
+	return u.sent
 }
 
 // take forgets id and reports whether it was one of ours still unread. Nil-safe
@@ -124,11 +172,18 @@ func (u *unreadMessages) take(id string) bool {
 // handing over to it. A message with no id is started on too but cannot be
 // named, so the ending hands over to nothing; the set still counts the CLI
 // busy, so the message after it queues behind it rather than opening a turn.
-func (u *unreadMessages) handOver(log *slog.Logger) string {
+//
+// ofNotification says the result answered a notification rather than a
+// message. It then says nothing about any message still unread, so the opener
+// is kept and may be what is named: the CLI starts on it now. Nor is it one of
+// the endings of a Stop it races, which are still to come.
+func (u *unreadMessages) handOver(log *slog.Logger, ofNotification bool) string {
 	u.idsMu.Lock()
 	defer u.idsMu.Unlock()
-	u.stopEndings = 0
-	u.dropOpenersLocked(log, u.sent)
+	if !ofNotification {
+		u.stopEndings = 0
+		u.dropOpenersLocked(log, u.sent)
+	}
 	u.busy = len(u.ids) > 0
 	if !u.busy {
 		return ""
@@ -197,14 +252,15 @@ func (u *unreadMessages) dropOpenersLocked(log *slog.Logger, n uint64) {
 
 // queuedHandover stamps a turn's ending with the message it hands over to,
 // if any (agent.DoneEvent.NextMessageID). A turn parked on background work is
-// not an ending, and leaves the set alone.
-func queuedHandover(log *slog.Logger, unread *unreadMessages, event agent.AgentEvent) agent.AgentEvent {
+// not an ending, and leaves the set alone. frame is the one event was parsed
+// from.
+func queuedHandover(log *slog.Logger, unread *unreadMessages, frame cliEvent, event agent.AgentEvent) agent.AgentEvent {
 	switch e := event.(type) {
 	case agent.DoneEvent:
-		e.NextMessageID = unread.handOver(log)
+		e.NextMessageID = unread.handOver(log, answersNotification(frame))
 		return e
 	case agent.ErrorEvent:
-		e.NextMessageID = unread.handOver(log)
+		e.NextMessageID = unread.handOver(log, answersNotification(frame))
 		return e
 	case agent.InterruptedEvent:
 		unread.stopped(log)
@@ -216,6 +272,21 @@ func queuedHandover(log *slog.Logger, unread *unreadMessages, event agent.AgentE
 		}
 	}
 	return event
+}
+
+// answersNotification reports a result whose turn was the CLI's own, on a
+// background task's notification rather than on a message. Told by origin and
+// not by the result being empty: a local command such as /context ends with
+// num_turns 0 too, and that is its message's ending. CLIs that put no origin on
+// results are read as always answering a message.
+func answersNotification(frame cliEvent) bool {
+	if frame.Type != "result" || !hasOrigin(frame.Origin) {
+		return false
+	}
+	var origin struct {
+		Kind string `json:"kind"`
+	}
+	return json.Unmarshal(frame.Origin, &origin) == nil && origin.Kind == "task-notification"
 }
 
 // discardedMessages records each message of ours among the uuids an interrupt

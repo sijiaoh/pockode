@@ -22,8 +22,9 @@ import (
 // under a turn nothing will end.
 const defaultHandoverLapse = 2 * time.Minute
 
-// handoverLapsedError is what the turn a lapsed handover opened ends with.
-const handoverLapsedError = "Claude did not start on this message after its previous turn ended, so Pockode stopped waiting for it. Send it again if it still needs an answer."
+// handoverLapsedError is what the turn a lapsed handover opened, or held open
+// (holdsTurn), ends with.
+const handoverLapsedError = "Claude did not start on this message, so Pockode stopped waiting for it. Send it again if it still needs an answer."
 
 // handoverWatch is one handover waiting for the agent to show it is working.
 type handoverWatch struct {
@@ -38,7 +39,9 @@ type handoverWatch struct {
 // prove, seconds later. If that belief is wrong, nothing the agent says will
 // ever end the turn. So the turn is watched until the agent says anything that
 // shows it is working on a request; if the lapse passes first, the turn is
-// ended as failed (handoverLapsed), and settles like any other failure.
+// ended as failed (handoverLapsed), and settles like any other failure. A turn
+// held open for its own message (holdsTurn) rests on the same belief and is
+// watched the same way.
 //
 // Called for every event handleEvent took, after its reduction.
 func (p *Process) watchHandover(event agent.AgentEvent, in session.TurnInput, reduced bool, transition session.TurnTransition) {
@@ -71,6 +74,36 @@ func provesWork(event agent.AgentEvent, in session.TurnInput, reduced bool) bool
 	return false
 }
 
+// holdsTurn takes a done that is not the ending of the turn it arrived in: it
+// hands over to the very message that opened the turn, which the agent has
+// therefore not begun to answer. Claude writes one when a resumed process
+// answers the notifications of background work lost with the process before it,
+// ahead of the message it was sent. The turn is the message's and stays open for
+// its reply, rather than ending empty into a second turn on the same message.
+//
+// Like a handover it goes by the adapter's belief that the message is still
+// unread, so it is watched like one: a message the agent never starts on fails
+// after the lapse instead of leaving the session running.
+//
+// Only a done, which says nothing. A failure has something to tell the user,
+// so it is recorded as an ending and hands over like any other.
+func (p *Process) holdsTurn(log *slog.Logger, event agent.AgentEvent) bool {
+	done, ok := event.(agent.DoneEvent)
+	if !ok || done.NextMessageID == "" {
+		return false
+	}
+	p.mu.Lock()
+	turnID := p.turn.TurnID
+	holds := p.turn.Open && p.opener == done.NextMessageID && !p.closed.Load()
+	p.mu.Unlock()
+	if !holds {
+		return false
+	}
+	log.Info("turn held open, the agent has not read its message yet", "turnId", turnID, "messageId", done.NextMessageID)
+	p.armHandover(turnID)
+	return true
+}
+
 func (p *Process) armHandover(turnID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -90,10 +123,11 @@ func (p *Process) disarmHandover() {
 	p.handover = handoverWatch{}
 }
 
-// handoverLapsed ends the turn a handover opened, if it is still the one
-// open and still unproven. Through inject, so the ending is recorded, reduced
-// and announced as the agent's own would be, and not at all for a process that
-// is already over — which is why a closing process leaves its timer to run.
+// handoverLapsed ends the turn a handover opened or held open, if it is still
+// the one open and still unproven. Through inject, so the ending is recorded,
+// reduced and announced as the agent's own would be, and not at all for a
+// process that is already over — which is why a closing process leaves its timer
+// to run.
 func (p *Process) handoverLapsed(turnID string) {
 	p.mu.Lock()
 	if p.handover.turnID != turnID {

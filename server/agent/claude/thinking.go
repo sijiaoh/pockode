@@ -170,11 +170,16 @@ func (c *thinkingClock) observe(event agent.AgentEvent, at time.Time) (agent.Age
 		//
 		// The exception is a message sent after the turn's last output, which
 		// the CLI had finished before reading: it opens the next turn, which is
-		// running from the moment this ending is read. Not after a Stop, which
+		// running from the moment this ending is read. So is the message
+		// that opened the turn when this ending goes on to it: it answered
+		// a notification ahead of the message (answersNotification), and the
+		// quiet began with the message all the same. Not after a Stop, which
 		// may have thrown the message away with the turn — then the next
 		// message has to be free to start the clock itself.
 		_, interrupted := event.(agent.InterruptedEvent)
-		if last, ok := c.since[""]; ok && c.sent.After(last) && !interrupted {
+		last, ok := c.since[""]
+		unanswered := c.sent.After(last) || (agent.HandsOverTo(event) != "" && c.sent.Equal(last))
+		if ok && unanswered && !interrupted {
 			c.since[""] = c.sent
 			c.turnOpen = true
 			c.parked = false

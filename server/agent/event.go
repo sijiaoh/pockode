@@ -802,7 +802,9 @@ type DoneEvent struct {
 	ObservedAt time.Time
 	// NextMessageID names a message the agent was handed and has not read yet,
 	// which it goes straight on to answer in a turn of its own: the ending
-	// hands over to that turn (session.TurnInput.NextMessageID). Only Claude
+	// hands over to that turn (session.TurnInput.NextMessageID). Naming the
+	// message that opened the turn still running, it says that turn has not
+	// begun yet, and ends nothing (process.Process.holdsTurn). Only Claude
 	// sets it (claude.unreadMessages.handOver).
 	//
 	// Not in the record. It is about what the agent does next, and the
