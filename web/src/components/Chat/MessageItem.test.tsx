@@ -1369,6 +1369,24 @@ describe("MessageItem", () => {
 			expect(onOpenFile).toHaveBeenCalledWith("notes.txt");
 		});
 
+		// The script is what is being approved, so all of it is on the card, with
+		// whatever is passed to it, and once.
+		it("shows a workflow's script and its arguments in place of the raw input", () => {
+			drawCard(
+				pending("Workflow", {
+					script: "await agent('delete it')",
+					args: "the old branch",
+				}),
+			);
+			expect(screen.getByText("Script")).toBeInTheDocument();
+			// Highlighting cuts the source into spans.
+			expect(document.body).toHaveTextContent("await agent('delete it')");
+			expect(screen.getByText("the old branch")).toBeInTheDocument();
+			expect(
+				screen.queryByRole("button", { name: "Raw input" }),
+			).not.toBeInTheDocument();
+		});
+
 		// A plan that is the whole input says everything already; one with
 		// anything beside it is asking for that too.
 		it("folds the raw input under a plan only when the plan is not all of it", () => {

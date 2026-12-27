@@ -850,12 +850,14 @@ function PermissionRequestBody({
 		],
 	);
 	// Where the body already is the input — the JSON fallback or its fields, a
-	// string input, a plan that is the input's only key — the raw input would
-	// say it twice. A plan with anything beside it keeps it: whatever else the
-	// plan asks for is being approved with it.
+	// workflow's script and the fields beside it, a string input, a plan that is
+	// the input's only key — the raw input would say it twice. A plan with
+	// anything beside it keeps it: whatever else the plan asks for is being
+	// approved with it.
 	const showRaw =
 		view.kind !== "json" &&
 		view.kind !== "params" &&
+		view.kind !== "script" &&
 		typeof request.toolInput !== "string" &&
 		!(
 			view.kind === "plan" &&

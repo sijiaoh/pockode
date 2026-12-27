@@ -2134,8 +2134,10 @@ func parseUserEvent(log *slog.Logger, event cliEvent, backgroundTasks *backgroun
 			var subtype agent.ToolResultSubtype
 			var durationMs int64
 			var subagent *agent.SubagentReport
+			var workflow *agent.WorkflowReport
 			if results == 1 {
 				subagent = reportedSubagent(toolName, event.ToolUseResult)
+				workflow = reportedWorkflow(toolName, event.ToolUseResult)
 			}
 			if backgroundTasks.callIsBackgrounded(block.ToolUseID) {
 				subtype = agent.ToolResultBackgroundStarted
@@ -2151,6 +2153,7 @@ func parseUserEvent(log *slog.Logger, event cliEvent, backgroundTasks *backgroun
 				Subtype:           subtype,
 				DurationMs:        durationMs,
 				Subagent:          subagent,
+				Workflow:          workflow,
 				ExitCode:          reportedExitCode(toolName, block.IsError, result.text),
 				Contents:          result.blocks,
 				IsError:           block.IsError,

@@ -613,6 +613,53 @@ describe("ChatItems", () => {
 		expect(store.streams.size).toBe(0);
 	});
 
+	it("keeps the run a workflow launched, from its receipt to its outcome", () => {
+		const workflow = {
+			name: "review",
+			description: "Review the diff",
+			run_id: "wf_1",
+			script_path: "/s/review.js",
+		};
+		const launched = tool(
+			"Workflow",
+			{ script: "…" },
+			{
+				status: "background",
+				backgrounded: true,
+				result: { text: "launched", subtype: "background_started", workflow },
+				placeholder: "launched",
+			},
+		);
+		const ended = tool(
+			"Workflow",
+			{ scriptPath: "/s/review.js" },
+			{
+				status: "failed",
+				backgrounded: true,
+				result: {
+					text: "boom",
+					is_error: true,
+					subtype: "background_result",
+					workflow,
+				},
+				placeholder: "launched",
+			},
+		);
+		const { build } = load(page([turn({}, launched, ended)]));
+		const runs = assistants(build()).flatMap((m) =>
+			m.parts.flatMap((part) => (part.type === "tool_call" ? [part.tool] : [])),
+		);
+		const named = {
+			name: "review",
+			description: "Review the diff",
+			scriptPath: "/s/review.js",
+		};
+		expect(runs).toMatchObject([
+			{ status: "background", workflow: named },
+			{ status: "error", workflow: named, result: "boom" },
+		]);
+	});
+
 	it("moves a call under the subagent call that arrives after it", () => {
 		const hi = msg("hi");
 		const child = tool(

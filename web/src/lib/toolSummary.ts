@@ -1,4 +1,4 @@
-import type { WorkRef } from "../types/message";
+import type { ToolRun, WorkRef } from "../types/message";
 import type { WorkType } from "../types/work";
 import {
 	isSameNativePath,
@@ -79,6 +79,12 @@ export function isTaskTool(toolName: string): boolean {
  * `{ steps: PlanStep[], explanation? }`.
  */
 export const PLAN_TOOL_NAME = "Plan";
+
+/**
+ * Claude's tool that runs a script orchestrating subagents, always in the
+ * background (docs/tool-call-ui.md#a-workflow-run).
+ */
+export const WORKFLOW_TOOL = "Workflow";
 
 function asObject(input: unknown): Record<string, unknown> {
 	return input && typeof input === "object"
@@ -337,6 +343,29 @@ function fallbackSummary(toolName: string, input: unknown): ToolSummary {
 }
 
 /**
+ * A workflow run, by the name and description its script declares. Only the
+ * launch receipt has those for every way of launching, so until it is in, or
+ * when the launch failed, the input names what it can: a saved workflow, the
+ * model's description, the script's file. Never the script itself.
+ */
+function workflowSummary(
+	input: unknown,
+	workflow: ToolRun["workflow"],
+): ToolSummary {
+	const obj = asObject(input);
+	const name = workflow?.name ?? str(obj.name);
+	const description = workflow?.description ?? str(obj.description);
+	const named = [name, description].filter(Boolean).join(" · ");
+	const file = str(obj.scriptPath);
+	return {
+		title: WORKFLOW_TOOL,
+		detail: named || (file ? (splitNativePath(file).at(-1) ?? file) : ""),
+		detailTail: "",
+		mono: false,
+	};
+}
+
+/**
  * How one tool call reads on its row.
  *
  * Nothing here slices a string to a character count: the row truncates at the
@@ -347,8 +376,8 @@ export function toolSummary(
 	toolName: string,
 	input: unknown,
 	workDir: string,
-	/** The work a Pockode work tool acted on, as the call's result names it. */
-	workRef?: WorkRef,
+	/** What the call's result named: the work acted on, the workflow launched. */
+	named?: Pick<ToolRun, "workRef" | "workflow">,
 ): ToolSummary {
 	const obj = asObject(input);
 
@@ -362,6 +391,9 @@ export function toolSummary(
 	}
 
 	if (toolName === "Bash") return bashSummary(input, workDir);
+	if (toolName === WORKFLOW_TOOL) {
+		return workflowSummary(input, named?.workflow);
+	}
 	if (toolName === "TodoWrite") {
 		return todoSummary(toolName, asObject(input).todos);
 	}
@@ -496,7 +528,7 @@ export function toolSummary(
 		return {
 			...mcpSummary(mcp, {}),
 			title: workTool.title,
-			...workToolDetail(workTool, input, workRef),
+			...workToolDetail(workTool, input, named?.workRef),
 		};
 	}
 	if (mcp) return mcpSummary(mcp, input);

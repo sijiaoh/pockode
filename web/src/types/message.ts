@@ -263,6 +263,19 @@ export interface SubagentProgress extends SubagentCounts {
 }
 
 /**
+ * Which run a `Workflow` call launched, as its launch receipt named it
+ * (docs/tool-call-ui.md#a-workflow-run). Settled at launch: how the run is
+ * going or ended is the call's `status` and `result`.
+ */
+export interface WorkflowReport {
+	/** The name and description the script declares. */
+	name?: string;
+	description?: string;
+	/** The script it runs: a path on the machine the CLI runs on. */
+	scriptPath?: string;
+}
+
+/**
  * A work item as it was when a Pockode work tool acted on it: the server's
  * `work_ref` stamp (docs/tool-call-model.md#a-call-on-pockodes-own-work). The
  * title is the one it had then, and there is deliberately no status.
@@ -307,6 +320,11 @@ export interface ToolRun {
 	 * report. Absent for any other call, and on records from before it existed.
 	 */
 	subagent?: SubagentReport;
+	/**
+	 * The run a `Workflow` call launched, kept once that run ends. Absent until
+	 * the receipt is in, on a launch that started none, and on any other call.
+	 */
+	workflow?: WorkflowReport;
 	/** A running call's output so far, accumulated from the deltas. Live state. */
 	output?: string;
 	/**

@@ -46,6 +46,11 @@ type backgroundTaskTracker struct {
 	// taskCall.parent). Forgotten at the call's own result, which task_started
 	// precedes.
 	callParents map[string]string
+	// seenCalls is every tool call this process has reported, kept after its
+	// result: a subagent's call can have a task started for it again later. It
+	// is what tells a task with a row from one inside a workflow (see
+	// startTask). One id per call for the life of the process.
+	seenCalls map[string]bool
 	// resuming are the backgrounded subagents whose task ended while work they
 	// had backgrounded themselves was still running, by tool_use_id; see
 	// taskOutcome. What is kept is what the resumed task's outcome is recorded
@@ -122,6 +127,10 @@ func (t *backgroundTaskTracker) liveIDs() []string {
 // the lifecycle's own map of backgrounded calls is the only honest answer to
 // "which calls they belonged to". Each is used for what only it knows, and
 // neither is derived from the other.
+//
+// So the count can be higher than the rows it explains: the level lists the
+// background tasks of a workflow's agents beside the workflow, without saying
+// whose they are, and those have no call in the transcript.
 func (t *backgroundTaskTracker) loss() backgroundLossRecord {
 	return backgroundLossRecord{LostTasks: t.liveCount(), LostCalls: t.backgroundedCallIDs()}
 }
@@ -187,6 +196,9 @@ type taskFrame struct {
 	Description string `json:"description"`
 	// Status is task_notification's verdict: completed, failed or stopped.
 	Status string `json:"status"`
+	// OwnedBySubagent marks a task an agent other than the main one started. On
+	// its own it does not say whether the task has a row: see startTask.
+	OwnedBySubagent bool `json:"owned_by_subagent"`
 	// OutputFile is where the CLI wrote the task's output, on the machine the
 	// CLI runs on.
 	OutputFile     string `json:"output_file"`
@@ -197,8 +209,8 @@ type taskFrame struct {
 	SkipTranscript bool       `json:"skip_transcript"`
 	Patch          *taskPatch `json:"patch"`
 	// TaskType and SubagentType are task_started's: what kind of work this is
-	// (local_agent for a subagent, measured on claude 2.1.330) and, for a
-	// subagent, which agent.
+	// (local_agent for a subagent, measured on claude 2.1.330; local_workflow for
+	// a workflow run, on 2.1.357) and, for a subagent, which agent.
 	TaskType     string `json:"task_type"`
 	SubagentType string `json:"subagent_type"`
 	// LastToolName is the tool a subagent called most recently, on
@@ -233,6 +245,9 @@ func (u *taskUsage) counts() agent.SubagentCounts {
 // taskTypeLocalAgent is the task_type of a subagent's task.
 const taskTypeLocalAgent = "local_agent"
 
+// taskTypeLocalWorkflow is the task_type of a workflow run's task.
+const taskTypeLocalWorkflow = "local_workflow"
+
 // taskPatch is task_updated's payload. Only the one field is read: a status and
 // an end time say the task is over, and task_notification says the same thing
 // with the outcome attached and a tool_use_id to hang it on (measured on claude
@@ -260,9 +275,14 @@ type taskCall struct {
 	// backgrounded says the work outlives the call, so the call's own result is
 	// a placeholder and the outcome arrives later.
 	backgrounded bool
-	// excluded marks ambient or skip_transcript work: read to keep the join
+	// excluded marks work with no place in the transcript — ambient,
+	// skip_transcript, or started inside a workflow: read to keep the join
 	// consistent, never forwarded.
 	excluded bool
+	// description is what the task was started to do, from task_started.
+	description string
+	// workflow says the task is a workflow run.
+	workflow bool
 	// subagent says the task is a subagent's, so its usage counts a subagent's
 	// work. Only then is it forwarded: the same usage on any other task would
 	// be drawn as an agent's tool uses and tokens.
@@ -280,6 +300,15 @@ type taskCall struct {
 
 // startTask records what task_started said, so the frames that follow can be
 // joined to the call that caused them.
+//
+// A workflow run always outlives its call, and its task_started carries no
+// is_backgrounded to say so (measured on claude 2.1.357).
+//
+// The agents inside a workflow start tasks too, naming calls that are never on
+// stdout, so nothing about them has a row to land on. An ordinary subagent's
+// tasks carry the same owned_by_subagent, but its calls are reported, before
+// their task_started; hence both conditions. Such tasks stay in the live set:
+// a Stop has to stop them like any other.
 func (t *backgroundTaskTracker) startTask(frame taskFrame) {
 	if frame.TaskID == "" {
 		return
@@ -287,14 +316,19 @@ func (t *backgroundTaskTracker) startTask(frame taskFrame) {
 
 	call := taskCall{
 		toolUseID:    frame.ToolUseID,
-		backgrounded: frame.IsBackgrounded,
+		backgrounded: frame.IsBackgrounded || frame.TaskType == taskTypeLocalWorkflow,
 		excluded:     frame.Ambient || frame.SkipTranscript,
+		description:  frame.Description,
+		workflow:     frame.TaskType == taskTypeLocalWorkflow,
 		subagent:     frame.TaskType == taskTypeLocalAgent || frame.SubagentType != "",
 		agentType:    frame.SubagentType,
 	}
 
 	t.tasksMu.Lock()
 	defer t.tasksMu.Unlock()
+	if frame.OwnedBySubagent && !t.seenCalls[call.toolUseID] {
+		call.excluded = true
+	}
 	call.parent = t.callParents[call.toolUseID]
 	if earlier, ok := t.resuming[call.toolUseID]; ok {
 		delete(t.resuming, call.toolUseID)
@@ -316,21 +350,28 @@ func (t *backgroundTaskTracker) startTask(frame taskFrame) {
 	}
 }
 
-// noteCall records the subagent call a call was made inside, for a task that
-// may yet be started for it.
+// noteCall records that a call was reported, and the subagent call it was made
+// inside if any, for a task that may yet be started for it.
 func (t *backgroundTaskTracker) noteCall(toolUseID, parent string) {
-	if toolUseID == "" || parent == "" {
+	if toolUseID == "" {
 		return
 	}
 	t.tasksMu.Lock()
 	defer t.tasksMu.Unlock()
+	if t.seenCalls == nil {
+		t.seenCalls = make(map[string]bool)
+	}
+	t.seenCalls[toolUseID] = true
+	if parent == "" {
+		return
+	}
 	if t.callParents == nil {
 		t.callParents = make(map[string]string)
 	}
 	t.callParents[toolUseID] = parent
 }
 
-// forgetCall drops what noteCall kept, once the call has its result.
+// forgetCall drops the parent noteCall kept, once the call has its result.
 func (t *backgroundTaskTracker) forgetCall(toolUseID string) {
 	t.tasksMu.Lock()
 	defer t.tasksMu.Unlock()
@@ -654,10 +695,7 @@ func taskOutcome(log *slog.Logger, frame taskFrame, tasks *backgroundTaskTracker
 // backgroundOutcome is the record of how backgrounded work ended, as frame
 // reports it.
 func backgroundOutcome(frame taskFrame, call taskCall) agent.ToolResultEvent {
-	text := frame.Summary
-	if text == "" {
-		text = describeTaskOutcome(frame.Status)
-	}
+	text := outcomeText(frame, call)
 
 	result := agent.ToolResultEvent{
 		ToolUseID: call.toolUseID,
@@ -677,7 +715,10 @@ func backgroundOutcome(frame taskFrame, call taskCall) agent.ToolResultEvent {
 		})
 	}
 
-	if frame.OutputFile == "" {
+	// A workflow's output file holds what its script returned, so one that did
+	// not complete leaves it empty (measured on claude 2.1.357).
+	noOutput := call.workflow && frame.Status != taskStatusCompleted
+	if frame.OutputFile == "" || noOutput {
 		result.ToolResult = text
 		return result
 	}
@@ -702,6 +743,28 @@ func backgroundOutcome(frame taskFrame, call taskCall) agent.ToolResultEvent {
 	})
 	result.Contents = blocks
 	return result
+}
+
+// outcomeText is what a background outcome says: the CLI's summary, except that
+// a stopped task's says nothing about the stop. It is empty or repeats the
+// task's description (measured on claude 2.1.357, for a command and a
+// workflow), so the stop is put in the adapter's words and a summary that does
+// say more follows it.
+func outcomeText(frame taskFrame, call taskCall) string {
+	if frame.Status != taskStatusStopped {
+		if frame.Summary != "" {
+			return frame.Summary
+		}
+		return describeTaskOutcome(frame.Status)
+	}
+	text := describeTaskOutcome(frame.Status)
+	if call.workflow {
+		text = "The workflow was stopped before it finished."
+	}
+	if frame.Summary != "" && frame.Summary != call.description {
+		text += "\n\n" + frame.Summary
+	}
+	return text
 }
 
 // The verdicts task_notification reports.

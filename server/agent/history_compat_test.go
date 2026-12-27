@@ -58,6 +58,7 @@ type legacyEventRecord struct {
 	DurationMs            int64               `json:"duration_ms,omitempty"`
 	ExitCode              *int                `json:"exit_code,omitempty"`
 	Subagent              *SubagentReport     `json:"subagent,omitempty"`
+	Workflow              *WorkflowReport     `json:"workflow,omitempty"`
 	HTMLPage              string              `json:"html_page,omitempty"`
 	WorkRef               *WorkRef            `json:"work_ref,omitempty"`
 	Activity              string              `json:"activity,omitempty"`
@@ -147,12 +148,14 @@ func wireCompatCases() []wireCompatCase {
 				IsError: true, ObservedAt: &at, Subtype: ToolResultBackgroundStarted, DurationMs: 1500, ExitCode: &exit,
 				Subagent: &SubagentReport{AgentID: "a1", AgentType: "explore",
 					SubagentCounts: SubagentCounts{ToolUses: &uses, TotalTokens: &tokens}},
+				Workflow: &WorkflowReport{Name: "probe", Description: "d", RunID: "wf_1", TranscriptDir: "/t", ScriptPath: "/s.js"},
 				HTMLPage: "p2", WorkRef: &WorkRef{ID: "w1", Type: "task", Title: "Task"}, ProviderMessageID: "msg"},
 			legacy: legacyEventRecord{Type: EventTypeToolResult, ToolUseID: "t1", ParentToolUseID: "parent",
 				ToolResult: "out", Contents: contents, IsError: true, ObservedAt: &at,
 				Subtype: string(ToolResultBackgroundStarted), DurationMs: 1500, ExitCode: &exit,
 				Subagent: &SubagentReport{AgentID: "a1", AgentType: "explore",
 					SubagentCounts: SubagentCounts{ToolUses: &uses, TotalTokens: &tokens}},
+				Workflow: &WorkflowReport{Name: "probe", Description: "d", RunID: "wf_1", TranscriptDir: "/t", ScriptPath: "/s.js"},
 				HTMLPage: "p2", WorkRef: &WorkRef{ID: "w1", Type: "task", Title: "Task"}, ProviderMessageID: "msg"},
 		},
 		{

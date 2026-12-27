@@ -1687,6 +1687,76 @@ describe("ToolCallItem for the remaining tool kinds", () => {
 	});
 });
 
+describe("a workflow run", () => {
+	const script = "export const meta = { name: 'review' }\nawait agent('go')";
+	const workflow = {
+		name: "review",
+		description: "Review the diff",
+		scriptPath: "/home/u/.claude/workflows/review-wf_1.js",
+	};
+	const launched: Partial<ToolRun> = {
+		name: "Workflow",
+		input: { script },
+		status: "background",
+		fromBackground: true,
+		placeholderResult: "Workflow launched in background. Task ID: wf1",
+		workflow,
+	};
+
+	it("runs in the background under its own name, not its script's source", () => {
+		draw(launched);
+		expect(
+			screen.getByRole("status", { name: "Workflow running" }),
+		).toBeVisible();
+		expect(screen.getByText("background")).toBeVisible();
+		expect(screen.getByText("review · Review the diff")).toBeVisible();
+		expect(screen.queryByText(/export const meta/)).toBeNull();
+	});
+
+	it.each([
+		["success", 'Dynamic workflow "Review the diff" completed', "Completed"],
+		[
+			"error",
+			'Dynamic workflow "Review the diff" failed: Error: boom',
+			"Failed: Error: boom",
+		],
+		[
+			"error",
+			"The workflow was stopped before it finished.",
+			"The workflow was stopped before it finished.",
+		],
+	] as const)(
+		"settles as %s and says how it ended: %s",
+		(status, result, line) => {
+			draw({ ...launched, status, result });
+			expect(screen.queryByRole("status")).toBeNull();
+			expect(
+				screen.getByLabelText(status === "error" ? "failed" : "succeeded"),
+			).toBeInTheDocument();
+			expect(screen.getByText("review · Review the diff")).toBeVisible();
+			expect(screen.getByText(line)).toBeVisible();
+		},
+	);
+
+	it("keeps the script in the opened row", async () => {
+		const user = userEvent.setup();
+		draw(launched);
+		await user.click(screen.getByRole("button", { expanded: false }));
+		expect(screen.getByText("Script")).toBeVisible();
+		expect(screen.getByText(/await agent\('go'\)/)).toBeVisible();
+	});
+
+	// The input has no script then; the receipt's path is the way to it.
+	it("names the script's file for a run launched by name", async () => {
+		const user = userEvent.setup();
+		draw({ ...launched, input: { name: "review" } });
+		await user.click(screen.getByRole("button", { expanded: false }));
+		expect(
+			screen.getByRole("group", { name: "Script file" }),
+		).toHaveTextContent("review-wf_1.js");
+	});
+});
+
 describe("Pockode's own work calls", () => {
 	const ref = { id: "w1", type: "task" as const, title: "Design the row" };
 	const drawWork = (overrides: Partial<ToolRun>) => {

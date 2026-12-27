@@ -28,6 +28,7 @@ import type {
 	ToolRunPermission,
 	ToolRunStatus,
 	UserMessage,
+	WorkflowReport,
 	WorkRef,
 } from "../types/message";
 import type * as Wire from "../types/wire.generated";
@@ -106,6 +107,20 @@ function parseSubagentReport(raw: unknown): SubagentReport | undefined {
 		...(agentType ? { agentType } : {}),
 		...(toolUses !== undefined ? { toolUses } : {}),
 		...(totalTokens !== undefined ? { totalTokens } : {}),
+	};
+	return Object.keys(report).length > 0 ? report : undefined;
+}
+
+/** A result's `workflow`; undefined when it says nothing a row uses. */
+function parseWorkflowReport(raw: unknown): WorkflowReport | undefined {
+	if (!isRecord(raw)) return undefined;
+	const name = optionalString(raw.name);
+	const description = optionalString(raw.description);
+	const scriptPath = optionalString(raw.script_path);
+	const report: WorkflowReport = {
+		...(name ? { name } : {}),
+		...(description ? { description } : {}),
+		...(scriptPath ? { scriptPath } : {}),
 	};
 	return Object.keys(report).length > 0 ? report : undefined;
 }
@@ -1265,6 +1280,7 @@ function toolRun(
 			? result.duration_ms
 			: undefined;
 	const subagent = parseSubagentReport(result?.subagent);
+	const workflow = parseWorkflowReport(result?.workflow);
 	const workRef = parseWorkRef(result?.work_ref);
 	const htmlPage = optionalString(result?.html_page);
 	const startedAt = serverTime(tool.started_at);
@@ -1283,6 +1299,7 @@ function toolRun(
 			? { subagentProgress: stream.subagentProgress }
 			: {}),
 		...(subagent ? { subagent } : {}),
+		...(workflow ? { workflow } : {}),
 		...(hasOutcome ? { result: result?.text ?? "" } : {}),
 		...(contents ? { contents } : {}),
 		...(tool.placeholder ? { placeholderResult: tool.placeholder } : {}),

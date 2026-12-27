@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/pockode/server/agent"
@@ -131,23 +132,34 @@ func TestParseTaskEvent_BackgroundedCallIsStampedThenSuperseded(t *testing.T) {
 	}
 }
 
-// A task that did not finish did not produce what the agent was promised, and
-// the CLI leaves the summary empty when it was killed.
+// A task that did not finish did not produce what the agent was promised. The
+// CLI's summary for one it stopped is empty or repeats the description, neither
+// of which says it was stopped; one that says more is kept.
 func TestParseTaskEvent_StoppedBackgroundTaskIsReportedAsAFailure(t *testing.T) {
-	tracker := &backgroundTaskTracker{}
-	parseTestLineWithTracker(testLogger(), []byte(bgTaskStarted), tracker)
-	parseTestLineWithTracker(testLogger(), []byte(bgPlaceholder), tracker)
+	const stopped = "The background task was stopped before it finished."
+	for _, tt := range []struct{ name, summary, want string }{
+		{"no summary", "", stopped},
+		{"the description again", "Run tick loop in background", stopped},
+		{"something more", "Got as far as tick 3", stopped + "\n\nGot as far as tick 3"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tracker := &backgroundTaskTracker{}
+			parseTestLineWithTracker(testLogger(), []byte(bgTaskStarted), tracker)
+			parseTestLineWithTracker(testLogger(), []byte(bgPlaceholder), tracker)
 
-	events := parseTestLineWithTracker(testLogger(), []byte(bgStopped), tracker)
-	if len(events) != 1 {
-		t.Fatalf("expected the background outcome, got %#v", events)
-	}
-	result := events[0].(agent.ToolResultEvent)
-	if !result.IsError {
-		t.Error("a stopped task must not look like a success")
-	}
-	if result.ToolResult == "" {
-		t.Error("a task that reported no summary still needs words, or the row is blank")
+			line := strings.Replace(bgStopped, `"summary":""`, `"summary":"`+tt.summary+`"`, 1)
+			events := parseTestLineWithTracker(testLogger(), []byte(line), tracker)
+			if len(events) != 1 {
+				t.Fatalf("expected the background outcome, got %#v", events)
+			}
+			result := events[0].(agent.ToolResultEvent)
+			if !result.IsError {
+				t.Error("a stopped task must not look like a success")
+			}
+			if result.ToolResult != tt.want {
+				t.Errorf("text = %q, want %q", result.ToolResult, tt.want)
+			}
+		})
 	}
 }
 

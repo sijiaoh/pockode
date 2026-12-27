@@ -237,9 +237,9 @@ the adapter doc linked above):
   amend a record after the fact.
 - **A non-backgrounded subagent `Task` also gets a `task_notification`, and it
   arrives before that call's own `tool_result`.** So a notification is not
-  by itself an outcome worth recording: only a call flagged `is_backgrounded`
-  gets one, and every other call reports through its ordinary result. Recording
-  both would write one ending into history twice.
+  by itself an outcome worth recording: only a backgrounded call gets one, and
+  every other call reports through its ordinary result. Recording both would
+  write one ending into history twice.
 
 ## The model
 
@@ -259,6 +259,7 @@ says what is true now.*
 | `tool_result` + `subtype: "background_started"` | yes | …and it is a placeholder; the work is still running |
 | `tool_result` + `subtype: "background_result"` | yes | the real outcome of that work, as the CLI reported it |
 | `tool_result` + `subtype: "background_lost"` | yes | …or the outcome Pockode wrote itself, because the CLI never will |
+| `tool_result` + `workflow` | yes | …and what the call launched is *this* workflow run; on the `background_started` receipt only, and carried onto the run's later results by the projection ([which fields](code/agent-integration.md#workflow-runs)) |
 | `tool_result` + `work_ref` | yes | …and the call acted on *this* work item, which was titled so at that moment ([below](#a-call-on-pockodes-own-work)) |
 | `tool_activity` | **no** | what a call that has not returned is doing right now |
 | `text` / `tool_call` / `tool_result` + `parent_tool_use_id` | yes | …and it happened inside *that* subagent call, not in the main conversation |
@@ -305,6 +306,8 @@ interface ToolRun {
     children?: ContentPart[]
     /** The work item a Pockode work tool acted on, as of the call. Replay-safe. */
     workRef?: WorkRef
+    /** The run a `Workflow` call launched, as its receipt named it. Replay-safe. */
+    workflow?: WorkflowReport
 }
 
 type ToolRunStatus = 'running' | 'background' | 'success' | 'error' | 'interrupted'
@@ -326,6 +329,12 @@ interface WorkRef {
     id: string
     type: 'story' | 'task' | 'job'
     title: string              // as it stood when the call was made — never re-read
+}
+
+interface WorkflowReport {     // absent when the launch started no run
+    name?: string
+    description?: string
+    scriptPath?: string        // the record's run_id and transcript_dir are not read here
 }
 ```
 
@@ -597,9 +606,9 @@ of it arrives with the result.
 Claude's `task_notification` for a backgrounded call becomes a second
 `tool_result` record for the same `tool_use_id`, carrying `summary` as the text,
 `is_error` from `status != "completed"`, and `subtype: "background_result"`. A
-killed task reports an empty `summary`, so the adapter writes a sentence from the
-status rather than recording a blank outcome — a record that says nothing is not
-better than one that says the task was stopped.
+stopped task's `summary` is empty or only repeats its description, so the adapter
+writes that it was stopped in a sentence of its own: stopped is a failed ending
+whose text says so, not a status apart.
 
 That alone is not enough, and the reason is replay. **A backgrounded call already
 has a result** — the placeholder the agent read — so a run that is still working
