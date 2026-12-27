@@ -11,6 +11,7 @@ import type {
 	ToolRunStatus,
 	TurnBlocker,
 	WatchedStory,
+	WorkflowAgent,
 } from "../../types/message";
 import AttentionStrip, { type PermissionEntry } from "./AttentionStrip";
 import { ARM_MS } from "./SendStopSlot";
@@ -336,6 +337,148 @@ describe("AttentionStrip", () => {
 					screen.getByRole("list", { name: "Background tasks" }),
 				).getAllByRole("button"),
 			).toHaveLength(1);
+		});
+	});
+
+	// docs/tool-call-ui.md#the-strip
+	describe("waiting on a workflow", () => {
+		const launch = (status: ToolRunStatus, id = "wf"): ContentPart => ({
+			type: "tool_call",
+			id: `part-${id}`,
+			tool: {
+				id,
+				name: "Workflow",
+				input: { script: "…" },
+				status,
+				workflow: { name: "review-changes", description: "Review the diff" },
+			},
+		});
+		const phase = (
+			index: number,
+			title: string | undefined,
+			states: WorkflowAgent["state"][],
+			launchId = "wf",
+		): ContentPart => ({
+			type: "workflow_phase",
+			id: `part-${launchId}-${index}`,
+			phase: {
+				launchId,
+				index,
+				...(title ? { title } : {}),
+				workflow: "review-changes",
+				agents: states.map((state, i) => ({
+					index: index * 100 + i,
+					label: `${title}:${i}`,
+					state,
+				})),
+			},
+		});
+		const strip = (
+			parts: ContentPart[],
+			props: Partial<ComponentProps<typeof AttentionStrip>> = {},
+		) => (
+			<AttentionStrip
+				turn={turn("blocked", [background])}
+				onJumpToRequest={vi.fn()}
+				messages={[
+					{
+						id: "m",
+						role: "assistant",
+						parts,
+						status: "streaming",
+						createdAt: new Date(),
+					},
+				]}
+				{...props}
+			/>
+		);
+		const statement = () =>
+			screen.getByText("Waiting on").parentElement?.parentElement;
+		const listed = () =>
+			within(screen.getByRole("list", { name: "Background tasks" }))
+				.getAllByRole("button")
+				.map((button) => button.getAttribute("aria-label"));
+
+		it("names the workflow alone before its first agent, then how far its newest unfinished phase is", () => {
+			const { rerender } = render(strip([launch("background")]));
+			expect(statement()).toHaveTextContent(
+				/^Waiting onreview-changes· nothing to answer\.$/,
+			);
+			const scan = phase(1, "Scan", ["running", "queued"]);
+			const verify = phase(2, "Verify", ["done", "failed", "running"]);
+			rerender(strip([launch("background"), scan, verify]));
+			expect(statement()).toHaveTextContent("review-changes·Verify2/3");
+			rerender(
+				strip([launch("background"), scan, phase(2, "Verify", ["done"])]),
+			);
+			expect(statement()).toHaveTextContent("review-changes·Scan0/2");
+			rerender(
+				strip([launch("background"), phase(0, undefined, ["done", "running"])]),
+			);
+			expect(statement()).toHaveTextContent("review-changes·1/2");
+		});
+
+		it("counts a workflow as one task beside other background work", () => {
+			render(
+				strip([
+					launch("background"),
+					phase(1, "Scan", ["running", "running"]),
+					launch("background", "other"),
+				]),
+			);
+			expect(
+				screen.getByText("Waiting on 2 background tasks · nothing to answer."),
+			).toBeInTheDocument();
+		});
+
+		it("lists each workflow's running agents under it, and goes to their phase", async () => {
+			const user = userEvent.setup();
+			const onJumpToPhase = vi.fn();
+			render(
+				strip(
+					[
+						launch("background"),
+						launch("background", "wf2"),
+						phase(1, "Scan", ["running", "queued", "done"]),
+						phase(1, "Verify", Array(7).fill("running"), "wf2"),
+					],
+					{ onJumpToCall: vi.fn(), onJumpToPhase },
+				),
+			);
+			await user.click(screen.getByRole("button", { name: "Details" }));
+			const row =
+				"Workflow, review-changes · Review the diff, running in the background, go to its row";
+			expect(listed()).toEqual([
+				row,
+				"Scan:0, Scan, running, go to its phase",
+				row,
+				...[0, 1, 2, 3, 4].map(
+					(i) => `Verify:${i}, Verify, running, go to its phase`,
+				),
+				"2 more running, Verify · review-changes, go to its phase",
+			]);
+			await user.click(screen.getByRole("button", { name: /^Scan:0/ }));
+			expect(onJumpToPhase).toHaveBeenLastCalledWith({
+				phaseKey: "wf:1",
+				agent: 100,
+			});
+			await user.click(screen.getByRole("button", { name: /^2 more/ }));
+			expect(onJumpToPhase).toHaveBeenLastCalledWith({ phaseKey: "wf2:1" });
+		});
+
+		it("keeps an agent that settles while Details is open, and lets it go after", async () => {
+			const user = userEvent.setup();
+			const { rerender } = render(
+				strip([launch("background"), phase(1, "Scan", ["running", "running"])]),
+			);
+			await user.click(screen.getByRole("button", { name: "Details" }));
+			rerender(
+				strip([launch("background"), phase(1, "Scan", ["done", "running"])]),
+			);
+			expect(listed()).toContain("Scan:0, Scan, succeeded, go to its phase");
+			await user.click(screen.getByRole("button", { name: "Details" }));
+			await user.click(screen.getByRole("button", { name: "Details" }));
+			expect(listed()).toHaveLength(2);
 		});
 	});
 

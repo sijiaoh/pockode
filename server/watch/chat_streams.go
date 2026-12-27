@@ -3,6 +3,7 @@ package watch
 import (
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/pockode/server/agent"
@@ -16,6 +17,12 @@ import (
 // megabyte is far more than a screen shows, and small next to the result
 // that will carry the same bytes.
 const maxStreamOutput = 1 << 20
+
+// workflowPushInterval is the least time between two deltas of one workflow
+// run. A run of dozens of agents reports several times a second (measured: 24
+// lists in 5.5s from 40 agents failing at once), which is more than a row can
+// show and more than a phone should be sent.
+const workflowPushInterval = time.Second
 
 // thinkingStream is the key a subscriber's lost deltas are kept under for the
 // thinking stream; a call's is its tool_use_id, which is never empty.
@@ -48,6 +55,28 @@ type toolBuffer struct {
 	output    []byte
 	truncated bool
 	progress  *agent.SubagentProgress
+	workflow  *workflowBuffer
+}
+
+// workflowBuffer is how the agents of one workflow run stand, and which of them
+// the subscribers have not been told about yet.
+type workflowBuffer struct {
+	// agents are replaced, never edited: what was queued for a subscriber is
+	// written out later, by another goroutine.
+	agents   []agent.WorkflowAgent
+	pending  []agent.WorkflowAgent
+	pushedAt time.Time
+	// timer pushes what is pending once workflowPushInterval is over; nil while
+	// none is due. Without it the last change before a quiet stretch, which can
+	// be a long command, would wait for the next one.
+	timer *time.Timer
+}
+
+// close stops what the stream still had to push. Its item says the rest.
+func (b *toolBuffer) close() {
+	if b.workflow != nil && b.workflow.timer != nil {
+		b.workflow.timer.Stop()
+	}
 }
 
 // appendOutput keeps between maxStreamOutput and twice that of the newest
@@ -74,6 +103,9 @@ func (b *toolBuffer) view() rpc.ToolStream {
 	if b.progress != nil {
 		progress := *b.progress
 		out.SubagentProgress = &progress
+	}
+	if b.workflow != nil {
+		out.WorkflowProgress = &agent.WorkflowProgress{Agents: b.workflow.agents}
 	}
 	return out
 }
@@ -122,6 +154,9 @@ type streamsEnded struct {
 func (s *chatStreams) settle(u projection.Update, background map[string]bool) *streamsEnded {
 	var ended streamsEnded
 	end := func(id string) {
+		if t, ok := s.tools[id]; ok {
+			t.close()
+		}
 		delete(s.tools, id)
 		ended.Tools = append(ended.Tools, id)
 	}
@@ -196,13 +231,15 @@ type thinkingDelta struct {
 // tool item it belongs to. Output is appended, or with Replace is the whole
 // output kept so far (rpc.ToolStream.Output, truncated as OutputTruncated
 // says); Activity and SubagentProgress are latest values, each replacing the
-// last whenever present.
+// last whenever present. WorkflowProgress holds the agents that changed, each
+// replacing the last of its index, or with Replace every agent.
 type toolDelta struct {
 	ToolUseID        string                  `json:"tool_use_id"`
 	Activity         string                  `json:"activity,omitempty"`
 	Output           string                  `json:"output,omitempty"`
 	OutputTruncated  bool                    `json:"output_truncated,omitempty"`
 	SubagentProgress *agent.SubagentProgress `json:"subagent_progress,omitempty"`
+	WorkflowProgress *agent.WorkflowProgress `json:"workflow_progress,omitempty"`
 	Replace          bool                    `json:"replace,omitempty"`
 }
 
@@ -249,6 +286,13 @@ func (w *ChatMessagesWatcher) toolDelta(sessionID string, ev agent.ToolActivityL
 		t = &toolBuffer{}
 		st.tools[ev.ToolUseID] = t
 	}
+	if ev.WorkflowProgress != nil {
+		w.workflowDelta(sessionID, ev.ToolUseID, t, ev.WorkflowProgress.Agents)
+		ev.WorkflowProgress = nil
+		if ev == (agent.ToolActivityLiveEvent{ToolUseID: ev.ToolUseID}) {
+			return
+		}
+	}
 	if ev.Activity != "" {
 		t.activity = ev.Activity
 	}
@@ -266,17 +310,92 @@ func (w *ChatMessagesWatcher) toolDelta(sessionID string, ev agent.ToolActivityL
 				SubagentProgress: ev.SubagentProgress,
 			}}
 		},
+		wholeTool(ev.ToolUseID, t))
+}
+
+// wholeTool is a call's whole stream as a delta, for a subscriber that lost a
+// piece of it.
+func wholeTool(toolUseID string, t *toolBuffer) func(id string) deltaParams {
+	return func(id string) deltaParams {
+		whole := t.view()
+		return deltaParams{ID: id, Tool: &toolDelta{
+			ToolUseID:        toolUseID,
+			Activity:         whole.Activity,
+			Output:           whole.Output,
+			OutputTruncated:  whole.OutputTruncated,
+			SubagentProgress: whole.SubagentProgress,
+			WorkflowProgress: whole.WorkflowProgress,
+			Replace:          true,
+		}}
+	}
+}
+
+// workflowDelta takes in the agents of a run that changed, and pushes them at
+// once or when workflowPushInterval has passed since the last push. Caller
+// holds sessionMu.
+func (w *ChatMessagesWatcher) workflowDelta(sessionID, toolUseID string, t *toolBuffer, agents []agent.WorkflowAgent) {
+	if t.workflow == nil {
+		t.workflow = &workflowBuffer{}
+	}
+	b := t.workflow
+	b.agents = agent.MergeWorkflowAgents(b.agents, agents)
+	b.pending = agent.MergeWorkflowAgents(b.pending, agents)
+	if b.timer != nil {
+		return
+	}
+	wait := workflowPushInterval - time.Since(b.pushedAt)
+	if wait <= 0 {
+		w.pushWorkflow(sessionID, toolUseID, t)
+		return
+	}
+	b.timer = time.AfterFunc(wait, func() {
+		w.sessionMu.Lock()
+		defer w.sessionMu.Unlock()
+		// The stream may have ended, and another begun, while this waited for
+		// the lock.
+		st := w.streams[sessionID]
+		if w.Context().Err() != nil || st == nil || st.tools[toolUseID] != t {
+			return
+		}
+		w.pushWorkflow(sessionID, toolUseID, t)
+	})
+}
+
+// pushWorkflow queues the pending agents of a run for the session's
+// subscribers. Caller holds sessionMu.
+func (w *ChatMessagesWatcher) pushWorkflow(sessionID, toolUseID string, t *toolBuffer) {
+	b := t.workflow
+	if b == nil || len(b.pending) == 0 {
+		return
+	}
+	if b.timer != nil {
+		b.timer.Stop()
+		b.timer = nil
+	}
+	pending := &agent.WorkflowProgress{Agents: b.pending}
+	b.pending, b.pushedAt = nil, time.Now()
+	w.offerDelta(sessionID, toolUseID,
 		func(id string) deltaParams {
-			whole := t.view()
-			return deltaParams{ID: id, Tool: &toolDelta{
-				ToolUseID:        ev.ToolUseID,
-				Activity:         whole.Activity,
-				Output:           whole.Output,
-				OutputTruncated:  whole.OutputTruncated,
-				SubagentProgress: whole.SubagentProgress,
-				Replace:          true,
-			}}
-		})
+			return deltaParams{ID: id, Tool: &toolDelta{ToolUseID: toolUseID, WorkflowProgress: pending}}
+		},
+		wholeTool(toolUseID, t))
+}
+
+// pushWorkflows pushes what is pending of every run of the session. Caller
+// holds sessionMu.
+func (w *ChatMessagesWatcher) pushWorkflows(sessionID string) {
+	if st := w.streams[sessionID]; st != nil {
+		for id, t := range st.tools {
+			w.pushWorkflow(sessionID, id, t)
+		}
+	}
+}
+
+// recordsWorkflow says the update holds a phase of a workflow run.
+func recordsWorkflow(u projection.Update) bool {
+	return slices.ContainsFunc(u.Items, func(it projection.ItemUpdate) bool {
+		return it.Item.Kind == projection.KindWorkflowPhase
+	})
 }
 
 // offerDelta queues a delta of the stream key names for every subscriber of

@@ -673,9 +673,10 @@ focus the header row — via the permission blocker's `request_id`. The strip do
 re-implement it: the scroll container is there, and a second implementation of a
 scroll-and-highlight is a second set of edge cases.
 
-It is the only jump to a **card** on this strip; the other way the strip
-reaches into the transcript is the background row's task list, which goes to a
-task's row by its `tool_use_id`, or opens a subagent's transcript (below). The
+It is the only jump to a **permission card** on this strip; the other way the
+strip reaches into the transcript is the background row's task list, which goes
+to a task's row by its `tool_use_id`, to a workflow's phase card, or opens a
+subagent's transcript (below). The
 question row's action opens the answer panel instead, and the pending-question
 pill is deleted, because both existed to reach the place answering happened and
 answering does not happen in the transcript any more
@@ -699,6 +700,10 @@ The tasks are the background runs that section defines, from the same
 | one | `Hourglass` "Waiting on" + the run's title and detail, worded as its row's line 1 (`toolSummary` + `Detail`: `Explore Find retry handling`, `Bash npm run build`), truncating, then `· nothing to answer.` `shrink-0` |
 | several | "Waiting on {n} background tasks · nothing to answer." |
 | none (on pages not loaded, or none at all) | the unnamed "Waiting on a background task — nothing to answer." |
+
+A workflow's line, and its agents in Details, are
+[tool-call-ui.md](tool-call-ui.md#the-strip)'s; it is the one exception to the
+next rule.
 
 `nothing to answer` never gives way. It is the half that tells a waiting user
 there is nothing to do, and the name truncates first. The name is not a button,

@@ -469,8 +469,8 @@ repaired.
   difference the transcript draws. Both are absent while `ended` is false.
 - **An item is `{id, kind, seq?, last_seq?, <kind>: payload}`**, the payload under
   the field named after its kind: `message`, `text`, `thinking`, `tool`,
-  `question`, `plan`, `read`, `system`, `warning`, `error`, `raw`,
-  `command_output`, `peer_message`. The shapes are the `projection.PageItem`
+  `question`, `plan`, `workflow_phase`, `read`, `system`, `warning`, `error`,
+  `raw`, `command_output`, `peer_message`. The shapes are the `projection.PageItem`
   family ([`server/projection/page.go`](../server/projection/page.go)). Not items: a
   turn's ending (`done`, `interrupted`, `process_ended` are its `turn`; an
   `error` is both an item and the turn's outcome), a `turn_started`, a
@@ -478,7 +478,12 @@ repaired.
   into it. A `read` item is a read point, where the agent picked up the
   message it names — the place a reply splits. A `plan` item is a plan record
   filed on no call the history holds (a Codex plan); one filed on a call rides
-  on that call's `tool` item. A fetch (`origin_tool_use_id`) stays a `tool`
+  on that call's `tool` item. A `workflow_phase` item is one phase of a workflow
+  run, `{tool_use_id, phase?, title?, workflow?, agents?}`, named by the
+  launching call and the phase's index and placed where the phase began. An
+  agent in it with no `state` is known by name only: how it stands is in the
+  launching call's live stream. Once the run is over every agent has an ended
+  state. A fetch (`origin_tool_use_id`) stays a `tool`
   item of its own naming the call it reads, in its own turn: it always comes
   after that call, so a client paging newest-first holds every fetch of a call
   by the time the call's page arrives.
@@ -556,7 +561,7 @@ repaired.
   `thinking` — the main agent's thinking so far, `{content?, full_reasoning?}`,
   absent when it is not thinking — and `tools`, by `tool_use_id`, what each call
   in flight has said about itself: `{activity?, output?, output_truncated?,
-  subagent_progress?}`. None of it is ever recorded
+  subagent_progress?, workflow_progress?}`. None of it is ever recorded
   ([tool-call-model.md](tool-call-model.md#tool_activity-is-not-persisted)), so
   a client subscribing mid-run would otherwise see a call that has been running
   for half an hour with nothing to say for itself. The `chat.delta`
@@ -644,7 +649,14 @@ record yet:
   `full_reasoning` are appended to what the client has. Never a subagent's.
 - `tool` is a call in flight, named by `tool_use_id` — the `tool` item it
   belongs to: `output` is appended; `activity` and `subagent_progress` are
-  latest values, each replacing the last when present.
+  latest values, each replacing the last when present. `workflow_progress`
+  (`{agents}`) holds only the agents that changed, each replacing the one of its
+  `index`; with `replace` it holds them all. While the stream lasts, an agent in
+  it wins over the one of the same index in its phase's `workflow_phase` item,
+  and may be one that item does not name yet; once the stream has ended, the
+  items are the truth. At most one such delta a second is sent per run, plus one
+  ahead of a phase's record
+  ([subscription-system.md](code/subscription-system.md#chat-delivery)).
 - `replace: true` says the fields are the whole stream so far rather than the
   next piece. A subscriber that fell behind has deltas turned away first
   ([subscription-system.md](code/subscription-system.md#chat-delivery)); the

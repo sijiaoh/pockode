@@ -696,6 +696,9 @@ named as live:
   one step of its parent's
   ([tool-call-ui.md](tool-call-ui.md#a-subagents-own-work)), and it shows as
   that parent's latest child.
+- **A Claude workflow's running agents** count and are listed too; how, and
+  where a press goes, is
+  [tool-call-ui.md](tool-call-ui.md#the-running-agents-chip)'s.
 - **Phase-independent.** The chip is drawn whenever that set is not empty: in
   any phase of an open turn, including both waits, and also after the turn
   settles while a backgrounded subagent outlives it (a turn whose background
@@ -795,9 +798,10 @@ named as live:
   reads `⧉ 0 · No agents running`. The panel closing with the turn, or with
   the next turn opening (§4.1), takes the list with it.
 - **Who holds it.** The ids the list shows while the panel is open sit in
-  `useAgentsOverview`, which reads the panel's flag (§4.1) and is handed on
-  as `TurnTail.agents`, for the same reason: the line moves between bubbles
-  and slots, which remounts it.
+  `useAgentsOverview` (a workflow phase's few places in `useHeldAgents`, which
+  the strip's Details uses too), which reads the panel's flag (§4.1) and is
+  handed on as `TurnTail.agents`, for the same reason: the line moves between
+  bubbles and slots, which remounts it.
 
 - **A press on an entry opens the subagent's transcript**
   ([subagent-transcript-ui.md](subagent-transcript-ui.md)), the layer its row's
@@ -882,12 +886,14 @@ covers the one case in which the reader is reliably away from the tail.
 The strip is drawn by `ChatPanel`, outside the transcript, so it cannot read
 `ToolJumpContext`, which `MessageList` provides only inside its own list. It
 reaches the jump the way the permission row does, through `MessageListHandle`:
-`jumpToCall(toolUseId)` beside `jumpToRequest`; a subagent's transcript is
+`jumpToCall(toolUseId)` beside `jumpToRequest`, and `jumpToPhase` for a
+workflow's agents; a subagent's transcript is
 opened through the same opener the chat provides, which `ChatPanel` owns. The jump
 honours the strip's `jumpDisabled` like the permission row's jump, for the same
 reason: the jump closes the answer panel on its way. That close-then-jump step
-lives in `ChatPanel`, as one pending jump of either kind,
-`{ kind: "request", requestId }` or `{ kind: "call", toolUseId }`. A jump to a
+lives in `ChatPanel`, as one pending jump of any kind,
+`{ kind: "request", requestId }`, `{ kind: "call", toolUseId }` or
+`{ kind: "phase", target }`. A jump to a
 row closes the subagent's transcript first if one is up, since the row is in
 the chat under it.
 The press closes the panel and sets it, and a layout effect in the same commit

@@ -16,6 +16,7 @@ import {
 	tool,
 	turn,
 	update,
+	workflowPhase,
 } from "../test/chatItemsFixture";
 import { makeSessionDetail } from "../test/sessionFixtures";
 import type { ChatPage, MessageItem, PageTurn } from "../types/chatItems";
@@ -679,6 +680,50 @@ describe("useChatMessages", () => {
 				activity: "Compiling 120 modules",
 			},
 		});
+	});
+
+	it("keeps every agent named by deltas that arrived within one frame", async () => {
+		const agent = (index: number) => ({ index, label: `a${index}`, phase: 1 });
+		const sub = subscribeWith(
+			() =>
+				page([
+					turn(
+						{ ended: false },
+						msg("Review it"),
+						workflowPhase("wf", { phase: 1, agents: [agent(1), agent(2)] }),
+					),
+				]),
+			{ turn: RUNNING_TURN },
+		);
+		let messages: Message[] = [];
+		function Probe() {
+			messages = useChatMessages({ sessionId: "s1" }).messages;
+			return null;
+		}
+		render(<Probe />);
+		await waitFor(() => expect(messages.length).toBeGreaterThan(1));
+
+		act(() => {
+			for (const [index, state] of [
+				[1, "running"],
+				[2, "queued"],
+				[1, "done"],
+			] as const) {
+				sub.notify({
+					type: "delta",
+					tool: {
+						tool_use_id: "wf",
+						workflow_progress: { agents: [{ ...agent(index), state }] },
+					},
+				});
+			}
+		});
+
+		await waitFor(() =>
+			expect((messages.at(-1) as AssistantMessage).parts[0]).toMatchObject({
+				phase: { agents: [{ state: "done" }, { state: "queued" }] },
+			}),
+		);
 	});
 
 	// Progress can arrive faster than the screen refreshes, so it is held for

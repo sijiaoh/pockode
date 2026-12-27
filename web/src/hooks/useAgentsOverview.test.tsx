@@ -73,6 +73,9 @@ describe("useAgentsOverview", () => {
 			useAgentsOverview([reply([settled, resume])], false),
 		);
 		expect(result.current.liveCount).toBe(1);
-		expect(result.current.named?.status).toBe("running");
+		expect(result.current.named).toMatchObject({
+			type: "subagent",
+			run: { status: "running" },
+		});
 	});
 });

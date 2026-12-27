@@ -27,7 +27,9 @@ const agent = (id: string): ToolRun => ({
 function Line({ width, waits = true }: { width: number; waits?: boolean }) {
 	return (
 		<div data-testid="column" style={{ width }}>
-			<ToolJumpContext value={{ reveal: null, goToCall: () => {} }}>
+			<ToolJumpContext
+				value={{ reveal: null, goToCall: () => {}, goToPhase: () => {} }}
+			>
 				<TurnTailContext
 					value={{
 						...IDLE_TAIL,
@@ -37,7 +39,7 @@ function Line({ width, waits = true }: { width: number; waits?: boolean }) {
 						plan: { order: 1, steps },
 						agents: {
 							liveCount: 3,
-							named: agent("c"),
+							named: { type: "subagent", run: agent("c") },
 							entries: [],
 						},
 					}}
@@ -142,7 +144,11 @@ describe("the status line", () => {
 						...IDLE_TAIL,
 						phase: "blocked",
 						overviewMessageId: "m",
-						agents: { liveCount: 1, named: run, entries: [] },
+						agents: {
+							liveCount: 1,
+							named: { type: "subagent", run },
+							entries: [],
+						},
 					}}
 				>
 					<TurnTail messageId="m" writing placeholder={false} />
@@ -191,7 +197,11 @@ describe("the status line", () => {
 						...IDLE_TAIL,
 						phase: "running",
 						overviewMessageId: "m",
-						agents: { liveCount: 1, named: run, entries: [] },
+						agents: {
+							liveCount: 1,
+							named: { type: "subagent", run },
+							entries: [],
+						},
 					}}
 				>
 					<TurnTail messageId="m" writing placeholder={false} />

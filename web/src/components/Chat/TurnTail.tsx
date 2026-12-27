@@ -7,13 +7,16 @@ import { hasText, type LiveThinking, latestLine } from "../../lib/thinking";
 import { formatElapsed, toolRunLook } from "../../lib/toolRun";
 import { isTaskTool, toolSummary } from "../../lib/toolSummary";
 import {
+	type AgentEntry,
 	type AgentsOverview,
 	agentsLabel,
+	type NamedAgent,
 	type PlanLineWords,
 	planLineWords,
 	statusLineLabel,
 	type TurnPanel,
 } from "../../lib/turnOverview";
+import { agentLine, type PhaseEntry, phaseKey } from "../../lib/workflowPhase";
 import type { AwaitedFetch, ToolRun, ToolRunPlan } from "../../types/message";
 import { CollapsibleBody, Spinner } from "../ui";
 import { BareBody, BareRow } from "./BareRow";
@@ -32,8 +35,15 @@ import {
 	ToolRowSecondLine,
 	toolStatusWord,
 } from "./ToolRow";
-import { useGoToCall } from "./toolJumpContext";
+import { useGoToCall, useGoToPhase } from "./toolJumpContext";
 import { useOverviewTail, useTurnTail } from "./turnTailContext";
+import {
+	AgentToolLabel,
+	agentEntryLabel,
+	moreRunningLabel,
+	phaseLabel,
+	workflowAgentHeader,
+} from "./WorkflowPhaseCard";
 
 interface Props {
 	/** The message this slot belongs to; the plan and the agents are drawn in one slot only. */
@@ -118,7 +128,22 @@ function PlanWords({ words }: { words: PlanLineWords }) {
 }
 
 /** The named agent and what it is doing now. */
-function NamedAgent({ run }: { run: ToolRun }) {
+function NamedAgentWords({ named }: { named: NamedAgent }) {
+	if (named.type === "subagent") return <SubagentWords run={named.run} />;
+	const { tool } = agentLine(named.agent);
+	return (
+		<>
+			<span className="min-w-0 truncate">{named.agent.label}</span>
+			{tool && (
+				<span className="flex min-w-0 grow basis-0 items-baseline overflow-hidden">
+					<AgentToolLabel tool={tool} />
+				</span>
+			)}
+		</>
+	);
+}
+
+function SubagentWords({ run }: { run: ToolRun }) {
 	const now = subagentNow(run);
 	const title = toolSummary(run.name, run.input, "").title;
 	// A nested subagent is named by the mark and its task alone: the agent
@@ -232,7 +257,7 @@ function StatusRow({
  * press opens the subagent's transcript, where its work is read whole — or,
  * for one with no work to show there (no ⤢ on its row either), goes to its row.
  */
-function AgentEntry({ run }: { run: ToolRun }) {
+function SubagentEntry({ run }: { run: ToolRun }) {
 	const openTranscript = useOpenSubagentTranscript();
 	const goToCall = useGoToCall();
 	const header = subagentHeader(run);
@@ -270,6 +295,67 @@ function AgentEntry({ run }: { run: ToolRun }) {
 				<ToolRowSecondLine {...header.secondLine} />
 			</RowButton>
 		</li>
+	);
+}
+
+// In the glyph's column, so a line without one keeps to its siblings' text.
+const NO_GLYPH = <span className="size-3 shrink-0" />;
+
+/**
+ * What a workflow's phase lists here: an agent's row, or how many more are
+ * running. Either goes to the phase's card.
+ */
+function PhaseAgentEntry({ entry }: { entry: PhaseEntry }) {
+	const goToPhase = useGoToPhase();
+	const { phase } = entry;
+	const box = { expanded: false, toggleable: false, noLead: true } as const;
+	if (entry.type === "more_running") {
+		return (
+			<li>
+				<RowButton
+					{...box}
+					onToggle={() => goToPhase?.({ phaseKey: phaseKey(phase) })}
+					glyph={NO_GLYPH}
+					label={moreRunningLabel(entry.count, phase)}
+				>
+					<span className="text-th-text-secondary">
+						{entry.count} more running
+					</span>
+				</RowButton>
+			</li>
+		);
+	}
+	const { agent } = entry;
+	const detail = phaseLabel(phase);
+	const { failed, glyph, firstLine, secondLine } = workflowAgentHeader(
+		agent,
+		detail,
+	);
+	return (
+		<li>
+			<RowButton
+				{...box}
+				onToggle={() =>
+					goToPhase?.({ phaseKey: phaseKey(phase), agent: agent.index })
+				}
+				glyph={glyph}
+				error={failed}
+				label={agentEntryLabel(agent, detail)}
+			>
+				<span className="flex items-baseline gap-1.5">
+					<ToolRowFirstLine {...firstLine} />
+				</span>
+				<ToolRowSecondLine {...secondLine} />
+			</RowButton>
+		</li>
+	);
+}
+
+function entryNode(entry: AgentEntry) {
+	return entry.type === "subagent" ? (
+		<SubagentEntry key={entry.run.id} run={entry.run} />
+	) : (
+		<PhaseAgentEntry key={entry.key} entry={entry} />
 	);
 }
 
@@ -326,9 +412,7 @@ function Panel({
 								aria-label="Agents"
 								className="divide-y divide-th-border border-th-border border-t"
 							>
-								{agents.entries.map((run) => (
-									<AgentEntry key={run.id} run={run} />
-								))}
+								{agents.entries.map(entryNode)}
 							</ul>
 						)}
 					</div>
@@ -412,7 +496,7 @@ function TurnTail({ messageId, writing, placeholder, awaitedFetch }: Props) {
 	) : latest ? (
 		<span className="min-w-0 truncate">{latest}</span>
 	) : agentsSection?.named ? (
-		<NamedAgent run={agentsSection.named} />
+		<NamedAgentWords named={agentsSection.named} />
 	) : null;
 
 	const segments: Segments = [
@@ -535,7 +619,7 @@ function LingeringAgents({
 						FREE,
 						<FreeText key={FREE}>
 							{agents.named ? (
-								<NamedAgent run={agents.named} />
+								<NamedAgentWords named={agents.named} />
 							) : (
 								<span className="min-w-0 truncate">
 									{agentsLabel(agents.liveCount)}

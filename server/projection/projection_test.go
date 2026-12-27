@@ -531,7 +531,8 @@ func TestPlan(t *testing.T) {
 // mixedHistory is a history of every kind of line, old and new: legacy
 // questions and turns inferred from untagged lines, calls nested before their
 // parent arrives, permission requests asked again, background work, a Stop
-// discarding a message, a straggler.
+// discarding a message, a straggler, workflow runs that finished and that were
+// lost.
 var mixedHistory = history(
 	`-|{"type":"message","content":"old","message_id":"m0","origin":"work"}`,
 	`-|{"type":"ask_user_question","tool_use_id":"tu","request_id":"r1","questions":[{"question":"Q?","header":"Q","options":[{"label":"A"}]}]}`,
@@ -571,7 +572,17 @@ var mixedHistory = history(
 	`T3|{"type":"tool_call","tool_use_id":"c1","tool_name":"Task","subtype":"resumed"}`,
 	`T3|{"type":"tool_call","tool_use_id":"c4","tool_name":"Bash","parent_tool_use_id":"c1"}`,
 	`T3|{"type":"tool_result","tool_use_id":"bg","tool_result":"done","subtype":"background_result"}`,
+	`T3|{"type":"tool_call","tool_use_id":"w1","tool_name":"Workflow"}`,
+	`T3|{"type":"tool_result","tool_use_id":"w1","tool_result":"launched","subtype":"background_started"}`,
+	`T3|{"type":"workflow_phase","tool_use_id":"w1","phase":1,"title":"Scan","workflow":"wf","agents":[{"index":1,"label":"a","phase":1}]}`,
+	`T3|{"type":"tool_call","tool_use_id":"w2","tool_name":"Workflow"}`,
+	`T3|{"type":"workflow_phase","tool_use_id":"w2","workflow":"wf2","agents":[{"index":1,"label":"z"}]}`,
+	`T3|{"type":"workflow_phase","tool_use_id":"w1","phase":2,"title":"Verify","workflow":"wf","agents":[{"index":2,"label":"b","phase":2}]}`,
+	`T3|{"type":"workflow_phase","tool_use_id":"w1","phase":1,"title":"Scan","workflow":"wf","agents":[{"index":1,"label":"a","phase":1,"state":"done"},{"index":3,"label":"c","phase":1,"state":"done"}]}`,
+	`T3|{"type":"tool_result","tool_use_id":"w1","tool_result":"done","subtype":"background_result"}`,
 	`T3|{"type":"done"}`,
+	`null|{"type":"workflow_phase","tool_use_id":"w2","phase":1,"title":"Late","workflow":"wf2","agents":[{"index":2,"label":"y","phase":1}]}`,
+	`null|{"type":"process_ended"}`,
 	`-|{"type":"message","content":"last","message_id":"m4"}`,
 )
 

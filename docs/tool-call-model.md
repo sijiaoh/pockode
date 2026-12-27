@@ -194,7 +194,7 @@ practice is unmeasured, and it is logged at debug and dropped until it is.
 |---|---|---|
 | Incremental output | **none** | `item/commandExecution/outputDelta` → `{itemId, delta, threadId, turnId}` — true stdout/stderr deltas |
 | One-line status | `system` / `task_progress` | `item/mcpToolCall/progress`.`message` |
-| Other progress fields | `task_progress` also carries `tool_use_id`, `last_tool_name`, `usage{total_tokens, tool_uses, duration_ms}`; a subagent's become `subagent_progress` on `tool_activity` | — |
+| Other progress fields | `task_progress` also carries `tool_use_id`, `last_tool_name`, `usage{total_tokens, tool_uses, duration_ms}`; a subagent's become `subagent_progress` on `tool_activity`, and a workflow run's `workflow_progress` lists its agents ([Workflow Runs](code/agent-integration.md#workflow-runs)) | — |
 
 Which field of `task_progress` actually carries that line changed between the
 schema and the shipped CLI, and the adapter reads whichever is there
@@ -592,8 +592,8 @@ is what an allowlist is for.
 **A client that subscribes mid-run has missed everything it was not listening
 for**, and on a phone that is the normal case, not an edge. So the chat watcher
 keeps each in-flight call's stream — its newest activity line, its subagent
-progress and the output it has streamed — and hands it to a client that
-subscribes, with the deltas after continuing it exactly
+progress, how its workflow's agents stand and the output it has streamed — and
+hands it to a client that subscribes, with the deltas after continuing it exactly
 ([agent-chat.md](agent-chat.md#live-updates)). It is bounded by the calls
 actually in flight: a stream ends when the call's item is no longer in flight —
 which the projection says, not a `tool_result` — so a backgrounded call's

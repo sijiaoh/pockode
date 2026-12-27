@@ -15,6 +15,9 @@ type State struct {
 	// Items are the session's tool runs, one per call, in the order they
 	// first appeared.
 	Items []Item
+	// WorkflowPhases are the phases of the session's workflow runs, in the
+	// order they began.
+	WorkflowPhases []WorkflowPhase
 	// Questions are every question asked in the session, posted or the CLI's
 	// own (Question.Legacy), in the order they were asked.
 	Questions []Question
@@ -216,6 +219,7 @@ func (s State) PlanSeed() []agent.PlanStep {
 func (s State) clone() State {
 	s.Turns = append([]Turn(nil), s.Turns...)
 	s.Items = cloneItems(s.Items)
+	s.WorkflowPhases = append([]WorkflowPhase(nil), s.WorkflowPhases...)
 	s.Questions = append([]Question(nil), s.Questions...)
 	s.Discarded = append([]DiscardedMessage(nil), s.Discarded...)
 	s.ReadPoints = append([]ReadPoint(nil), s.ReadPoints...)

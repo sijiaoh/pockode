@@ -5,11 +5,15 @@ import type {
 	ToolRun,
 	ToolRunPlan,
 	TurnPhase,
+	WorkflowAgent,
+	WorkflowPhase,
 } from "../types/message";
+import { collectPartsDeep } from "./partTree";
 import { isLiveRun } from "./subagentRun";
 import { isTaskTool } from "./toolSummary";
 import { openAssistantIndex } from "./transcript";
 import { perMessage, perTranscript } from "./transcriptMemo";
+import type { PhaseEntry } from "./workflowPhase";
 
 /**
  * What the status line's plan and agents read off the transcript
@@ -18,41 +22,48 @@ import { perMessage, perTranscript } from "./transcriptMemo";
  * going is its `status`, the one value its row is drawn from.
  */
 
+/** What a reply holds agents in: a subagent's run, or a phase of a workflow's. */
+export type AgentPart = Extract<
+	ContentPart,
+	{ type: "tool_call" | "workflow_phase" }
+>;
+
 /**
- * Every top-level subagent run in the loaded transcript, in transcript order:
- * a part in a reply's own content with no `parentToolUseId`. A run filed under
- * another subagent, or left flat naming its parent, is a step of that parent's
- * (docs/turn-progress-ui.md#43-the-agents).
+ * Every top-level subagent run and workflow phase in the loaded transcript, in
+ * transcript order: a part in a reply's own content with no `parentToolUseId`. A
+ * run filed under another subagent, or left flat naming its parent, is a step of
+ * that parent's (docs/turn-progress-ui.md#43-the-agents).
  */
-export const topLevelAgentRuns = perTranscript(
-	(messages: Message[]): readonly ToolRun[] =>
-		messages.flatMap((message) => messageTopLevel(message).agentRuns),
+export const topLevelAgentParts = perTranscript(
+	(messages: Message[]): readonly AgentPart[] =>
+		messages.flatMap((message) => messageTopLevel(message).agentParts),
 );
 
 interface MessageTopLevel {
-	/** The reply's own subagent runs, in order. */
-	agentRuns: readonly ToolRun[];
+	/** The reply's own subagent runs and workflow phases, in order. */
+	agentParts: readonly AgentPart[];
 	/** The newest plan among the reply's own runs, by record order. */
 	newestPlan?: ToolRunPlan;
 }
 
-const NO_TOP_LEVEL: MessageTopLevel = { agentRuns: [] };
+const NO_TOP_LEVEL: MessageTopLevel = { agentParts: [] };
 
 /** What a reply's own top-level runs say: the parts `parentToolUseId` leaves. */
 const messageTopLevel = perMessage((message): MessageTopLevel => {
 	if (message.role !== "assistant") return NO_TOP_LEVEL;
-	const agentRuns: ToolRun[] = [];
+	const agentParts: AgentPart[] = [];
 	let newestPlan: ToolRunPlan | undefined;
 	for (const part of message.parts) {
+		if (part.type === "workflow_phase") agentParts.push(part);
 		if (part.type !== "tool_call" || part.parentToolUseId) continue;
-		if (isTaskTool(part.tool.name)) agentRuns.push(part.tool);
+		if (isTaskTool(part.tool.name)) agentParts.push(part);
 		const plan = part.tool.plan;
 		if (plan && (!newestPlan || plan.order > newestPlan.order)) {
 			newestPlan = plan;
 		}
 	}
-	return agentRuns.length > 0 || newestPlan
-		? { agentRuns, newestPlan }
+	return agentParts.length > 0 || newestPlan
+		? { agentParts, newestPlan }
 		: NO_TOP_LEVEL;
 });
 
@@ -85,6 +96,39 @@ export function backgroundTaskRuns(
 	return runs;
 }
 
+const messagePhases = perMessage((message): readonly WorkflowPhase[] =>
+	message.role === "assistant"
+		? collectPartsDeep(
+				message.parts,
+				(part) => part.type === "workflow_phase",
+			).flatMap((part) => (part.type === "workflow_phase" ? [part.phase] : []))
+		: [],
+);
+
+/**
+ * Every loaded workflow phase, a subagent's workflow's too, by the call that
+ * launched its run and in the order of their cards.
+ */
+export const phasesByLaunch = perTranscript(
+	(messages: Message[]): ReadonlyMap<string, readonly WorkflowPhase[]> => {
+		const phases = new Map<string, WorkflowPhase[]>();
+		for (const phase of messages.flatMap(messagePhases)) {
+			const run = phases.get(phase.launchId);
+			if (run) run.push(phase);
+			else phases.set(phase.launchId, [phase]);
+		}
+		return phases;
+	},
+);
+
+/** One agent the status line may name. */
+export type NamedAgent =
+	| { type: "subagent"; run: ToolRun }
+	| { type: "workflow_agent"; phase: WorkflowPhase; agent: WorkflowAgent };
+
+/** One line of the panel's agents section. */
+export type AgentEntry = { type: "subagent"; run: ToolRun } | PhaseEntry;
+
 /**
  * What the agents chip and the panel's agents section draw from
  * (docs/turn-progress-ui.md#43-the-agents). Held by `useAgentsOverview`
@@ -92,15 +136,15 @@ export function backgroundTaskRuns(
  * which remounts it.
  */
 export interface AgentsOverview {
-	/** How many top-level subagent runs are live. */
+	/** How many top-level subagents and workflow agents are running. */
 	liveCount: number;
 	/** The one the line names: the last live one in transcript order. */
-	named?: ToolRun;
+	named?: NamedAgent;
 	/**
-	 * What the open panel lists, in transcript order: the live runs, and those
+	 * What the open panel lists, in transcript order: the live agents, and those
 	 * that settled while it was open. Empty while it is closed.
 	 */
-	entries: ToolRun[];
+	entries: AgentEntry[];
 }
 
 /**

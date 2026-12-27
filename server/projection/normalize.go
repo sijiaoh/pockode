@@ -149,6 +149,9 @@ func normalize(rec agent.Record) []fact {
 
 	case agent.PlanRecord:
 		return []fact{planStated{plan: rec}}
+
+	case agent.WorkflowPhaseRecord:
+		return []fact{phaseStated{phase: rec}}
 	}
 	return nil
 }

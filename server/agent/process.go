@@ -363,10 +363,24 @@ func EmitProcessEnded(log *slog.Logger, events chan<- AgentEvent) {
 // emitProcessEnded takes the backstop as an argument so a test can reach it
 // without waiting it out.
 func emitProcessEnded(log *slog.Logger, events chan<- AgentEvent, timeout time.Duration) {
-	select {
-	case events <- ProcessEndedEvent{}:
-	case <-time.After(timeout):
+	if !emitAtExit(events, ProcessEndedEvent{}, timeout) {
 		log.Warn("nobody took the process_ended event; the client may still show this session as running",
 			"timeout", timeout)
+	}
+}
+
+// EmitAtExit delivers an event of a process that is already gone, ahead of its
+// process_ended and by the same rule (EmitProcessEnded). Reports false when
+// nobody took it.
+func EmitAtExit(events chan<- AgentEvent, event AgentEvent) bool {
+	return emitAtExit(events, event, processEndedDeliveryTimeout)
+}
+
+func emitAtExit(events chan<- AgentEvent, event AgentEvent, timeout time.Duration) bool {
+	select {
+	case events <- event:
+		return true
+	case <-time.After(timeout):
+		return false
 	}
 }

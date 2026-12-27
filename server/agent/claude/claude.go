@@ -541,6 +541,16 @@ func (a *Agent) Start(ctx context.Context, opts agent.StartOptions) (agent.Sessi
 			lossStore.record(log, backgroundTasks.loss())
 		}
 
+		// The agents of a workflow the process took with it. Said now rather than
+		// at the next start, as the loss above is: it is what the CLI last
+		// reported of them, and process_ended settles whatever is not said.
+		for _, phase := range backgroundTasks.workflows.processGone() {
+			if !agent.EmitAtExit(events, phase) {
+				log.Warn("nobody took how a workflow's agents stood when the process ended")
+				break
+			}
+		}
+
 		agent.EmitProcessEnded(log, events)
 	}()
 

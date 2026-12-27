@@ -249,6 +249,12 @@
  * sits, so it would land the control under the bar. In the base
  * layer and at no specificity, so an element's own `scroll-mt-*` still wins. */
 @layer base {
+	/* The ring a jump draws outside the card (below). First, so a pinned bar's
+	 * height wins. */
+	:where([data-workflow-phase]) {
+		scroll-margin-top: 2px;
+	}
+
 	:where(.row-bar ~ *) * {
 		scroll-margin-top: var(--row-height);
 	}
@@ -1921,7 +1927,9 @@ samp {
  * removed (transitions read the after-change style), so the ring would snap out
  * instead of fading. */
 [data-permission-request-id],
-[data-tool-use-id] {
+[data-tool-use-id],
+[data-workflow-phase],
+[data-workflow-agent] {
 	transition: box-shadow 300ms ease-out;
 }
 
@@ -1933,13 +1941,22 @@ samp {
 	box-shadow: inset 0 0 0 2px var(--th-warning);
 }
 
-[data-tool-use-id].jump-highlight {
+[data-tool-use-id].jump-highlight,
+[data-workflow-agent].jump-highlight {
 	box-shadow: inset 0 0 0 2px var(--th-accent);
+}
+
+/* Outside it: a workflow's card is a frame of its own, and its header's fill
+ * would cover an inset ring. */
+[data-workflow-phase].jump-highlight {
+	box-shadow: 0 0 0 2px var(--th-accent);
 }
 
 @media (prefers-reduced-motion: reduce) {
 	[data-permission-request-id],
-	[data-tool-use-id] {
+	[data-tool-use-id],
+	[data-workflow-phase],
+	[data-workflow-agent] {
 		transition: none;
 	}
 }

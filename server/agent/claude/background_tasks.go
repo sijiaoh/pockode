@@ -56,6 +56,10 @@ type backgroundTaskTracker struct {
 	// taskOutcome. What is kept is what the resumed task's outcome is recorded
 	// with and task_started does not say again.
 	resuming map[string]taskCall
+
+	// workflows are the runs whose agents are being followed. Not guarded: only
+	// the goroutine reading the CLI's output touches them.
+	workflows workflowRuns
 }
 
 type backgroundTask struct {
@@ -219,6 +223,18 @@ type taskFrame struct {
 	// Usage is task_progress's and task_notification's running totals.
 	// Optional in the schema.
 	Usage *taskUsage `json:"usage"`
+	// WorkflowName is the name a workflow's script declares, on task_started.
+	WorkflowName string `json:"workflow_name"`
+	// WorkflowProgress is the whole list of a run's phases and agents, on some
+	// of its task_progress frames and on its task_notification;
+	// WorkflowAgentToolCalls is what the others carry instead. Decoded apart
+	// (workflowRun.readList), so that a list this build cannot read does not
+	// cost the frame it came on, which may be the run's outcome.
+	WorkflowProgress       json.RawMessage `json:"workflow_progress"`
+	WorkflowAgentToolCalls json.RawMessage `json:"workflow_agent_tool_calls"`
+	// WorkflowProgressOmitted is how many entries the CLI cut from
+	// WorkflowProgress. Only ever 0 in what was measured, on task_notification.
+	WorkflowProgressOmitted int `json:"workflow_progress_omitted"`
 }
 
 // taskUsage is a task's running totals. Measured on claude 2.1.330, a
@@ -281,8 +297,10 @@ type taskCall struct {
 	excluded bool
 	// description is what the task was started to do, from task_started.
 	description string
-	// workflow says the task is a workflow run.
-	workflow bool
+	// workflow says the task is a workflow run, and workflowName which
+	// workflow's.
+	workflow     bool
+	workflowName string
 	// subagent says the task is a subagent's, so its usage counts a subagent's
 	// work. Only then is it forwarded: the same usage on any other task would
 	// be drawn as an agent's tool uses and tokens.
@@ -320,6 +338,7 @@ func (t *backgroundTaskTracker) startTask(frame taskFrame) {
 		excluded:     frame.Ambient || frame.SkipTranscript,
 		description:  frame.Description,
 		workflow:     frame.TaskType == taskTypeLocalWorkflow,
+		workflowName: frame.WorkflowName,
 		subagent:     frame.TaskType == taskTypeLocalAgent || frame.SubagentType != "",
 		agentType:    frame.SubagentType,
 	}
@@ -616,6 +635,9 @@ func parseTaskEvent(log *slog.Logger, line []byte, subtype string, tasks *backgr
 			log.Debug("dropping task progress with no tool call behind it", "taskId", frame.TaskID)
 			return nil
 		}
+		if call.workflow {
+			return tasks.workflows.progress(log, frame, call)
+		}
 		activity := agent.ToolActivityEvent{ToolUseID: call.toolUseID, Activity: frame.activityText()}
 		if call.subagent {
 			progress := agent.SubagentProgress{SubagentCounts: frame.Usage.counts(), LastToolName: frame.LastToolName}
@@ -681,7 +703,11 @@ func taskOutcome(log *slog.Logger, frame taskFrame, tasks *backgroundTaskTracker
 		return nil
 	}
 
-	events := []agent.AgentEvent{backgroundOutcome(frame, call)}
+	var events []agent.AgentEvent
+	if call.workflow {
+		events = tasks.workflows.end(log, frame, call)
+	}
+	events = append(events, backgroundOutcome(frame, call))
 	// The held subagent's outcome follows its child's, which is the order the
 	// two ended in.
 	if frame.Status == taskStatusStopped && call.parent != "" {

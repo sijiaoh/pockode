@@ -66,7 +66,7 @@ type AgentEvent interface {
 
 | Category | Types | Terminal? |
 |----------|-------|-----------|
-| Content | `text`, `tool_call`, `tool_result`, `thinking`, `plan`, `system`, `warning`, `raw`, `command_output` | No |
+| Content | `text`, `tool_call`, `tool_result`, `thinking`, `plan`, `workflow_phase`, `system`, `warning`, `raw`, `command_output` | No |
 | Live | `tool_activity`, `thinking_delta` (an `agent.LiveEvent`: broadcast only, never recorded) | No |
 | Wait | `background_wait` (the turn parked on work outliving its tool call) | No |
 | Terminal | `done`, `interrupted`, `error`, `process_ended` | Yes |
@@ -199,6 +199,21 @@ The four predicates, answered explicitly:
   already proves the turn reached the model, and a Codex one arrives inside a
   turn that has started. It must not end a background wait either, the same gap
   `tool_activity` sits in. So `agent.TurnInputOf` maps it to `SignalNoise`.
+
+#### Workflow phase
+
+A `workflow_phase` event is one phase of a Claude workflow run and its agents,
+as they stood when it was written. Later records of the same phase replace what
+earlier ones said of an agent, and nothing is updated in place. How the agents
+stand meanwhile is live state, `workflow_progress` on `tool_activity`
+([when each is written](code/agent-integration.md#workflow-runs)).
+
+- **Persisted: yes** (`WorkflowPhaseRecord`). A reload draws the phases from it.
+- **`AwaitsUserInput`: no.**
+- **`IndicatesAgentActivity`: no** and **`ActivatesSession`: no.** It is
+  Pockode's account of work going on in the background, and mostly arrives while
+  the turn is parked on that work. So `agent.TurnInputOf` gives it no part in the
+  turn, and it ends no background wait.
 
 #### Message Origin (user vs. system)
 
@@ -604,7 +619,8 @@ tool's successful result carries `WorkRef` (`work_ref: {id, type, title}`), the
 work it acted on as it was at the call — never its status
 ([tool-call-model.md](tool-call-model.md#a-call-on-pockodes-own-work)).
 A `tool_activity` live event (`ToolActivityLiveEvent`) carries `Activity`,
-`OutputDelta` and, for a subagent, `SubagentProgress`. What each means is
+`OutputDelta`, for a subagent `SubagentProgress` and, for a workflow run,
+`WorkflowProgress`. What each means is
 [tool-call-model.md](tool-call-model.md); the field-by-field notes are
 [code/agent-integration.md](code/agent-integration.md#history-records-and-live-events).
 

@@ -20,6 +20,14 @@ func TestTurnInputFor_PlanIsNoise(t *testing.T) {
 	}
 }
 
+// A workflow's phase is recorded whether or not a turn is open, and says nothing
+// about one.
+func TestTurnInputFor_WorkflowPhaseMovesNoTurn(t *testing.T) {
+	if in, ok := turnInputFor(agent.WorkflowPhaseEvent{ToolUseID: "toolu_1", Phase: 1}); ok {
+		t.Errorf("signal = %q, want none", in.Signal)
+	}
+}
+
 // A new process can read the plan the session's history last recorded, so the
 // CLI's task list, which outlives the process, can be followed from the first
 // update on.

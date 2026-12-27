@@ -16,11 +16,25 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useHeldAgents } from "../../hooks/useHeldAgents";
 import { ACTIVITY_VIEW, watchingLabel } from "../../lib/activity";
 import { hasProcess, isLiveRun } from "../../lib/subagentRun";
 import { toolRunLook } from "../../lib/toolRun";
-import { isTaskTool, SUBAGENT_TITLE, toolSummary } from "../../lib/toolSummary";
-import { backgroundTaskRuns } from "../../lib/turnOverview";
+import {
+	isTaskTool,
+	SUBAGENT_TITLE,
+	toolSummary,
+	WORKFLOW_TOOL,
+	workflowName,
+} from "../../lib/toolSummary";
+import { backgroundTaskRuns, phasesByLaunch } from "../../lib/turnOverview";
+import {
+	currentPhase,
+	type PhaseEntry,
+	phaseEntries,
+	phaseKey,
+	phaseProgress,
+} from "../../lib/workflowPhase";
 import { useWorkStore } from "../../lib/workStore";
 import { useWSStore } from "../../lib/wsStore";
 import type {
@@ -31,6 +45,7 @@ import type {
 	ToolRun,
 	TurnBlocker,
 	WatchedStory,
+	WorkflowPhase,
 } from "../../types/message";
 import { formatTime, isInstant } from "../../utils/dateTime";
 import { ActivityIcon } from "../ui";
@@ -44,9 +59,16 @@ import {
 	Chip,
 	Detail,
 	ToolMeta,
+	ToolRowFirstLine,
 	ToolStatusGlyph,
 	toolStatusWord,
 } from "./ToolRow";
+import type { PhaseTarget } from "./toolJumpContext";
+import {
+	agentEntryLabel,
+	moreRunningLabel,
+	workflowAgentHeader,
+} from "./WorkflowPhaseCard";
 
 /** A permission card the turn is blocked on, as the transcript has it now. */
 export interface PermissionEntry {
@@ -66,6 +88,8 @@ interface Props {
 	 * listed without a way to them.
 	 */
 	onJumpToCall?: (toolUseId: string) => void;
+	/** The same for a workflow's agents, which go to their phase's card. */
+	onJumpToPhase?: (target: PhaseTarget) => void;
 	/**
 	 * Opens a background subagent's transcript, which is where a subagent with
 	 * work to show is taken instead of its row. Absent, it goes to its row too.
@@ -521,6 +545,7 @@ function AttentionStrip({
 	turn,
 	onJumpToRequest,
 	onJumpToCall,
+	onJumpToPhase,
 	onOpenTranscript,
 	messages,
 	jumpDisabled,
@@ -697,6 +722,7 @@ function AttentionStrip({
 			turn={turn}
 			messages={messages}
 			onJumpToCall={onJumpToCall}
+			onJumpToPhase={onJumpToPhase}
 			onOpenTranscript={onOpenTranscript}
 			jumpDisabled={jumpDisabled}
 		/>
@@ -729,11 +755,16 @@ function TaskName({ run }: { run: ToolRun }) {
  */
 function BackgroundTaskItem({
 	run,
+	agents,
 	onJump,
+	onJumpToPhase,
 	onOpenTranscript,
 	jumpDisabled,
 }: {
 	run: ToolRun;
+	/** A workflow's agents, listed under it. */
+	agents: PhaseEntry[];
+	onJumpToPhase?: (target: PhaseTarget) => void;
 	onJump?: (toolUseId: string) => void;
 	onOpenTranscript?: OpenSubagentTranscript;
 	jumpDisabled?: boolean;
@@ -782,7 +813,115 @@ function BackgroundTaskItem({
 				</span>
 				<ToolMeta run={run} />
 			</button>
+			{agents.length > 0 && (
+				<ul aria-label="Running agents">
+					{agents.map((entry) => (
+						<WorkflowAgentItem
+							key={entry.key}
+							entry={entry}
+							onJump={onJumpToPhase}
+							jumpDisabled={jumpDisabled}
+						/>
+					))}
+				</ul>
+			)}
 		</li>
+	);
+}
+
+/**
+ * One agent of a background workflow, or how many more are running, and the way
+ * to its phase's card (docs/tool-call-ui.md#the-strip).
+ */
+function WorkflowAgentItem({
+	entry,
+	onJump,
+	jumpDisabled,
+}: {
+	entry: PhaseEntry;
+	onJump?: (target: PhaseTarget) => void;
+	jumpDisabled?: boolean;
+}) {
+	const { phase } = entry;
+	const agent = entry.type === "workflow_agent" ? entry.agent : undefined;
+	const detail = phase.title ?? "";
+	const header = agent && workflowAgentHeader(agent, detail);
+	return (
+		<li>
+			<button
+				type="button"
+				onClick={() =>
+					onJump?.({ phaseKey: phaseKey(phase), agent: agent?.index })
+				}
+				disabled={!onJump || jumpDisabled}
+				aria-label={
+					entry.type === "more_running"
+						? moreRunningLabel(entry.count, phase)
+						: agentEntryLabel(entry.agent, detail)
+				}
+				// In by the width of the task's own glyph and its gap.
+				className={`${WATCHED_STORY_ROW} pl-6.5 disabled:opacity-50`}
+			>
+				{header?.glyph ?? <span className="size-3 shrink-0" />}
+				<span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+					{header ? (
+						<ToolRowFirstLine {...header.firstLine} />
+					) : (
+						entry.type === "more_running" && (
+							<span className="text-th-text-secondary">
+								{entry.count} more running
+							</span>
+						)
+					)}
+				</span>
+			</button>
+		</li>
+	);
+}
+
+// The two names share what the rest leaves: each grows to its own length or to
+// an equal part, so a short one is whole and neither squeezes the other out.
+const NAME_AND_PHASE =
+	"grid-cols-[auto_minmax(0,max-content)_auto_minmax(0,max-content)_auto]";
+
+/**
+ * What the line says of a workflow: its name, and how far its current phase is.
+ * The one statement here whose "nothing to answer" gives way: on a phone it
+ * would leave the name and the phase next to nothing, and a count that moves
+ * already says nothing is stuck (docs/tool-call-ui.md#the-strip).
+ */
+function WorkflowWait({
+	run,
+	phases,
+}: {
+	run: ToolRun;
+	phases: readonly WorkflowPhase[];
+}) {
+	const phase = currentPhase(phases);
+	const progress = phase && phaseProgress(phase);
+	return (
+		// One line that wraps into its own hidden overflow: the phrase goes whole,
+		// and is still read out.
+		<span className="flex h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
+			<span
+				className={`grid max-w-full grid-flow-col items-baseline gap-1.5 ${phase?.title ? NAME_AND_PHASE : "grid-cols-[auto_minmax(0,max-content)]"}`}
+			>
+				<span>Waiting on</span>
+				<span className="truncate text-th-text-secondary">
+					{workflowName(run)}
+				</span>
+				{phase && progress && (
+					<>
+						<span>·</span>
+						{phase.title && <span className="truncate">{phase.title}</span>}
+						<span className="tabular-nums">
+							{progress.ended}/{progress.known}
+						</span>
+					</>
+				)}
+			</span>
+			<span className="shrink-0">· nothing to answer.</span>
+		</span>
 	);
 }
 
@@ -796,12 +935,14 @@ function BackgroundRow({
 	turn,
 	messages,
 	onJumpToCall,
+	onJumpToPhase,
 	onOpenTranscript,
 	jumpDisabled,
 }: {
 	turn: SessionTurn;
 	messages?: Message[];
 	onJumpToCall?: (toolUseId: string) => void;
+	onJumpToPhase?: (target: PhaseTarget) => void;
 	onOpenTranscript?: OpenSubagentTranscript;
 	jumpDisabled?: boolean;
 }) {
@@ -812,6 +953,15 @@ function BackgroundRow({
 		[messages, held],
 	);
 	const live = tasks.filter(isLiveRun);
+	const byLaunch = phasesByLaunch(messages ?? []);
+	const heldAgents = useHeldAgents(
+		tasks.flatMap((run) => byLaunch.get(run.id) ?? []),
+		expanded,
+	);
+	const agentsOf = (run: ToolRun) =>
+		(byLaunch.get(run.id) ?? []).flatMap((phase) =>
+			phaseEntries(phase, heldAgents.get(phaseKey(phase))),
+		);
 	// A task that goes to the background while Details is open joins the list
 	// and then stays in it, as the ones it opened with do.
 	useLayoutEffect(() => {
@@ -827,10 +977,12 @@ function BackgroundRow({
 		<div className={STRIP_FRAME}>
 			{/* One line that cuts the task's name, where the other rows wrap:
 			    "nothing to answer" is the half that tells a waiting user there is
-			    nothing to do, so it never gives way. */}
+			    nothing to do, so it gives way only on a workflow's line. */}
 			<div className={only ? ONE_LINE : STRIP_LINE}>
 				<Hourglass className="size-3 shrink-0" aria-hidden="true" />
-				{only ? (
+				{only?.name === WORKFLOW_TOOL ? (
+					<WorkflowWait run={only} phases={byLaunch.get(only.id) ?? []} />
+				) : only ? (
 					<span className="flex min-w-0 items-baseline gap-1.5">
 						<span className="shrink-0">Waiting on</span>
 						<TaskName run={only} />
@@ -874,7 +1026,9 @@ function BackgroundRow({
 								<BackgroundTaskItem
 									key={run.id}
 									run={run}
+									agents={agentsOf(run)}
 									onJump={onJumpToCall}
+									onJumpToPhase={onJumpToPhase}
 									onOpenTranscript={onOpenTranscript}
 									jumpDisabled={jumpDisabled}
 								/>

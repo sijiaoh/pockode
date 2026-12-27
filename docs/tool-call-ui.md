@@ -929,11 +929,12 @@ inside that — at every depth, a subagent inside a subagent included. Each of
 those is local state today (`RowList`'s open groups, `TaskItem`'s row and
 Process), and a body never opened is not mounted at all (`CollapsibleBody`), so
 there is no row to find until they open. So the jump is two-phase: the press
-raises a *reveal* request for the `tool_use_id` through `ToolJumpContext`, which
+raises a *reveal* request for the `tool_use_id` (or for a workflow's phase)
+through `ToolJumpContext`, which
 `MessageList` provides beside the view context (not in it: `TranscriptView` is
 the shape `ui`'s clamp takes, and a request would redraw every block that reads
 it); every `RowList` and `TaskItem` on the path to it — each asks
-`findToolRunPath` whether the call is under what it holds — opens what it
+`findPartPath` whether the call is under what it holds — opens what it
 holds during that render (`useRevealRequest`), setting the same state the
 user's tap sets, so a body this mounts takes the same request in the same
 commit; and once that commit has landed the jump finds the row and moves. Opened this way they stay open until the user closes them, under the
@@ -3785,7 +3786,8 @@ siblings on a phone are plain two-line rows, line 2 reading
 line](#the-second-line-steps-and-what-it-is-doing)), that never grow or fold.
 The tier is the viewport's **width**, read through `useMediaQuery` against
 `BREAKPOINTS.sm` (`stepWindowLines(runs, compact)` in `lib/subagentRun.ts`) —
-the one count in this document a width tier decides. Not the height: the app
+one of the two counts a width tier decides, the other being [a phase card's
+rows](#many-agents). Not the height: the app
 sets `interactive-widget=resizes-content`, so the keyboard opening changes the
 height, and sizing by it would resize every window with every focus. Width
 changes only on rotation, which reflows everything anyway.
@@ -4442,7 +4444,8 @@ description are read off the launch receipt (`ToolRun.workflow`), which has both
 for every way of launching. Before the receipt, on a permission card, and on a
 launch that failed, the input names what it can: `name` and `description`, else
 the script's file name, else the title stands alone. `meta` is not parsed out of
-the script. The strip's *Waiting on* line names it the same way.
+the script. The strip's *Waiting on* line takes the name from the same place,
+without the description ([the strip](#the-strip)).
 
 **The body** opens on the name and description whole and the script's file, as a
 `PathLine`: for a run launched by name or path it is the one way to the script,
@@ -4451,6 +4454,277 @@ and it is usually outside the work directory, so it has a copy button and no
 *Script*, with whatever was passed beside it under *Parameters* first. A
 permission card draws the same two, and so no *Raw input*. Any other launch lists
 its arguments under *Parameters*.
+
+### A workflow's agents: the phase cards
+
+A run's agents are drawn the way subagents are, one card per phase. A card
+arrives at the transcript's tail when its phase starts, which is what keeps a
+long run from being washed away by the chat that goes on over it.
+
+```
+┌──────────────────────────────────────────────┐
+│ Verify  review-changes                   1/3 │  phase, workflow, ended / known
+├──────────────────────────────────────────────┤
+│    ✓  ⧉ verify:api                    2m 2s  │
+│       12 tool uses · 45.6K tokens            │
+├──────────────────────────────────────────────┤
+│    ⟳  ⧉ verify:web                      47s  │
+│       5 tool uses · Bash go test ./relay/…   │  tool known to be current
+├──────────────────────────────────────────────┤
+│    ⟳  ⧉ verify:docs                     12s  │
+│       3 tool uses                            │  tool not known
+└──────────────────────────────────────────────┘
+```
+
+**The launching row is the run; a card is one phase of it.** The row alone says
+whether the run is going, how it ended and why. A card never states an outcome
+for the run, and a failed agent reddens its own row, not the launching one: a
+script may well carry on without it. The two are tied by the name: both write
+the workflow's name the same way.
+
+#### Which cards there are
+
+| Case | Drawn |
+|---|---|
+| a phase with two or more agents known | a card |
+| a phase with one agent known | that agent's row alone, in a frame of its own, with no header |
+| the phase's second agent appears | the row becomes the card's first row, and the header is added above it |
+| a declared phase no agent has entered | nothing |
+| a phase entered again | its existing card, updated where it is |
+| agents outside any phase, or a workflow without phases | one card titled with the workflow's name, and no second name after it |
+| a run resumed with `resumeFromRunId` | a new launch, so new cards at the tail; the earlier run's stay as they ended |
+
+- **A card is a block of its own.** It ends the list before it and never joins
+  the next one, the lone row included: a row that merged into the list beside it
+  would have to be torn out of that list when the second agent appears.
+- **It goes at the end of the newest reply**, above the tail line, whether or not
+  a turn is open, and opens no reply of its own. Copying a reply leaves it out.
+- **It stays where it first appeared.** Phases overlap, so an older card may
+  still change; that is ordinary and carries no mark. Its rows spin, and the
+  strip and the chip lead to it.
+- **A card is live only while its launching run is.** Whatever settles that run
+  settles every unfinished agent under it, so no card spins under a settled row
+  (a fork cut before the outcome included).
+
+#### The header
+
+One line, `min-h-8`, `bg-th-bg-secondary`, `px-2 sm:px-2.5`, `text-xs`. It is
+text and not a control: it has no chevron, hover or tap.
+
+1. **Phase title**, `font-medium text-th-text-primary`, truncating, at most 60%
+   of the line. A child workflow's `▸ name` is drawn as it comes.
+2. **Workflow name**, `text-th-text-muted`, takes the rest and truncates first.
+   It is always there, not only when several runs are up: a header that gained
+   a name when a second workflow started would change under the reader.
+3. **`1/3`**, `shrink-0 tabular-nums text-th-text-secondary`: agents ended, of
+   those known so far. *Ended* is done, failed or cut short, never queued or
+   *Not started*. The total may grow, since a script can add agents, and a retry
+   takes its agent back out of the ended.
+
+Two runs of the same name at once read the same. Their order in the transcript
+and the strip's Details tell them apart, and a number of our own would match
+nothing the CLI says.
+
+#### An agent's row
+
+The subagent row's grammar and components (`ToolRowFirstLine`,
+`ToolRowSecondLine`, `AgentTitle`, the glyph, the meta clock), **not openable**:
+no button, no hover fill, no chevron. The chevron's column stays blank
+(`StaticRow`), so the glyphs line up with the rows of
+every other list, and opening an agent can later add a chevron without moving
+anything.
+
+- **Line 1**: glyph, agent mark, the agent's `label` as the title, the time at
+  the right. In a card the title has no 45% cap (`titleUncapped`), since nothing
+  follows it. On a lone row the cap applies, and the detail is `Verify · review-changes` (the
+  workflow's name alone when there is no phase).
+- **Line 2 is always there, in every state**, so a row is 44px from *Queued* to
+  its end, on either pointer, and never changes height. On an ended row a count
+  of zero is left out.
+
+| State | Glyph | Line 2 | Time |
+|---|---|---|---|
+| queued | `Circle`, muted, still | `Queued` | none |
+| running, tool known to be current | `RunningGlyph` | `5 tool uses · Bash go test ./…` | counter |
+| running, tool not known | same | `5 tool uses` | counter |
+| running, no call yet | same | `No tool uses yet` | counter |
+| done | `Check`, muted | `12 tool uses · 45.6K tokens`; a zero or missing figure is left out; with neither, `Done` | duration |
+| failed by itself | `X`, `text-th-error`, the row tinted `bg-th-error/10` | `4 tool uses · <first line of the error>` | duration |
+| retried (`attempt` above 1) | that of its present state | `Attempt 2 · ` before what the state says, kept once it ends | this attempt's |
+| cached | `Check`, muted | `Reused from an earlier run` | none |
+| cut short: the workflow was stopped | `Ban`, muted | `3 tool uses · Stopped with the workflow` | none |
+| cut short: the workflow failed | `Ban`, muted | `3 tool uses · Stopped when the workflow failed` | none |
+| cut short: the workflow finished without waiting for it | `Ban`, muted | `3 tool uses · Stopped when the workflow finished` | none |
+| still queued when the run ended, however it ended | `Ban`, muted | `Not started` | none |
+| lost with the process | `Ban`, muted | `3 tool uses · Stopped when the CLI process ended`; without the count when it was not kept | none |
+| cut short, how not known (`interrupted` without `ended_with_run`) | `Ban`, muted | `3 tool uses · Interrupted`; without a count, `Interrupted` | none |
+| known by name only, on a live run whose progress has not arrived | `Circle`, muted | `No progress received yet` | none |
+
+- **The tool is named only while it is known to be current**: when the last full
+  list's `toolCalls` equals the live count. Otherwise the line ends at the
+  count. An older tool is never left on screen, greyed or otherwise: it would be
+  wrong for exactly as long as a long call lasts, which is when people look.
+- **The name comes and goes without moving anything.** It is the line's last
+  item, after a count that is `shrink-0`; the line is there with or without it;
+  and the clock is on line 1. No placeholder stands in for it and nothing
+  fades. The tool is `text-th-text-secondary`, its `lastToolSummary` mono, one
+  `truncate`.
+- **Red is only the agent's own failure.** `endedWithRun` is never red, although
+  the CLI reports it as `error`: the launching row already says what happened.
+- **An agent cut short has no duration**, as for any
+  [interrupted run](#finished-run).
+- **The clock** follows [the live run's rules](#live-run): `startedAt` is a time
+  on the server's machine, so it is counted on the server's clock and never the
+  phone's, from 3s, ticking locally between updates.
+- **What a row cuts is nowhere whole in this version**: a long label, a failed
+  agent's error. It breaks [the rule](#the-rules) that a body holds what its row
+  cuts, because there is no body yet; opening an agent is what brings one.
+
+#### Many agents
+
+**A card lists at most 5 agents on compact and 8 from `sm`; the rest are one
+line.** With exactly one over the limit it is listed too, since the line would
+take its place and say less. Eight rows are 352px, most of a phone's
+transcript; five leave the reply above in sight. The tier is read as
+[the step window](#how-many-lines) reads it.
+
+```
+│       6 tool uses                            │
+├──────────────────────────────────────────────┤
+│ ›  55 more · 1 failed · 8 running · 35 done… │
+└──────────────────────────────────────────────┘
+```
+
+**Which are listed**, in this order of claim, then drawn in `index` order:
+
+1. failed by themselves, lowest `index` first, leaving 2 places of 5 (3 of 8) to
+   running agents, or as many as are running if fewer, so what is moving stays
+   in sight;
+2. running, lowest `index` first, so a listed agent keeps its row until it ends
+   (a new failure can still take the last one);
+3. cut short;
+4. done, highest `index` first;
+5. queued or not started, lowest `index` first.
+
+It is a function of the agents alone, with no memory, so a reload and a second
+device list the same ones.
+
+**The last line** counts what is not listed: `N more`, then the non-zero parts
+in the order `failed` (`text-th-error`), `running`, `stopped`, `done`, `queued`,
+`not started`. An agent known by name only is in `N more` and in no part. It
+truncates at the end; the order keeps what matters. It is a
+button, `min-h-11` on both pointers, with the group summary's chevron.
+
+- **A press lists every agent in `index` order, 50 at a time.** Under them are
+  `Show 50 more` (gone when none are left) and `Show fewer`, each `min-h-11`
+  and at least 8px apart. No scroller inside the card, and never 1000 rows from
+  one press.
+- **Only the user opens or folds it**, and the choice is held outside the card,
+  by launch and phase, so a redraw does not lose it.
+- **Unfolding leaves the card where it is**, for a reader following the end too:
+  the rows asked for open under it rather than carry the view past them.
+- `Show fewer` lands with the card's header at the top of the view when it was
+  above it, by the rule for [folding from the bar](#folding-from-the-bar).
+
+#### Holding the transcript still
+
+- **A card only ever grows, and stops at its limit**: a header, 5 rows and one
+  line, about 300px on a phone. Growing past the limit swaps a row for the line
+  at the same 44px. Agents starting, ending and changing places inside it
+  change text, not height. The two steps that add height are a new agent below
+  the limit and the header arriving over a lone row.
+- **Nothing folds when a phase ends.** The rows stay as they ended.
+- A card above the reader that grows is held by the transcript's anchor like any
+  other row ([keeping the reader's place](#keeping-the-readers-place)). Each
+  agent's row is an anchor candidate, as a list's rows are.
+- Updates redraw only the rows that changed. There is no entry animation and no
+  highlight.
+
+#### The strip
+
+The [background row](lifecycle-ui.md#22-chat-the-attention-strip), when the one
+live task is a workflow:
+
+```
+⌛ Waiting on review-changes · Verify 1/3                         Details   phone
+⌛ Waiting on review-changes · Verify 1/3 · nothing to answer.    Details   wide
+```
+
+- **The phase** is the newest one, by its card's place, with an unfinished
+  agent; between phases, the newest one, so `Verify 3/3` stands until the next
+  starts instead of the line blinking. With no phase it is `review-changes ·
+  1/3`; before the first agent, the name alone. The description is not on the
+  line.
+- **What gives way**: `· nothing to answer.` drops out whole when it does not
+  fit (the one-line `flex-wrap` the subagent row's tokens use, so it is still
+  read out), then the phase title and the workflow's name truncate, sharing
+  what the rest leaves in equal parts, so a short one stays whole. `Waiting on`,
+  the count and *Details* never do. This is the one line where `nothing to
+  answer` yields: at 360px it would leave the name and phase about 80px, and a
+  count that moves already says that nothing is stuck.
+- **Several tasks** read `Waiting on 2 background tasks · nothing to answer.` as
+  they do today; a workflow counts as one, whatever it is running.
+
+**Details** keeps its copy and its list. A workflow's entry is its launching
+row's, as today, and goes to that row. Under it, indented by the glyph column,
+are its running agents: the row's line 1 with the phase as its detail
+(`verify:web  Verify`) and its clock, no second line. The list still scrolls in
+`max-h-32`.
+
+#### The running-agents chip
+
+- **`⧉ N` counts running workflow agents** beside running subagents. Queued ones
+  do not count, and the workflow itself is not an agent. A workflow a subagent
+  started is a step of that subagent's, as its own subagents are, and its agents
+  are not counted.
+- **The named agent** is still the last live one in transcript order, a
+  workflow's agent standing at its card's place, by `index` within it. Its words
+  are its label, then its tool while that is current.
+- **The panel's list** has an entry per agent: both lines of its row, with
+  `Verify · review-changes` as the detail, at its card's place in transcript
+  order.
+
+**In both lists**, since dozens may be running:
+
+- **At most 5 entries per phase**, at every width, then `7 more running`, which
+  goes to the card. These lists sit in a panel and a small scroller, where a
+  wider screen adds no height.
+- **Every entry of a phase goes to that phase's card**: the
+  [jump](#from-a-file-to-the-calls-that-changed-it) lands on the agent's row
+  when it is listed there, else on the card, and rings and focuses what it
+  lands on (a card's ring is drawn outside it, where its header does not cover
+  it). Neither holds a control to take the focus, so both are
+  `tabIndex={-1}`. It is disabled by whatever disables the list's other jumps.
+- **A finished agent's entry stays, settled, until a newly running agent of the
+  phase needs its place**; the oldest settled goes first, and the new one takes
+  its very place, in the same button, so the entries around it do not move and a
+  press under way is not lost. Subagent entries never give up their place, so
+  that nothing changes under a finger; here every entry of a phase leads to the
+  same card, so a press that lands late is still right, and the list stays
+  bounded over a run of hundreds.
+
+#### Reading it aloud, and themes
+
+- A card is `role="group"` named `Verify, review-changes workflow`; its count
+  reads `1 of 3 agents ended`. The agents are a list. A lone row is a group
+  named the same way. Each title is preceded by the hidden `Subagent `.
+- Rows are text, not buttons, so line 2 is exposed while live too: with no
+  accessible name to keep still, there is no reason to hide it.
+- **The glyphs are `role="img"`, never `role="status"`**, named `queued`,
+  `running`, `succeeded`, `failed`, `interrupted`. A status region would announce
+  each agent as it takes a row, dozens of times. Nothing in a card is a live
+  region.
+- The last line has `aria-expanded` and is named by its words, `Show 55 more
+  agents: 1 failed, 8 running, …`. An entry in either list is named as its
+  siblings are, ending `go to its phase`.
+- Only existing `th-` tokens, in both themes. Every state differs by shape and
+  words, not only by colour, and `RunningGlyph` is still under reduced motion.
+
+#### Left out
+
+Opening an agent, a page or fixed bar for a workflow, a list of past runs,
+stopping one workflow or agent. A workflow's agents are not counted in
+[the work figures](#the-work-figures), as a subagent's steps are not.
 
 ## Pockode's own work calls
 
@@ -5451,7 +5725,8 @@ omission.
 A page's card is the one thing wider than the column, and it follows the pane's
 own width rather than a tier ([width](#a-page-the-agent-drew-html_render)).
 
-The step window's extra line is the one count a tier decides — a phone's
+The step window's extra line and [a phase card's rows](#many-agents), 5 or 8,
+are the two counts a tier decides — a phone's
 transcript is too short for the desktop's ([how many lines](#how-many-lines)).
 What each of its lines shows does not change: at every width its glyph, title
 and elapsed figure keep their width and its detail truncates
@@ -5968,6 +6243,14 @@ calls](#pockodes-own-work-calls):
     Rename the task: both rows still say the old title. Let the task finish:
     the parent's `Subtask done` line opens the same task. No row ever shows the
     task's status.
+71. A [workflow](#a-workflows-agents-the-phase-cards) of three phases with 1, 3
+    and 40 agents, at 360px: a lone row, a card, and a card of five rows and
+    one line whose height, once reached, never changes. A tool name
+    appearing or going moves nothing. No row looks tappable. The strip reads
+    `Waiting on <name> · <phase> n/m` with the count whole. Reload mid-run and
+    after the end: the same rows, with nothing spinning once it has ended.
+    Stop it: running agents read *Stopped with the workflow*, queued ones *Not
+    started*, none red.
 
 ## Out of scope
 

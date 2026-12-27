@@ -9,6 +9,7 @@ import type {
 	PlanStep,
 	ToolRunStatus,
 	TurnPhase,
+	WorkflowAgent,
 } from "../../types/message";
 import MessageList from "./MessageList";
 import {
@@ -725,5 +726,138 @@ describe("the status line's plan", () => {
 		expect(
 			screen.queryByRole("button", { name: STATUS }),
 		).not.toBeInTheDocument();
+	});
+});
+
+// docs/tool-call-ui.md#the-running-agents-chip
+describe("a workflow's agents", () => {
+	const launch: ContentPart = {
+		type: "tool_call",
+		id: "part-wf",
+		tool: {
+			id: "wf",
+			name: "Workflow",
+			input: {},
+			status: "background",
+			workflow: { name: "review-changes" },
+		},
+	};
+	const phase = (
+		index: number,
+		title: string,
+		states: WorkflowAgent["state"][],
+		fields: Partial<WorkflowAgent> = {},
+	): ContentPart => ({
+		type: "workflow_phase",
+		id: `part-wf-${index}`,
+		phase: {
+			launchId: "wf",
+			index,
+			title,
+			workflow: "review-changes",
+			agents: states.map((state, i) => ({
+				index: index * 100 + i,
+				label: `${title}:${i}`,
+				state,
+				...fields,
+			})),
+		},
+	});
+	const labels = () =>
+		within(screen.getByRole("list", { name: "Agents" }))
+			.getAllByRole("button")
+			.map((item) => item.getAttribute("aria-label"));
+	const card = (name: string) =>
+		screen.getByRole("group", { name: `${name}, review-changes workflow` });
+
+	it("count while they run, beside subagents, and the last one is named with its tool", () => {
+		const parts = [
+			launch,
+			agent("a", "Explore", "Find it", "running"),
+			phase(1, "Scan", ["done", "running", "queued", undefined]),
+			phase(2, "Verify", ["running", "running"], {
+				toolName: "Bash",
+				toolSummary: "go test",
+			}),
+		];
+		const { rerender } = render(
+			<Transcript messages={[reply("m", parts)]} phase="running" />,
+		);
+		// Neither the workflow nor a queued agent counts.
+		expect(statusLine("Working, 4 agents running, details")).toHaveTextContent(
+			/^Working·4·Verify:1Bash go test$/,
+		);
+
+		const over = [
+			{ ...launch, tool: { ...launch.tool, status: "interrupted" as const } },
+			phase(1, "Scan", ["done", "interrupted", "not_started"]),
+			phase(2, "Verify", ["interrupted", "interrupted"]),
+		];
+		rerender(<Transcript messages={[reply("m", over)]} phase="running" />);
+		expect(
+			screen.queryByRole("button", { name: STATUS }),
+		).not.toBeInTheDocument();
+	});
+
+	it("are listed by phase, five at most, and go to their row or their card", async () => {
+		const user = userEvent.setup();
+		const parts = [
+			launch,
+			phase(1, "Scan", ["running", "running"]),
+			agent("a", "Explore", "Find it", "running"),
+			phase(2, "Verify", Array(20).fill("running")),
+		];
+		render(<Transcript messages={[reply("m", parts)]} phase="running" />);
+		await user.click(statusLine());
+		expect(labels()).toEqual([
+			"Scan:0, Scan · review-changes, running, go to its phase",
+			"Scan:1, Scan · review-changes, running, go to its phase",
+			"Explore, Find it, running, go to its row",
+			...[0, 1, 2, 3, 4].map(
+				(i) => `Verify:${i}, Verify · review-changes, running, go to its phase`,
+			),
+			"15 more running, Verify · review-changes, go to its phase",
+		]);
+
+		await user.click(entry(/^Scan:1/));
+		const row = within(card("Scan")).getAllByRole("listitem")[1];
+		expect(row).toHaveClass("jump-highlight");
+		expect(row).toHaveFocus();
+		await user.click(entry(/^15 more/));
+		expect(card("Verify")).toHaveClass("jump-highlight");
+		expect(card("Verify")).toHaveFocus();
+	});
+
+	// A press that lands late still finds a button, and the same card.
+	it("give a settled one's place to a new one in the same button", async () => {
+		const user = userEvent.setup();
+		const messages = (states: WorkflowAgent["state"][]) => [
+			reply("m", [launch, phase(1, "Scan", states)]),
+		];
+		const five = Array(5).fill("running");
+		const { rerender } = render(
+			<Transcript messages={messages(five)} phase="running" />,
+		);
+		await user.click(statusLine());
+		const second = entry(/^Scan:1,/);
+		const settled = ["running", "done", "running", "running", "running"];
+		rerender(
+			<Transcript
+				messages={messages(settled as WorkflowAgent["state"][])}
+				phase="running"
+			/>,
+		);
+		expect(second).toHaveAccessibleName(/succeeded, go to its phase$/);
+		rerender(
+			<Transcript
+				messages={messages([
+					...(settled as WorkflowAgent["state"][]),
+					"running",
+				])}
+				phase="running"
+			/>,
+		);
+		expect(entry(/^Scan:5,/)).toBe(second);
+		expect(labels()).toHaveLength(5);
 	});
 });

@@ -1,4 +1,12 @@
-import { Ban, Bot, Check, ChevronRight, CircleDot, X } from "lucide-react";
+import {
+	Ban,
+	Bot,
+	Check,
+	ChevronRight,
+	Circle,
+	CircleDot,
+	X,
+} from "lucide-react";
 import { type MouseEvent, type ReactNode, useMemo, useRef } from "react";
 import { useElapsedMs } from "../../hooks/useElapsedMs";
 import {
@@ -61,14 +69,18 @@ export function toolStatusWord(status: ToolRunLook): string {
 export function RunningGlyph({
 	label,
 	muted,
+	role = "status",
 }: {
 	label: string;
+	/** `img` where a live region would announce each of many as it appears. */
+	role?: "status" | "img";
 	/** For work that is not the user's to watch, such as a review under way. */
 	muted?: boolean;
 }) {
 	return (
+		// biome-ignore lint/a11y/useAriaPropsSupportedByRole: both roles take a name
 		<span
-			role="status"
+			role={role}
 			aria-label={label}
 			// Aligned with line 1 rather than centred on a row that may have two
 			// lines, same as the chevron beside it.
@@ -109,6 +121,30 @@ export function ToolStatusGlyph({
 }
 
 /**
+ * The status of one agent of a workflow, in the shapes a run's takes and one of
+ * its own for an agent waiting its turn. Always an image, never a live region:
+ * a card holds many, and each would be announced as it took a row.
+ */
+export function AgentStatusGlyph({
+	status,
+}: {
+	status: "queued" | "running" | "success" | "error" | "interrupted";
+}) {
+	if (status === "running") return <RunningGlyph label="running" role="img" />;
+	const { Icon, color, label } =
+		status === "queued"
+			? { Icon: Circle, color: "text-th-text-muted", label: "queued" }
+			: settledGlyphs[status];
+	return (
+		<Icon
+			role="img"
+			className={`mt-0.5 size-3 shrink-0 ${color}`}
+			aria-label={label}
+		/>
+	);
+}
+
+/**
  * A word about the call that is not its title: which subagent is running it,
  * which MCP server it belongs to, or that it went to the background.
  */
@@ -134,19 +170,22 @@ export function Chip({
  * capped so the detail after it keeps room. Shared with whatever names that
  * subagent elsewhere — a nested card's asker line — so the two read letter for
  * letter alike. `spoken` is what a screen reader hears in place of the mark.
+ * `uncapped` is for a title nothing follows but the time.
  */
 export function AgentTitle({
 	title,
 	spoken,
+	uncapped,
 	className,
 }: {
 	title: string;
 	spoken?: string;
+	uncapped?: boolean;
 	className: string;
 }) {
 	return (
 		<span
-			className={`flex min-w-0 max-w-[45%] shrink-0 items-baseline gap-1 ${className}`}
+			className={`flex min-w-0 items-baseline gap-1 ${uncapped ? "" : "max-w-[45%] shrink-0"} ${className}`}
 		>
 			<Bot aria-hidden className="size-3 shrink-0 self-center" />
 			<span className="truncate">
@@ -206,7 +245,7 @@ export function Detail({
  *
  * Its own component, so the shared tick re-renders the counter and not the row.
  */
-function ElapsedCounter({
+export function ElapsedCounter({
 	seenAt,
 	separated,
 }: {
@@ -277,17 +316,23 @@ function ToolOutcomeFigure({ run }: { run: ToolRun }) {
  */
 function ToolTime({ run }: { run: ToolRun }) {
 	const live = run.status === "running" || run.status === "background";
-	if (!live) {
-		const durationMs = toolRunDurationMs(run);
-		if (durationMs === undefined || durationMs < 1000) return null;
-		return (
-			<span className="shrink-0 text-th-text-muted">
-				{formatDuration(durationMs)}
-			</span>
-		);
-	}
+	if (!live) return <MeasuredTime durationMs={toolRunDurationMs(run)} />;
 	if (!run.seenAt) return null;
 	return <ElapsedCounter seenAt={run.seenAt} />;
+}
+
+/** A finished run's time; nothing below a second, or when nobody measured it. */
+export function MeasuredTime({
+	durationMs,
+}: {
+	durationMs: number | undefined;
+}) {
+	if (durationMs === undefined || durationMs < 1000) return null;
+	return (
+		<span className="shrink-0 text-th-text-muted">
+			{formatDuration(durationMs)}
+		</span>
+	);
 }
 
 /**
@@ -318,6 +363,8 @@ interface Props {
 	 * (docs/tool-call-ui.md#line-1-the-agent-then-what-it-was-asked).
 	 */
 	agent?: boolean;
+	/** The agent's title is not capped: the row has no detail after it. */
+	titleUncapped?: boolean;
 	/** A short label after the title, such as an MCP server. */
 	chip?: string;
 	/**
@@ -381,6 +428,11 @@ interface RowButtonProps {
 	 */
 	noLead?: boolean;
 	/**
+	 * As tall as a two-line row on either pointer, for a row that takes the
+	 * place of one.
+	 */
+	tall?: boolean;
+	/**
 	 * `data-*` attributes for the button, for a caller that finds it again by
 	 * one: an opener of a subagent's transcript (`SUBAGENT_OPENER_ATTR`).
 	 */
@@ -393,8 +445,10 @@ interface RowButtonProps {
 // floor, two fill it. The floor is restated as `--row-height` in
 // src/index.css, for what stacks under a pinned bar; it stays spelled out here
 // because this is what the touch-target scan reads.
-const ROW_BOX =
-	"flex min-h-9 w-full flex-col justify-center px-2 py-1.5 text-left pointer-coarse:min-h-11 sm:px-2.5";
+const ROW_LAYOUT =
+	"flex w-full flex-col justify-center px-2 py-1.5 text-left sm:px-2.5";
+const ROW_BOX = `min-h-9 pointer-coarse:min-h-11 ${ROW_LAYOUT}`;
+const TALL_ROW_BOX = `min-h-11 ${ROW_LAYOUT}`;
 
 /** The two columns inside the box; see the file comment. */
 function RowColumns({
@@ -432,6 +486,7 @@ export function RowButton({
 	controls,
 	label,
 	noLead,
+	tall,
 	data,
 	children,
 }: RowButtonProps) {
@@ -455,7 +510,7 @@ export function RowButton({
 			// redden, and the body under it stays neutral, since a failed subagent
 			// opens a whole report there. The ring is inset because the list clips
 			// whatever is drawn outside a row.
-			className={`${ROW_BOX} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset ${error ? "bg-th-error/10 hover:bg-th-error/15" : "hover:bg-th-overlay-hover"}`}
+			className={`${tall ? TALL_ROW_BOX : ROW_BOX} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-th-accent focus-visible:ring-inset ${error ? "bg-th-error/10 hover:bg-th-error/15" : "hover:bg-th-overlay-hover"}`}
 		>
 			<RowColumns
 				lead={
@@ -482,13 +537,15 @@ export function RowButton({
  */
 export function StaticRow({
 	glyph,
+	error,
 	children,
 }: {
 	glyph: ReactNode;
+	error?: boolean;
 	children: ReactNode;
 }) {
 	return (
-		<div className={ROW_BOX}>
+		<div className={`${ROW_BOX} ${error ? "bg-th-error/10" : ""}`}>
 			<RowColumns lead={NO_CHEVRON} glyph={glyph}>
 				{children}
 			</RowColumns>
@@ -525,6 +582,7 @@ type FirstLineProps = Pick<
 	Props,
 	| "title"
 	| "agent"
+	| "titleUncapped"
 	| "chip"
 	| "background"
 	| "afterStop"
@@ -543,6 +601,7 @@ type FirstLineProps = Pick<
 export function ToolRowFirstLine({
 	title,
 	agent,
+	titleUncapped,
 	chip,
 	background,
 	afterStop,
@@ -560,6 +619,7 @@ export function ToolRowFirstLine({
 					// What the mark says to the eye; a row already titled
 					// `Subagent` would say it twice.
 					spoken={title !== SUBAGENT_TITLE ? "Subagent " : undefined}
+					uncapped={titleUncapped}
 					className="text-th-accent"
 				/>
 			) : (

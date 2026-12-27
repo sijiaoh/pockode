@@ -11,9 +11,10 @@ import {
 	backgroundTaskRuns,
 	currentPlan,
 	overviewMessageId,
+	phasesByLaunch,
 	planLineWords,
 	statusLineLabel,
-	topLevelAgentRuns,
+	topLevelAgentParts,
 } from "./turnOverview";
 
 const call = (
@@ -57,7 +58,20 @@ const user = (id: string): Message => ({
 
 const ids = (runs: readonly ToolRun[]) => runs.map((run) => run.id);
 
-describe("topLevelAgentRuns", () => {
+const phase = (launchId: string, index: number): ContentPart => ({
+	type: "workflow_phase",
+	id: `part-${launchId}-${index}`,
+	phase: {
+		launchId,
+		index,
+		workflow: "review",
+		agents: [{ index: 1, label: "a", state: "running" }],
+	},
+});
+
+const partIds = (parts: readonly ContentPart[]) => parts.map((part) => part.id);
+
+describe("topLevelAgentParts", () => {
 	it("takes a reply's own subagent calls, in transcript order, of any status", () => {
 		const messages = [
 			reply("m1", [
@@ -70,7 +84,11 @@ describe("topLevelAgentRuns", () => {
 				call("c", "running", { name: "Task" }),
 			]),
 		];
-		expect(ids(topLevelAgentRuns(messages))).toEqual(["a", "b", "c"]);
+		expect(partIds(topLevelAgentParts(messages))).toEqual([
+			"part-a",
+			"part-b",
+			"part-c",
+		]);
 	});
 
 	// A subagent's own subagent is one step of its parent's, whether it is
@@ -82,7 +100,29 @@ describe("topLevelAgentRuns", () => {
 				call("flat", "running", { parentToolUseId: "elsewhere" }),
 			]),
 		];
-		expect(ids(topLevelAgentRuns(messages))).toEqual(["outer"]);
+		expect(partIds(topLevelAgentParts(messages))).toEqual(["part-outer"]);
+	});
+
+	it("takes a workflow's phases where their cards are, but not a subagent's", () => {
+		const messages = [
+			reply("m", [
+				call("wf", "background", { name: "Workflow" }),
+				phase("wf", 1),
+				call("a", "running", { children: [phase("inner", 1)] }),
+				phase("wf", 2),
+			]),
+		];
+		expect(partIds(topLevelAgentParts(messages))).toEqual([
+			"part-wf-1",
+			"part-a",
+			"part-wf-2",
+		]);
+		expect(
+			[...phasesByLaunch(messages)].map(([id, p]) => [id, p.length]),
+		).toEqual([
+			["wf", 2],
+			["inner", 1],
+		]);
 	});
 });
 

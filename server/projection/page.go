@@ -95,19 +95,20 @@ type PageItem struct {
 	// the item cuts through.
 	LastSeq session.HistorySeq `json:"last_seq,omitempty"`
 
-	Message       *MessageItem     `json:"message,omitempty"`
-	Text          *TextItem        `json:"text,omitempty"`
-	Thinking      *ThinkingItem    `json:"thinking,omitempty"`
-	Tool          *ToolItem        `json:"tool,omitempty"`
-	Question      *Question        `json:"question,omitempty"`
-	Plan          *PlanItem        `json:"plan,omitempty"`
-	Read          *ReadItem        `json:"read,omitempty"`
-	PeerMessage   *PeerMessageItem `json:"peer_message,omitempty"`
-	System        *NoteItem        `json:"system,omitempty"`
-	Warning       *WarningItem     `json:"warning,omitempty"`
-	Error         *ErrorItem       `json:"error,omitempty"`
-	Raw           *NoteItem        `json:"raw,omitempty"`
-	CommandOutput *NoteItem        `json:"command_output,omitempty"`
+	Message       *MessageItem       `json:"message,omitempty"`
+	Text          *TextItem          `json:"text,omitempty"`
+	Thinking      *ThinkingItem      `json:"thinking,omitempty"`
+	Tool          *ToolItem          `json:"tool,omitempty"`
+	Question      *Question          `json:"question,omitempty"`
+	Plan          *PlanItem          `json:"plan,omitempty"`
+	WorkflowPhase *WorkflowPhaseItem `json:"workflow_phase,omitempty"`
+	Read          *ReadItem          `json:"read,omitempty"`
+	PeerMessage   *PeerMessageItem   `json:"peer_message,omitempty"`
+	System        *NoteItem          `json:"system,omitempty"`
+	Warning       *WarningItem       `json:"warning,omitempty"`
+	Error         *ErrorItem         `json:"error,omitempty"`
+	Raw           *NoteItem          `json:"raw,omitempty"`
+	CommandOutput *NoteItem          `json:"command_output,omitempty"`
 }
 
 // MessageItem is a message sent to the agent (agent.MessageRecord), its
@@ -180,6 +181,27 @@ type PlanItem struct {
 	// history (a fork cut it off); a plan on a call that is rides on its item.
 	ToolUseID       string `json:"tool_use_id,omitempty"`
 	ParentToolUseID string `json:"parent_tool_use_id,omitempty"`
+}
+
+// WorkflowPhaseItem is one phase of a workflow run and its agents, as recorded
+// (WorkflowPhase). Once the launching call has settled, every agent has a state
+// and none is queued or running. Until then an agent here is only as new as the
+// phase's newest record, which may be no more than its name: where the call's
+// live stream (rpc.ToolStream.WorkflowProgress) holds an agent of the same
+// index, that is how it stands, and an agent of this phase that only the stream
+// holds is one more of it.
+type WorkflowPhaseItem struct {
+	// ToolUseID is the call that launched the run, which with Phase names the
+	// phase. That call may be on an older page.
+	ToolUseID string `json:"tool_use_id"`
+	// Phase is the phase's index in the run; absent for the agents outside any
+	// phase.
+	Phase int `json:"phase,omitempty"`
+	// Title is the phase's.
+	Title string `json:"title,omitempty"`
+	// Workflow is the workflow's name.
+	Workflow string                `json:"workflow,omitempty"`
+	Agents   []agent.WorkflowAgent `json:"agents,omitempty"`
 }
 
 // ReadItem is a read point: the agent picked up the message MessageID names.
@@ -428,6 +450,15 @@ func (p *Projection) entryItem(i int, withChildren bool) PageItem {
 	case KindPlan:
 		r := e.record.(agent.PlanRecord)
 		out.Plan = planItem(r, r.ToolUseID)
+	case KindWorkflowPhase:
+		phase := p.state.WorkflowPhases[e.ref]
+		out.WorkflowPhase = &WorkflowPhaseItem{
+			ToolUseID: phase.ToolUseID,
+			Phase:     phase.Phase,
+			Title:     phase.Title,
+			Workflow:  phase.Workflow,
+			Agents:    phase.Agents,
+		}
 	case KindRead:
 		r := e.record.(agent.MessageIngestedRecord)
 		out.Read = &ReadItem{MessageID: r.MessageID, ObservedAt: r.ObservedAt}

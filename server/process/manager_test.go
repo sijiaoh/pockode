@@ -598,10 +598,12 @@ func TestProcess_OnlyContentEndsABackgroundWait(t *testing.T) {
 	// recorded frame behind it, history reaching 2 means both have been reduced.
 	sess.emit(t, agent.ToolActivityEvent{ToolUseID: "call-1", Activity: "still building"})
 	sess.emit(t, agent.SystemEvent{Content: "background_tasks_changed"})
+	// A phase of a workflow starting is the background work going on.
+	sess.emit(t, agent.WorkflowPhaseEvent{ToolUseID: "call-1", Phase: 1})
 	// And the task's outcome itself: Pockode's record of the work ending, which
 	// the CLI hands over before the model has said anything about it.
 	sess.emit(t, agent.ToolResultEvent{ToolUseID: "call-1", Subtype: agent.ToolResultBackgroundResult})
-	waitForHistory(t, store, "sess-1", 4) // the turn_started, the park, the system frame and the result
+	waitForHistory(t, store, "sess-1", 5) // the turn_started, the park, the system frame, the phase and the result
 	if hold := holdOf(proc); hold != session.LeaseBackground {
 		t.Fatalf("hold = %q, want the wait to still be on — none of these is the CLI resuming", hold)
 	}

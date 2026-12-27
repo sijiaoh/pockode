@@ -369,7 +369,9 @@ record for one to name.
 `AwaitsUserInput` and `IndicatesAgentActivity` are not complements. `warning`,
 `request_cancelled` and `process_ended` are neither: they can reach the process
 with no turn in flight — Codex emits a warning at startup when a restarted session
-cannot recover its thread.
+cannot recover its thread. Nor is `workflow_phase`, which reports on work in the
+background and says nothing of the turn
+([agent-event.md](../agent-event.md#workflow-phase)).
 
 There used to be a sharp asymmetry here: an event wrongly counted as activity
 left a session marked `running` forever, which everything downstream read as "the
@@ -657,7 +659,8 @@ repair would write at the next start anyway ([Restart Repair](#restart-repair)).
 A cut between turns gets nothing.
 
 Events the cut left half of go the other way — `agent.TruncateHistory` drops a
-tool call whose result fell after the anchor, and a permission request or a
+tool call whose result fell after the anchor (with the phase records of the
+workflow run it launched), and a permission request or a
 legacy `ask_user_question` whose answer did. Extending the cut forward to the
 answer instead would copy back part of the very turn the user forked away from.
 Only an event with an ID to pair on can dangle; one without could not have been
@@ -964,7 +967,9 @@ successful Pockode work tool call acted on — `{id, type, title}` as of the cal
 and no status — stamped the same way, by `process.workCalls`
 ([tool-call-model.md](../tool-call-model.md#a-call-on-pockodes-own-work)). `Activity` and
 `OutputDelta` belong to `tool_activity`, a live event that is broadcast and never
-stored (`ToolActivityLiveEvent`).
+stored (`ToolActivityLiveEvent`), as do `SubagentProgress` and
+`WorkflowProgress`. A `workflow_phase` record is one phase of a workflow run and
+its agents ([Workflow Runs](#workflow-runs)).
 
 A `thinking` record keeps its text in `Content`, beside `FullReasoning` and
 `Redacted`, and its `DurationMs` is the one Pockode measured rather than one a CLI
@@ -2778,7 +2783,7 @@ doing, and how backgrounded work ended. Measured on claude 2.1.263:
 | Subtype | Payload | Read as |
 |---|---|---|
 | `task_started` | `task_id`, `tool_use_id`, `description`, `subagent_type`, `is_backgrounded`, `spawn_depth`, `task_type`, `workflow_name`, `prompt`, `skip_transcript`, `ambient`, `owned_by_subagent` (seen on 2.1.357) | registers the task: the `task_id` → `tool_use_id` join, and whether this call's own result will be a placeholder |
-| `task_progress` | `task_id`, `tool_use_id`, `summary`, `description`, `last_tool_name`, `usage{total_tokens, tool_uses, duration_ms}` | a `ToolActivityEvent` on that call; on a subagent's task, `usage` and `last_tool_name` are its `Subagent` progress |
+| `task_progress` | `task_id`, `tool_use_id`, `summary`, `description`, `last_tool_name`, `usage{total_tokens, tool_uses, duration_ms}` | a `ToolActivityEvent` on that call; on a subagent's task, `usage` and `last_tool_name` are its `Subagent` progress; a workflow run's is read [on its own terms](#workflow-runs) |
 | `task_updated` | `task_id`, `patch{status, description, end_time, total_paused_ms, error, is_backgrounded}` | a field changed; only `is_backgrounded` is read — a status and an end time say the task is over, and the notification says that with the outcome attached and an id to hang it on |
 | `task_notification` | `task_id`, `tool_use_id`, `status` ∈ `completed`/`failed`/`stopped`, `output_file`, `summary`, `usage`, `resource_links` | the outcome, recorded only for a backgrounded call; a subagent's carries its final `usage` into the record's `subagent` |
 | `background_tasks_changed` | `tasks[]` of `{task_id, task_type, description, ambient}` | the live set, above |
@@ -2966,18 +2971,99 @@ Nothing about them has a row, so they are excluded at `task_started`:
 `background_tasks_changed`, so a Stop stops them, and a process dying counts them
 in `lostTasks` beside the workflow.
 
-**Progress is not read yet.** A run's `task_progress` line only repeats its
-description. The adapter forwards it like any other, and the row leaves it out
-([tool-call-ui.md](../tool-call-ui.md#a-workflow-run)). `workflow_progress`, a list
-the run's `task_notification` also carries, is ignored.
+**The agents of a run come from its progress frames**
+(`agent/claude/workflow_progress.go`). Its `task_progress` carries one of:
+
+| Field | Sent | |
+|---|---|---|
+| `workflow_progress` | when an agent is queued, starts or ends, and otherwise at the first activity about 10 s after the last list | every phase and agent of the run |
+| `workflow_agent_tool_calls` | between two lists | `{index, toolCalls}` of the agents that made a call; absolute counts |
+
+A frame with neither says nothing about the agents and erases nothing. The rest
+of the frame is not forwarded: its text only repeats the run's description or an
+agent's label. The run's `task_notification` carries the list once more, with
+`workflow_progress_omitted`, how many entries were cut from it (only 0 has been
+measured). So an agent a list leaves out stays as it was, and one missing from a
+cut final list whose ending is not known is `interrupted` with no
+`ended_with_run`: nothing is claimed about it. A process that dies sends no
+final list, and the notification the CLI sends for that run once the session is
+resumed carries none.
+
+A list has two kinds of entry:
+
+| Entry | Fields |
+|---|---|
+| `workflow_phase` | `index`, `title` |
+| `workflow_agent` | always `index`, `label`, `model`, `state`, `promptPreview`; `phaseIndex` and `phaseTitle` unless it is outside any phase; `agentId` and `startedAt` once it has started; and, as they come to apply, `queuedAt`, `attempt`, `lastProgressAt`, `lastToolName`, `lastToolSummary`, `tokens`, `toolCalls`, `durationMs`, `promptFramed`, `resultPreview`, `error`, `endedWithRun`, `cached` |
+
+- **`index` is the agent's name**, unique in the run and there from the first
+  list. `agentId` is not: a queued agent has none.
+- **A listed phase has not necessarily started.** Every phase the script declares
+  is listed from the first frame; one has started when an agent has its
+  `phaseIndex`. A phase entered again keeps its index, an undeclared one is
+  appended when first used, and a child `workflow()` is one phase, `▸ <name>`,
+  whose own phases are not shown.
+- **`state` is `start`, `progress`, `done` or `error`.** `start` with no
+  `startedAt` is queued, and an agent still queued when its run is stopped stays
+  so in the final list.
+- **An agent a resumed run reuses** is `done` and `cached`, with no tokens, calls
+  or duration.
+- **Every list repeats every agent**, at 0.5 to 1.2 KB each, and agents changing
+  together send lists as little as 20 ms apart. That is why only the changed ones
+  leave the adapter, and why the chat watcher paces them
+  ([subscription-system.md](subscription-system.md#chat-delivery)).
+- Never seen: an `attempt` above 1, and a run of more than 40 agents.
+
+**An agent's whole work is in its transcript**,
+`<transcript_dir>/agent-<agentId>.jsonl`, which the CLI writes as the agent goes.
+Pockode does not read these files, and keeps no `agentId`: `WorkflowAgent` does
+not carry one, so a record cannot lead to the file. Beside each is
+`agent-<agentId>.meta.json`, whose `description` is the agent's `label` and
+`workflowPhase` its phase's title. A resumed run has the run id of the one it
+resumes and so writes to the same directory, where a cached agent keeps the
+`agentId` it ran under. The directory can also hold transcripts that the resumed
+run's list does not name: in the one resumed run looked at there were two, with
+the labels of agents it did list, so probably earlier tries of agents it ran
+again.
+
+What is read of a list becomes `agent.WorkflowAgent`, by the agent's `index` in
+the run. A list names an agent's current tool, a count does not, so `tool_name`
+is present only while the last list's `toolCalls` equals the newest count. An
+agent the CLI reports as an `error` with `endedWithRun` was cut short by its
+run, not failed.
+
+Two things leave the adapter:
+
+- **Live, a `ToolActivityEvent` with `Workflow`** on the launching call: the
+  agents the frame changed.
+- **Recorded, a `WorkflowPhaseEvent`**, keyed by the launching `tool_use_id` and
+  the phase's index. The run id would not do, since a resumed run shares it. One
+  is written when the phase's first agent appears, with names and no states,
+  which gives the phase its place in the transcript. Another is written once all
+  its agents have ended, and at the run's end for each phase whose newest record
+  does not already say how they ended. A script can feed one phase an agent at a
+  time, ending the phase with each, so an "all ended" record waits until the
+  phase has twice the agents of the last one: about log n records of n agents.
+
+**No agent outlives its run.** Ahead of a run's outcome the adapter records how
+each agent ended: by itself, `interrupted` with the run's ending in
+`ended_with_run`, or `not_started`. When the process goes, however it does, the
+same is emitted ahead of `process_ended` (`agent.EmitAtExit`). If nothing could
+be written, because the server itself was killed, the projection settles what is
+left when the launching item settles (`endRun`,
+`server/projection/workflow.go`).
+
+A phase record moves no turn. A run usually outlives the turn that launched it,
+so most phases begin during a background wait, which their records must not end;
+measured, they are filed in the parked turn. One recorded with no turn open goes
+to the end of the newest turn, and opens none.
 
 ### Stream Parsing Implementation
 
 ```go
 // agent/claude/claude.go
 func streamOutput(ctx context.Context, stdout io.Reader, events chan<- agent.AgentEvent, resumeState *claudeResumeStateManager) {
-    scanner := bufio.NewScanner(stdout)
-    scanner.Buffer(make([]byte, 1024*1024), 1024*1024) // 1MB buffer
+    scanner := agent.NewLineScanner(stdout, agent.MaxLineBytes)
 
     for scanner.Scan() {
         line := scanner.Bytes()
@@ -3003,7 +3089,7 @@ func streamOutput(ctx context.Context, stdout io.Reader, events chan<- agent.Age
 ```
 
 **Key Design Points**:
-- **1MB buffer**: Handles large tool outputs
+- **Lines up to `agent.MaxLineBytes` (8 MiB)**: Handles large tool outputs
 - **Single decode**: The envelope is unmarshaled once per line and reused by both the resume observer and `parseLine` (which retains the raw `line` only for events needing a superset struct), avoiding a redundant parse on every high-frequency line
 - **Non-blocking send**: Checks `ctx.Done()` to avoid deadlocks
 - **Graceful degradation**: Returns raw text when JSON parsing fails, no data is discarded
@@ -5675,8 +5761,9 @@ write — so a turn it opened still gets its `turn_started`.
 
 A record says what was true at one moment; what is true *now* of the things
 records talk about — which turns ran and how they ended, where each tool run
-stands, what became of each question, the current plan, which messages a Stop
-discarded and where the agent read the others — is state, and `projection` is
+stands, how the agents of each workflow phase ended, what became of each
+question, the current plan, which messages a Stop discarded and where the agent
+read the others — is state, and `projection` is
 the one place it is derived from records. Before it, each reader replayed the
 records its own way; the server's read-backs now read it instead — the fork's
 unanswered questions and open turn (a fold of the copy alone), the plan seed a
@@ -6287,6 +6374,7 @@ The following conditions send an `ErrorEvent` and end the session:
 | Subprocess lifecycle | `server/agent/process.go`, `server/internal/proctree/` |
 | Claude implementation | `server/agent/claude/claude.go` |
 | Claude background waits | `server/agent/claude/background_tasks.go`, `background_loss.go` |
+| Claude workflow runs | `server/agent/claude/workflow.go` (the launch receipt), `workflow_progress.go` (its agents), `server/agent/workflow.go` (the event and the agent's shape), `server/projection/workflow.go`, `server/watch/chat_streams.go` (pacing), `web/src/lib/workflowPhase.ts`, `web/src/components/Chat/WorkflowPhaseCard.tsx` |
 | Codex implementation | `server/agent/codex/codex.go` (process, JSON-RPC, thread lifecycle), `events.go` (notification mapping), `approval.go` (server requests), `resume.go` (`codex_resume.json`), `view_image.go` (the image an `imageView` item names), `tool_items.go` (web searches, image generations, sleeps, agent calls, dynamic tools) |
 | Thinking | `server/agent/claude/thinking.go` (the `--thinking-display` gate, `thinkingClock`), `server/agent/codex/reasoning.go` |
 | Content blocks and attachments | `server/agent/content.go` (block shapes), `server/agent/claude/tool_result.go` (Claude's blocks), `server/attachments/attachments.go` (per-session store), `server/ws/rpc_attachment.go` (`attachment.get`), `server/filetransfer/raw.go` (an image's bytes, `AttachmentImagePath`), `web/src/lib/contentBlocks.ts`, `web/src/components/Chat/AttachmentStrip.tsx` |

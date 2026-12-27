@@ -10,6 +10,7 @@ import type {
 	PeerMessageItem,
 	QuestionItem,
 	ToolItem,
+	WorkflowPhaseItem,
 } from "../types/chatItems";
 
 /**
@@ -160,6 +161,20 @@ export function codexPlan(
 	steps: { text: string; status: "pending" | "in_progress" | "completed" }[],
 ): PageItem {
 	return item("plan", { plan: { plan_id: `plan-${counter + 1}`, steps } });
+}
+
+/** A phase of the workflow run call `launchId` started. */
+export function workflowPhase(
+	launchId: string,
+	fields: Partial<WorkflowPhaseItem> = {},
+): PageItem {
+	return item("workflow_phase", {
+		workflow_phase: {
+			tool_use_id: launchId,
+			workflow: "review-changes",
+			...fields,
+		},
+	});
 }
 
 /** What a turn says about itself; ended and completed unless said otherwise. */

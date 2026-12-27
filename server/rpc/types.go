@@ -1261,6 +1261,10 @@ type ToolStream struct {
 	OutputTruncated bool `json:"output_truncated,omitempty"`
 	// SubagentProgress is how far the subagent the call runs has come.
 	SubagentProgress *agent.SubagentProgress `json:"subagent_progress,omitempty"`
+	// WorkflowProgress is how every agent of the workflow run the call launched
+	// stands. The agents' phases are items of their own
+	// (projection.WorkflowPhaseItem).
+	WorkflowProgress *agent.WorkflowProgress `json:"workflow_progress,omitempty"`
 }
 
 // ChatMessagesHistoryParams asks for the page of the transcript older than one
