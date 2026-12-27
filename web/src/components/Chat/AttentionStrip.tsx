@@ -925,10 +925,11 @@ function WorkflowWait({
 	const progress = phase && phaseProgress(phase);
 	return (
 		// One line that wraps into its own hidden overflow: the phrase goes whole,
-		// and is still read out.
-		<span className="flex h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
+		// and is still read out. The gaps are narrower than the row's so that at
+		// 360px a slightly wider font still leaves a short name whole.
+		<span className="flex h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1 overflow-hidden">
 			<span
-				className={`grid max-w-full grid-flow-col items-baseline gap-1.5 ${phase?.title ? NAME_AND_PHASE : "grid-cols-[auto_minmax(0,max-content)]"}`}
+				className={`grid max-w-full grid-flow-col items-baseline gap-1 ${phase?.title ? NAME_AND_PHASE : "grid-cols-[auto_minmax(0,max-content)]"}`}
 			>
 				<span>Waiting on</span>
 				<span className="truncate text-th-text-secondary">
