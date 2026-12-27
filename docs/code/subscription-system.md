@@ -308,9 +308,14 @@ turn's end the watcher asks the projection which streamed calls are in the
 background, rather than remembering it from updates, since a call can go there
 before anything of the session streamed. Text is kept in buffers that grow by
 amortized appends and a call's output is bounded to its newest megabyte, so a
-long stream of small deltas costs what it carries. A subscription's registration and its copy of the
-streams are taken under one hold of the session map, between two fan-outs, so
-the deltas it is sent continue that copy exactly.
+long stream of small deltas costs what it carries. A workflow run's agents are
+pushed at most once a second (`workflowPushInterval`), holding only those that
+changed since the last push: a run can have a thousand agents, each counting its
+calls, and the client may be a phone. What is waiting goes out early ahead of an
+update holding one of the run's phases, so a record never overtakes the live
+state before it, and ahead of a new subscriber's snapshot. A subscription's
+registration and its copy of the streams are taken under one hold of the session
+map, between two fan-outs, so the deltas it is sent continue that copy exactly.
 
 When a subscriber's queue fills up:
 

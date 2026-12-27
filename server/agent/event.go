@@ -132,6 +132,9 @@ func (e EventType) AwaitsUserInput() bool {
 // A plan is in that gap for the same reason: a Claude plan follows the tool
 // result that already said the turn reached the model, and a Codex one arrives
 // inside a turn that has started, so neither is the CLI coming back.
+//
+// A workflow_phase record is in neither predicate: a run goes on in the
+// background whether or not a turn is open, so it says nothing about one.
 func (e EventType) IndicatesAgentActivity() bool {
 	switch e {
 	case EventTypeSystem, EventTypeToolActivity, EventTypeThinkingDelta, EventTypePlan:
@@ -520,6 +523,10 @@ type ToolActivityEvent struct {
 	// that count it while it runs. A latest value, like Activity: each replaces
 	// the last whole. Nil for every call that is not a subagent's.
 	Subagent *SubagentProgress
+	// Workflow is how the agents of the workflow run this call launched stand:
+	// those that changed since the last event, each whole. Nil for every other
+	// call.
+	Workflow *WorkflowProgress
 }
 
 func (ToolActivityEvent) EventType() EventType { return EventTypeToolActivity }
@@ -531,6 +538,7 @@ func (e ToolActivityEvent) ToLive() ToolActivityLiveEvent {
 		Activity:         e.Activity,
 		OutputDelta:      e.OutputDelta,
 		SubagentProgress: e.Subagent,
+		WorkflowProgress: e.Workflow,
 	}
 }
 

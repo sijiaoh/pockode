@@ -1495,7 +1495,7 @@ describe("ToolCallItem for the remaining tool kinds", () => {
 
 	const stop = (targets: string[], goToCall = vi.fn()) => {
 		render(
-			<ToolJumpContext value={{ reveal: null, goToCall }}>
+			<ToolJumpContext value={{ reveal: null, goToCall, goToPhase: () => {} }}>
 				<StopTargetsContext value={new Set(targets)}>
 					<ToolCallItem
 						run={run({

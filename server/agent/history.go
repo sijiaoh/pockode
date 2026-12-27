@@ -118,6 +118,7 @@ var wireTypes = []Wire{
 	RawRecord{},
 	CommandOutputRecord{},
 	PlanRecord{},
+	WorkflowPhaseRecord{},
 	AskUserQuestionRecord{},
 	QuestionResponseRecord{},
 	TurnStartedRecord{},
@@ -526,6 +527,21 @@ type PlanRecord struct {
 	ProviderMessageID string `json:"provider_message_id,omitempty"`
 }
 
+// WorkflowPhaseRecord is one phase of a workflow run and its agents as they
+// stood when it was written; see WorkflowPhaseEvent.
+type WorkflowPhaseRecord struct {
+	// ToolUseID is the call that launched the run.
+	ToolUseID string `json:"tool_use_id,omitempty"`
+	// Phase is the phase's index in the run; absent for the agents outside any
+	// phase.
+	Phase int `json:"phase,omitempty"`
+	// Title is the phase's.
+	Title string `json:"title,omitempty"`
+	// Workflow is the workflow's name.
+	Workflow string          `json:"workflow,omitempty"`
+	Agents   []WorkflowAgent `json:"agents,omitempty"`
+}
+
 // AskUserQuestionRecord is read, never written: the CLI's own blocking
 // question, from transcripts written before Pockode stopped letting a CLI ask
 // one (see EventTypeAskUserQuestion). It can carry several questions under one
@@ -553,6 +569,8 @@ type ToolActivityLiveEvent struct {
 	OutputDelta string `json:"output_delta,omitempty"`
 	// SubagentProgress: see ToolActivityEvent.Subagent.
 	SubagentProgress *SubagentProgress `json:"subagent_progress,omitempty"`
+	// WorkflowProgress: see ToolActivityEvent.Workflow.
+	WorkflowProgress *WorkflowProgress `json:"workflow_progress,omitempty"`
 }
 
 // ThinkingDeltaLiveEvent says the main agent is thinking right now; see
@@ -584,6 +602,7 @@ func (PermissionResponseRecord) Type() EventType { return EventTypePermissionRes
 func (RawRecord) Type() EventType                { return EventTypeRaw }
 func (CommandOutputRecord) Type() EventType      { return EventTypeCommandOutput }
 func (PlanRecord) Type() EventType               { return EventTypePlan }
+func (WorkflowPhaseRecord) Type() EventType      { return EventTypeWorkflowPhase }
 func (AskUserQuestionRecord) Type() EventType    { return EventTypeAskUserQuestion }
 func (QuestionResponseRecord) Type() EventType   { return EventTypeQuestionResponse }
 func (TurnStartedRecord) Type() EventType        { return EventTypeTurnStarted }
@@ -704,6 +723,11 @@ func (r PlanRecord) MarshalJSON() ([]byte, error) {
 	return marshalWire(r.Type(), fields(r))
 }
 
+func (r WorkflowPhaseRecord) MarshalJSON() ([]byte, error) {
+	type fields WorkflowPhaseRecord
+	return marshalWire(r.Type(), fields(r))
+}
+
 func (r AskUserQuestionRecord) MarshalJSON() ([]byte, error) {
 	type fields AskUserQuestionRecord
 	return marshalWire(r.Type(), fields(r))
@@ -751,6 +775,7 @@ func (PermissionResponseRecord) isWire() {}
 func (RawRecord) isWire()                {}
 func (CommandOutputRecord) isWire()      {}
 func (PlanRecord) isWire()               {}
+func (WorkflowPhaseRecord) isWire()      {}
 func (AskUserQuestionRecord) isWire()    {}
 func (QuestionResponseRecord) isWire()   {}
 func (TurnStartedRecord) isWire()        {}
@@ -779,6 +804,7 @@ func (PermissionResponseRecord) HistoryRecord() {}
 func (RawRecord) HistoryRecord()                {}
 func (CommandOutputRecord) HistoryRecord()      {}
 func (PlanRecord) HistoryRecord()               {}
+func (WorkflowPhaseRecord) HistoryRecord()      {}
 func (AskUserQuestionRecord) HistoryRecord()    {}
 func (QuestionResponseRecord) HistoryRecord()   {}
 func (TurnStartedRecord) HistoryRecord()        {}

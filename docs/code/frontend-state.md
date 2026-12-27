@@ -1076,6 +1076,20 @@ keeps them by `tool_use_id` and the run reads them while it is `running` or
   of the buffer — the full screen viewer — knows where its lines sit in what
   this client has received ([tool-call-ui.md](../tool-call-ui.md#full-screen)).
 
+#### A workflow's phases
+
+A `workflow_phase` part is drawn from two places: its item, and the launching
+call's stream, whose `workflow_progress` holds every agent of the run. While
+that stream lasts an agent in it wins over the item's, and may be one the item
+does not name yet; when it ends, the item is the truth
+([agent-chat.md](../agent-chat.md#history-paging)). `buildTranscript` merges them (`phasePart`),
+so no renderer sees which one an agent came from.
+
+A run can have hundreds of agents and reports every second, so what a delta
+does not name keeps its identity: only the phases with a changed agent are
+rebuilt, the launching call's row is not, and an unchanged agent is the same
+object, which is what its memoized row compares.
+
 #### Times on a run
 
 A run's times are not live state: `startedAt` and `endedAt` are the item's
@@ -1144,7 +1158,8 @@ spawning call a fork cut off.
 Some facts are the whole transcript's and are read by several components:
 the resumed subagents (`liveResumes`), the stop targets that are loaded
 (`loadedStopTargets`), the top-level agents and the current plan
-(`topLevelAgentRuns`, `currentPlan`), and a run found by its id
+(`topLevelAgentParts`, `currentPlan`), a workflow run's phases by the call that
+launched it (`phasesByLaunch`), and a run found by its id
 (`findLoadedRun`). Each streamed record hands over a new transcript array, and
 the list, the status line, the attention strip and an open subagent transcript
 all ask for these facts again in the same commit. On a 300-turn session that

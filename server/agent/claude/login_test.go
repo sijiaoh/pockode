@@ -49,6 +49,9 @@ const (
 	// instead of its answer; with no result frame in it, it then fails as a
 	// CLI that crashed.
 	fakeOneShotOutputEnv = "POCKODE_TEST_FAKE_CLAUDE_ONESHOT"
+	// fakeSessionOutputEnv, when set, is what a fakeSession session prints as it
+	// starts.
+	fakeSessionOutputEnv = "POCKODE_TEST_FAKE_CLAUDE_SESSION"
 )
 
 const (
@@ -84,6 +87,7 @@ func runFakeClaude(role string, args []string) {
 		fmt.Println(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`)
 		os.Exit(0)
 	case role == fakeSession:
+		fmt.Print(os.Getenv(fakeSessionOutputEnv))
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
 	case slices.Equal(args, []string{"auth", "logout"}):

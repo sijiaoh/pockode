@@ -44,7 +44,7 @@ import {
 	isTurnOpen,
 	openTurnReplyIds,
 	overviewMessageId,
-	topLevelAgentRuns,
+	topLevelAgentParts,
 } from "../lib/turnOverview";
 import {
 	answerPageRequest,
@@ -355,7 +355,8 @@ function derivations(source: Message[], liveAgentId: string) {
 			() => liveResumes(messages),
 		"loadedStopTargets (MessageList)": () => loadedStopTargets(messages),
 		"discardedMessages (MessageList)": () => discardedMessages(messages),
-		"topLevelAgentRuns (useAgentsOverview)": () => topLevelAgentRuns(messages),
+		"topLevelAgentParts (useAgentsOverview)": () =>
+			topLevelAgentParts(messages),
 		"currentPlan (useTurnOverview)": () => currentPlan(messages, turnOpen),
 		"backgroundTaskRuns (AttentionStrip, background only)": () =>
 			backgroundTaskRuns(messages),
@@ -407,7 +408,7 @@ const WATCHED = [
 	"liveResumes",
 	"loadedStopTargets",
 	"discardedMessages",
-	"topLevelAgentRuns",
+	"topLevelAgentParts",
 	"currentPlan",
 	"openTurnReplyIds",
 	"overviewMessageId",

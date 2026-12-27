@@ -123,8 +123,9 @@ type SessionForker interface {
 
 // TruncateHistory returns the history records up to and including keepThrough,
 // dropping those the cut left dangling: a tool call whose result came after the
-// fork point, and a permission or question prompt whose answer did. keepThrough
-// must be a valid index into records.
+// fork point, with what was recorded of the workflow run it launched, and a
+// permission or question prompt whose answer did. keepThrough must be a valid
+// index into records.
 //
 // Dropping is the only option that keeps the transcript honest. Keeping a
 // dangling call would show a tool that never returns, and would hand the next
@@ -191,6 +192,11 @@ func danglesAfterCut(rec Record, index int, settledTools map[string]int, settled
 			// and dropping the record leaves the row as it was before it.
 			return !settled || last < index
 		}
+		return !settled
+	case WorkflowPhaseRecord:
+		// Goes with the call that launched the run, which has a result as soon
+		// as it is launched.
+		_, settled := settledTools[rec.ToolUseID]
 		return !settled
 	case PermissionRequestRecord:
 		return requestDangles(rec.RequestID, settledRequests)

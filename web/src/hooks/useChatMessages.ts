@@ -67,6 +67,7 @@ import type {
 	UserMessage,
 } from "../types/message";
 import type { AgentType } from "../types/settings";
+import type * as Wire from "../types/wire.generated";
 import { toAnswerParams } from "../utils/answerRecords";
 import { isTypedByUser } from "../utils/messageSource";
 import { invokesPockodeSkill } from "../utils/pockodeCommand";
@@ -239,6 +240,16 @@ type ToolDelta = NonNullable<ChatDelta["tool"]>;
  */
 const MAX_PENDING_OUTPUT = 64 * 1024;
 
+/** One entry per agent, so a tab hidden for hours holds no more than the run has. */
+function mergeWorkflowProgress(
+	held: Wire.WorkflowProgress | undefined,
+	delta: Wire.WorkflowProgress,
+): Wire.WorkflowProgress {
+	const agents = new Map(held?.agents?.map((a) => [a.index, a]));
+	for (const agent of delta.agents ?? []) agents.set(agent.index, agent);
+	return { agents: [...agents.values()] };
+}
+
 /** Folds a call's delta onto the ones held for the next frame. */
 function mergeToolDelta(
 	pending: Map<string, ToolDelta>,
@@ -255,6 +266,14 @@ function mergeToolDelta(
 		...(delta.activity ? { activity: delta.activity } : {}),
 		...(delta.subagent_progress
 			? { subagent_progress: delta.subagent_progress }
+			: {}),
+		...(delta.workflow_progress
+			? {
+					workflow_progress: mergeWorkflowProgress(
+						held.workflow_progress,
+						delta.workflow_progress,
+					),
+				}
 			: {}),
 		...(output
 			? {

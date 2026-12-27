@@ -26,6 +26,9 @@ const (
 	// KindPlan is a plan record filed on no call in the history: a Codex
 	// plan, which belongs to no run, or one whose call a fork cut dropped.
 	KindPlan ItemKind = "plan"
+	// KindWorkflowPhase is one phase of a workflow run and its agents
+	// (WorkflowPhase), placed where the phase began.
+	KindWorkflowPhase ItemKind = "workflow_phase"
 	// KindRead is a read point: the agent picked up a message sent while its
 	// turn ran (agent.MessageIngestedRecord).
 	KindRead ItemKind = "read"
@@ -41,9 +44,10 @@ const (
 )
 
 // entry is one transcript item as the fold keeps it: where it sits, which
-// records went into it, and what it is. A tool run's or a question's state is
-// the projection's own (State.Items, State.Questions); every other kind is the
-// one record it was made from, which nothing changes after.
+// records went into it, and what it is. A tool run's, a question's or a
+// workflow phase's state is the projection's own (State.Items, State.Questions,
+// State.WorkflowPhases); every other kind is the one record it was made from,
+// which nothing changes after.
 type entry struct {
 	kind ItemKind
 	// pos is the seq of the item's first record, or for a record in no file
@@ -62,10 +66,12 @@ type entry struct {
 	records int
 	// turn is the item's turn, an index in State.Turns; -1 for none.
 	turn int
-	// parent is the subagent call a text, thinking or plan record names.
+	// parent is the subagent call a text, thinking or plan record names, and for
+	// a workflow phase the one that launched the run, if one did.
 	// A tool run's is its Item's.
 	parent string
-	// ref is the item's index in State.Items or State.Questions.
+	// ref is the item's index in State.Items, State.Questions or
+	// State.WorkflowPhases.
 	ref    int
 	record agent.Record
 	// discarded is a message's: a Stop threw it away unread.
@@ -81,10 +87,11 @@ type transcript struct {
 	// children are, by the tool use id a record names as its parent, the
 	// entries naming it, in the order they were filed.
 	children map[string][]int
-	// itemEntry and questionEntry are the entries of State.Items and
-	// State.Questions, by index.
+	// itemEntry, questionEntry and phaseEntry are the entries of State.Items,
+	// State.Questions and State.WorkflowPhases, by index.
 	itemEntry     []int
 	questionEntry []int
+	phaseEntry    []int
 	// messages are the message entries by message id.
 	messages map[string]int
 	// turns indexes State.Turns by turn id.
@@ -179,6 +186,7 @@ func (t transcript) clone() transcript {
 	}
 	c.itemEntry = slices.Clone(t.itemEntry)
 	c.questionEntry = slices.Clone(t.questionEntry)
+	c.phaseEntry = slices.Clone(t.phaseEntry)
 	c.messages = cloneMap(t.messages)
 	c.turns = cloneMap(t.turns)
 	c.turnChanged = slices.Clone(t.turnChanged)

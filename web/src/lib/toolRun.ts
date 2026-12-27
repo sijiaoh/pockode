@@ -279,9 +279,7 @@ const DENIED_BY_YOU_LINE: ToolSecondLine = {
 
 export function toolSecondLine(run: ToolRun): ToolSecondLine | null {
 	if (run.status === "running" || run.status === "background") {
-		// A workflow's progress only repeats its description (measured on claude
-		// 2.1.357), which the first line already has.
-		if (run.activity && run.activity !== run.workflow?.description) {
+		if (run.activity) {
 			return { text: run.activity, mono: false, live: true };
 		}
 		// A reading being taken now is newer than any reading already taken,

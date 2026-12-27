@@ -14,6 +14,7 @@ import type {
 	SubagentProgress,
 	UserMessage,
 } from "../types/message";
+import type * as Wire from "../types/wire.generated";
 import { newPartId } from "./partTree";
 
 /**
@@ -39,6 +40,8 @@ export interface ChatItems {
 	byRequest: Map<string, number>;
 	/** Fetches (`origin_tool_use_id`) by the call they read, in id order. */
 	fetchesOf: Map<string, number[]>;
+	/** Workflow phases by the call that launched the run, in id order. */
+	phasesOf: Map<string, number[]>;
 	/**
 	 * The seq of the oldest loaded item, while older items are still on the
 	 * server: an item older than it is on a page this client never loaded.
@@ -135,6 +138,11 @@ export interface LiveToolStream {
 	/** How many first lines `output` has lost to `MAX_LIVE_OUTPUT_LINES`. */
 	droppedLines?: number;
 	subagentProgress?: SubagentProgress;
+	/**
+	 * The agents of a workflow run by their `index`. The map and each agent are
+	 * replaced when they change, never edited.
+	 */
+	workflowAgents?: ReadonlyMap<number, Wire.WorkflowAgent>;
 }
 
 /** A press on a permission card, or what undid one (`resetPressed`). */
@@ -236,6 +244,7 @@ export function createChatItems(): ChatItems {
 		byToolUse: new Map(),
 		byRequest: new Map(),
 		fetchesOf: new Map(),
+		phasesOf: new Map(),
 		streams: new Map(),
 		pressed: new Map(),
 		echoes: [],
@@ -327,7 +336,23 @@ function removeFrom(list: number[], id: number): void {
 	if (at !== -1) list.splice(at, 1);
 }
 
+/** Files `id` in one of the store's lists by `tool_use_id`, in id order. */
+function fileUnder(
+	lists: Map<string, number[]>,
+	toolUseId: string,
+	id: number,
+): void {
+	let list = lists.get(toolUseId);
+	if (!list) {
+		list = [];
+		lists.set(toolUseId, list);
+	}
+	insertSorted(list, id);
+}
+
 function index(store: ChatItems, node: ItemNode, previous?: PageItem): void {
+	const phase = node.item.workflow_phase;
+	if (phase) fileUnder(store.phasesOf, phase.tool_use_id, node.id);
 	const tool = node.item.tool;
 	const before = previous?.tool;
 	if (
@@ -355,12 +380,7 @@ function index(store: ChatItems, node: ItemNode, previous?: PageItem): void {
 		}
 	}
 	if (tool.origin_tool_use_id) {
-		let list = store.fetchesOf.get(tool.origin_tool_use_id);
-		if (!list) {
-			list = [];
-			store.fetchesOf.set(tool.origin_tool_use_id, list);
-		}
-		insertSorted(list, node.id);
+		fileUnder(store.fetchesOf, tool.origin_tool_use_id, node.id);
 		// The run it is filed under draws it.
 		touch(store, store.byToolUse.get(tool.origin_tool_use_id));
 	}
@@ -454,6 +474,7 @@ export function installNewestPage(
 	store.byToolUse = new Map();
 	store.byRequest = new Map();
 	store.fetchesOf = new Map();
+	store.phasesOf = new Map();
 	store.pressed = new Map();
 	store.missedOlder = undefined;
 	store.throughSeq = page.through_seq;
@@ -538,7 +559,7 @@ export function resumeTranscript(
 	const held = [...store.streams.keys()];
 	setToolStreams(store, streams?.tools);
 	for (const toolUseId of new Set([...held, ...store.streams.keys()])) {
-		touch(store, store.byToolUse.get(toolUseId));
+		touchStreamed(store, toolUseId);
 	}
 }
 
@@ -611,7 +632,7 @@ export function applyUpdate(
 ): void {
 	for (const toolUseId of update.streams_ended?.tools ?? []) {
 		store.streams.delete(toolUseId);
-		touch(store, store.byToolUse.get(toolUseId));
+		touchStreamed(store, toolUseId);
 	}
 	// Already in the page: an update for a record written between the
 	// subscription and the page being cut.
@@ -729,6 +750,12 @@ function claimEcho(store: ChatItems, node: ItemNode): void {
 	store.echoVersion++;
 }
 
+/** Everything drawn from the stream of call `toolUseId`. */
+function touchStreamed(store: ChatItems, toolUseId: string): void {
+	touch(store, store.byToolUse.get(toolUseId));
+	for (const id of store.phasesOf.get(toolUseId) ?? []) touch(store, id);
+}
+
 /** One `chat.delta` for a call in flight. */
 export function applyToolDelta(
 	store: ChatItems,
@@ -739,7 +766,21 @@ export function applyToolDelta(
 		toolUseId,
 		extendStream(store.streams.get(toolUseId), delta),
 	);
-	touch(store, store.byToolUse.get(toolUseId));
+	const agents = delta.workflow_progress?.agents;
+	if (!agents || delta.replace) {
+		touchStreamed(store, toolUseId);
+		return;
+	}
+	// A workflow's agents are drawn in their phases, not on the call's row, and
+	// a run of hundreds reports every second: only the phases it names change.
+	if (delta.activity || delta.output || delta.subagent_progress) {
+		touch(store, store.byToolUse.get(toolUseId));
+	}
+	const changed = new Set(agents.map((agent) => agent.phase ?? 0));
+	for (const id of store.phasesOf.get(toolUseId) ?? []) {
+		const phase = store.nodes.get(id)?.item.workflow_phase?.phase ?? 0;
+		if (changed.has(phase)) touch(store, id);
+	}
 }
 
 function extendStream(
@@ -753,6 +794,13 @@ function extendStream(
 	if (delta.subagent_progress) {
 		const progress = subagentProgress(delta.subagent_progress);
 		if (progress) base.subagentProgress = progress;
+	}
+	if (delta.workflow_progress?.agents) {
+		const agents = new Map(base.workflowAgents);
+		for (const agent of delta.workflow_progress.agents) {
+			agents.set(agent.index, agent);
+		}
+		base.workflowAgents = agents;
 	}
 	if (delta.output) {
 		const combined = (base.output ?? "") + delta.output;

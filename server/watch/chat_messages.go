@@ -149,6 +149,11 @@ func (w *ChatMessagesWatcher) recordWritten(sessionID string, seq session.Histor
 	if errors.Is(err, session.ErrSessionNotFound) {
 		// Nothing will settle what a deleted session was streaming.
 		w.sessionMu.Lock()
+		if st := w.streams[sessionID]; st != nil {
+			for _, t := range st.tools {
+				t.close()
+			}
+		}
 		delete(w.streams, sessionID)
 		w.sessionMu.Unlock()
 		return
@@ -169,6 +174,11 @@ func (w *ChatMessagesWatcher) recordWritten(sessionID string, seq session.Histor
 		for _, sub := range w.sessionToSub[sessionID] {
 			sub.requestResync()
 		}
+	}
+	if recordsWorkflow(update) {
+		// Ahead of the record, so that a phase never appears before the state of
+		// its agents, nor its recorded endings before the live ones.
+		w.pushWorkflows(sessionID)
 	}
 	var ended *streamsEnded
 	if st := w.streams[sessionID]; st != nil {
@@ -311,6 +321,9 @@ func (w *ChatMessagesWatcher) Subscribe(
 
 	sub := newChatSubscriber(id, sessionID, notifier)
 	w.sessionMu.Lock()
+	// The snapshot below holds what is pending too; pushed first, it is not sent
+	// to this subscriber again.
+	w.pushWorkflows(sessionID)
 	if len(w.sessionToSub[sessionID]) == 0 {
 		w.releases[sessionID] = w.projections.Hold(sessionID)
 	}

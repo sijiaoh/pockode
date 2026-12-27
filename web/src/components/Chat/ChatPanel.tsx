@@ -141,6 +141,7 @@ import {
 	openerOrSuccessor,
 	SubagentTranscriptContext,
 } from "./subagentTranscriptContext";
+import type { PhaseTarget } from "./toolJumpContext";
 
 const noop = () => {};
 
@@ -200,7 +201,8 @@ function ComposerErrorBar({
  */
 type PendingJump =
 	| { kind: "request"; requestId: string }
-	| { kind: "call"; toolUseId: string };
+	| { kind: "call"; toolUseId: string }
+	| { kind: "phase"; target: PhaseTarget };
 
 interface Props {
 	/**
@@ -1338,13 +1340,21 @@ function ChatPanel({
 	}, []);
 	// A background task's row is in the chat, under the subagent's transcript
 	// if one is up, which makes way for it as for a card it does not draw.
-	const handleJumpToCall = useCallback((toolUseId: string) => {
+	const jumpIntoChat = useCallback((jump: PendingJump) => {
 		setAnswerPanelOpen(false);
 		setAnswerAnchor(null);
 		transcriptOpenerRef.current = null;
 		setSubagentLevels([]);
-		setPendingJump({ kind: "call", toolUseId });
+		setPendingJump(jump);
 	}, []);
+	const handleJumpToCall = useCallback(
+		(toolUseId: string) => jumpIntoChat({ kind: "call", toolUseId }),
+		[jumpIntoChat],
+	);
+	const handleJumpToPhase = useCallback(
+		(target: PhaseTarget) => jumpIntoChat({ kind: "phase", target }),
+		[jumpIntoChat],
+	);
 	// A background subagent with work to show is opened as its transcript, as
 	// the agents panel's entries are (docs/turn-progress-ui.md#43-the-agents).
 	// No pending jump: nothing lands in the chat, so there is no inert
@@ -1378,6 +1388,8 @@ function ChatPanel({
 			(subagentTranscriptRef.current ?? messageListRef.current)?.jumpToRequest(
 				pendingJump.requestId,
 			);
+		} else if (pendingJump.kind === "phase") {
+			messageListRef.current?.jumpToPhase(pendingJump.target);
 		} else {
 			messageListRef.current?.jumpToCall(pendingJump.toolUseId);
 		}
@@ -1833,6 +1845,7 @@ function ChatPanel({
 							turn={turn}
 							onJumpToRequest={handleJumpToRequest}
 							onJumpToCall={handleJumpToCall}
+							onJumpToPhase={handleJumpToPhase}
 							onOpenTranscript={handleOpenTranscriptFromStrip}
 							messages={messages}
 							onAnswer={handleOpenAnswerPanel}

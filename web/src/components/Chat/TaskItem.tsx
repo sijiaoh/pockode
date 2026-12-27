@@ -1,6 +1,6 @@
 import { ChevronRight, Maximize2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { collectPartsWithin, findToolRunPath } from "../../lib/partTree";
+import { collectPartsWithin, findPartPath } from "../../lib/partTree";
 import {
 	countSteps,
 	hasProcess,
@@ -221,8 +221,8 @@ function TaskItem({ run, depth = 0, renderChild }: Props) {
 	const view = useTranscriptView();
 	// A jump to one of the subagent's steps opens the row and its Process; the
 	// lists inside open their groups themselves, at whatever depth.
-	useRevealRequest((toolUseId) => {
-		if (!findToolRunPath(run.children ?? [], toolUseId)) return;
+	useRevealRequest((isTarget) => {
+		if (!findPartPath(run.children ?? [], isTarget)) return;
 		setExpanded(true);
 		setProcessExpanded(true);
 	});

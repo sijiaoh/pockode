@@ -100,6 +100,7 @@ import { TurnChangesCard } from "./TurnChangesCard";
 import TurnTail, { TurnEnd } from "./TurnTail";
 import { useTranscriptView } from "./transcriptViewContext";
 import { keepClearProps } from "./useTranscriptScroll";
+import { WorkflowPhaseCard } from "./WorkflowPhaseCard";
 import { WorkRefLine } from "./WorkRefLine";
 
 interface SystemItemProps {
@@ -1027,6 +1028,9 @@ function ContentPartBody(props: ContentPartItemProps) {
 	}
 	if (part.type === "thinking") {
 		return <ThinkingItem thoughts={part.thoughts} />;
+	}
+	if (part.type === "workflow_phase") {
+		return <WorkflowPhaseCard phase={part.phase} />;
 	}
 	// A subagent call is a tool run like any other; only its body differs, so
 	// this is a renderer chosen by category rather than a second model.

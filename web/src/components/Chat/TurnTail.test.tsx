@@ -31,7 +31,7 @@ function renderTail(
 	} = {},
 ) {
 	return render(
-		<ToolJumpContext value={{ reveal: null, goToCall }}>
+		<ToolJumpContext value={{ reveal: null, goToCall, goToPhase: () => {} }}>
 			<TurnTailContext
 				value={{
 					...IDLE_TAIL,
@@ -163,7 +163,9 @@ describe("TurnTail", () => {
 		expect(onToggle).toHaveBeenCalledOnce();
 
 		rerender(
-			<ToolJumpContext value={{ reveal: null, goToCall: () => {} }}>
+			<ToolJumpContext
+				value={{ reveal: null, goToCall: () => {}, goToPhase: () => {} }}
+			>
 				<TurnTailContext
 					value={{ ...IDLE_TAIL, phase: "running", ...value(true) }}
 				>
@@ -212,7 +214,11 @@ describe("TurnTail", () => {
 			input: { description: "Find it", subagent_type: "Explore" },
 			status: "running",
 		};
-		const agents = { liveCount: 1, named, entries: [] };
+		const agents = {
+			liveCount: 1,
+			named: { type: "subagent" as const, run: named },
+			entries: [],
+		};
 
 		// The plan moves least: codex switches between working and thinking
 		// around nearly every call.
@@ -263,7 +269,13 @@ describe("TurnTail", () => {
 					},
 				],
 			};
-			renderTail({ agents: { liveCount: 1, named: outer, entries: [] } });
+			renderTail({
+				agents: {
+					liveCount: 1,
+					named: { type: "subagent", run: outer },
+					entries: [],
+				},
+			});
 			expect(statusLine()).toHaveTextContent(
 				/^Working·1·general-purposeRead README first line$/,
 			);

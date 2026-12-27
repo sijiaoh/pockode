@@ -18,6 +18,7 @@ import {
 	turn,
 	update,
 	warning,
+	workflowPhase,
 } from "../test/chatItemsFixture";
 import type { ChatPage, ChatTurn } from "../types/chatItems";
 import type {
@@ -38,6 +39,7 @@ import {
 	forgetResume,
 	installNewestPage,
 	pressAnswer,
+	resumeTranscript,
 	sentEcho,
 	takeBackEcho,
 } from "./chatItems";
@@ -658,6 +660,201 @@ describe("ChatItems", () => {
 			{ status: "background", workflow: named },
 			{ status: "error", workflow: named, result: "boom" },
 		]);
+	});
+
+	describe("a workflow's phases", () => {
+		const launch = "tu-wf";
+
+		function running() {
+			const call = tool(
+				"Workflow",
+				{},
+				{ tool_use_id: launch, status: "background", backgrounded: true },
+			);
+			const find = workflowPhase(launch, {
+				phase: 1,
+				title: "Find",
+				agents: [{ index: 1, label: "find", phase: 1 }],
+			});
+			const verify = workflowPhase(launch, {
+				phase: 2,
+				title: "Verify",
+				agents: [{ index: 2, label: "v1", phase: 2 }],
+			});
+			const t = turn({ ended: false }, msg("go"), call, find, verify);
+			const { store, build } = load(page([t]));
+			const phases = () =>
+				assistants(build()).flatMap((m) =>
+					m.parts.flatMap((part) =>
+						part.type === "workflow_phase" ? [part.phase] : [],
+					),
+				);
+			return { store, build, phases, verify, turnId: t.turn?.turn_id };
+		}
+
+		it("draws each agent as the launching call's stream has it, one the item does not name included", () => {
+			const { store, phases } = running();
+			expect(phases().map((p) => p.agents)).toEqual([
+				[{ index: 1, label: "find" }],
+				[{ index: 2, label: "v1" }],
+			]);
+			applyToolDelta(store, launch, {
+				workflow_progress: {
+					agents: [
+						{ index: 3, label: "v2", phase: 2, state: "queued" },
+						{ index: 2, label: "v1", phase: 2, state: "running", tool_uses: 1 },
+					],
+				},
+			});
+			expect(phases()).toMatchObject([
+				{ title: "Find", agents: [{ index: 1 }] },
+				{
+					title: "Verify",
+					workflow: "review-changes",
+					agents: [
+						{ index: 2, state: "running", toolUses: 1 },
+						{ index: 3, state: "queued" },
+					],
+				},
+			]);
+		});
+
+		it("rebuilds only the phase and the agents a delta names", () => {
+			const { store, build, phases } = running();
+			applyToolDelta(store, launch, {
+				workflow_progress: {
+					agents: [
+						{ index: 2, label: "v1", phase: 2, state: "running" },
+						{ index: 3, label: "v2", phase: 2, state: "queued" },
+					],
+				},
+			});
+			const before = phases();
+			const [callBefore] = assistants(build())[0].parts;
+			// Whole, as it arrives: it names the call beside the agents.
+			const delta = {
+				tool_use_id: launch,
+				workflow_progress: {
+					agents: [
+						{ index: 3, label: "v2", phase: 2, state: "running" as const },
+					],
+				},
+			};
+			applyToolDelta(store, launch, delta);
+			const after = phases();
+			expect(after[0]).toBe(before[0]);
+			expect(after[1].agents[0]).toBe(before[1].agents[0]);
+			expect(after[1].agents[1].state).toBe("running");
+			expect(assistants(build())[0].parts[0]).toBe(callBefore);
+		});
+
+		it("takes the item's word once the stream has ended", () => {
+			const { store, phases, verify, turnId } = running();
+			applyToolDelta(store, launch, {
+				workflow_progress: {
+					agents: [{ index: 2, label: "v1", phase: 2, state: "running" }],
+				},
+			});
+			applyUpdate(
+				store,
+				update({
+					items: [
+						changed(verify, {
+							workflow_phase: {
+								tool_use_id: launch,
+								phase: 2,
+								title: "Verify",
+								agents: [
+									{
+										index: 2,
+										label: "v1",
+										phase: 2,
+										state: "interrupted",
+										ended_with_run: "stopped",
+									},
+								],
+							},
+						}),
+					],
+					turnId,
+					streams_ended: { tools: [launch] },
+				}),
+				new Date(),
+			);
+			expect(phases()[1].agents).toEqual([
+				{
+					index: 2,
+					label: "v1",
+					state: "interrupted",
+					endedWithRun: "stopped",
+				},
+			]);
+		});
+
+		it("continues from the streams a reconnect brings", () => {
+			const { store, phases } = running();
+			phases();
+			resumeTranscript(
+				store,
+				{ items: [] },
+				{
+					tools: {
+						[launch]: {
+							workflow_progress: {
+								agents: [{ index: 1, label: "find", phase: 1, state: "done" }],
+							},
+						},
+					},
+				},
+				undefined,
+				new Date(),
+				undefined,
+			);
+			expect(phases()[0].agents).toMatchObject([{ state: "done" }]);
+		});
+
+		it("counts a running agent from its start, on this client's clock", () => {
+			const store = createChatItems();
+			const p = page([
+				turn(
+					{ ended: false },
+					workflowPhase(launch, { agents: [{ index: 1, label: "a" }] }),
+				),
+			]);
+			installNewestPage(
+				store,
+				p,
+				{
+					tools: {
+						[launch]: {
+							workflow_progress: {
+								agents: [
+									{
+										index: 1,
+										label: "a",
+										state: "running",
+										started_at: "2026-01-01T00:00:00Z",
+									},
+								],
+							},
+						},
+					},
+				},
+				// The server's clock is an hour behind this client's.
+				{
+					serverTime: Date.parse("2026-01-01T00:00:30Z"),
+					receivedAt: Date.parse("2026-01-01T01:00:30Z"),
+				},
+			);
+			const messages = buildTranscript(store, createTranscriptCache(), {
+				live: true,
+			});
+			expect(assistants(messages)[0].parts).toMatchObject([
+				{
+					phase: { agents: [{ seenAt: new Date("2026-01-01T01:00:00Z") }] },
+				},
+			]);
+		});
 	});
 
 	it("moves a call under the subagent call that arrives after it", () => {

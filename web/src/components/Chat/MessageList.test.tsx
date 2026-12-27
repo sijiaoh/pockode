@@ -514,6 +514,56 @@ describe("the jump the attention strip borrows", () => {
 		expect(row?.querySelector("button")).toHaveFocus();
 	});
 
+	it("opens the subagent that hides a workflow's phase to jump to its agent", () => {
+		const ref = createRef<MessageListHandle>();
+		render(
+			<MessageList
+				ref={ref}
+				sessionId="session-1"
+				messages={[
+					{
+						id: "m1",
+						role: "assistant",
+						status: "streaming",
+						createdAt: new Date(),
+						parts: [
+							{
+								type: "tool_call",
+								id: "part-a",
+								tool: {
+									id: "a",
+									name: "Agent",
+									input: { description: "Review" },
+									status: "success",
+									children: [
+										{
+											type: "workflow_phase",
+											id: "part-p",
+											phase: {
+												launchId: "wf",
+												index: 1,
+												title: "Scan",
+												workflow: "review",
+												agents: [{ index: 3, label: "scan", state: "running" }],
+											},
+										},
+									],
+								},
+							},
+						],
+					},
+				]}
+			/>,
+		);
+		expect(screen.queryByText("scan")).not.toBeInTheDocument();
+
+		act(() => ref.current?.jumpToPhase({ phaseKey: "wf:1", agent: 3 }));
+
+		const row = document.querySelector('[data-workflow-agent="3"]');
+		expect(row).toHaveClass("jump-highlight");
+		expect(row).toHaveFocus();
+	});
+
 	it("moves the highlight rather than leaving it on the previous target", () => {
 		const ref = createRef<MessageListHandle>();
 		render(

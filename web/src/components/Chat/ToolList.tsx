@@ -5,7 +5,7 @@ import {
 	useMemo,
 	useState,
 } from "react";
-import { findToolRunPath, oldestPart, partBlocks } from "../../lib/partTree";
+import { findPartPath, oldestPart, partBlocks } from "../../lib/partTree";
 import { resumedRun, stepWindowLines } from "../../lib/subagentRun";
 import { rowEntries } from "../../lib/toolGroups";
 import { isTaskTool } from "../../lib/toolSummary";
@@ -129,10 +129,10 @@ function RowList<T extends Item>({
 
 	// A jump to a row folded into a group opens the group, as the user's tap
 	// on its summary would; a subagent row in it opens its own Process.
-	useRevealRequest((toolUseId) => {
+	useRevealRequest((isTarget) => {
 		for (const entry of rowEntries(items)) {
 			if (entry.kind !== "item" || entry.group === undefined) continue;
-			if (!findToolRunPath([entry.item.part], toolUseId)) continue;
+			if (!findPartPath([entry.item.part], isTarget)) continue;
 			const key = entry.group;
 			setOpenGroups((current) => new Set(current).add(key));
 			return;

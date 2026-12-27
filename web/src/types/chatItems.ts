@@ -46,6 +46,7 @@ export type ItemKind =
 	| "tool"
 	| "question"
 	| "plan"
+	| "workflow_phase"
 	| "read"
 	| "peer_message"
 	| "system"
@@ -128,6 +129,23 @@ export interface PlanItem {
 	plan_id?: string;
 	tool_use_id?: string;
 	parent_tool_use_id?: string;
+}
+
+/**
+ * `projection.WorkflowPhaseItem`: one phase of a workflow run, named by the
+ * launching call and the phase's index.
+ *
+ * While that call has a live stream, an agent in its `workflow_progress` wins
+ * over the one of the same index here, and may be one this item does not hold.
+ * With no `state`, only the agent's name is known.
+ */
+export interface WorkflowPhaseItem {
+	tool_use_id: string;
+	/** Absent for the agents outside any phase. */
+	phase?: number;
+	title?: string;
+	workflow?: string;
+	agents?: Wire.WorkflowAgent[];
 }
 
 export interface ToolItem {
@@ -217,6 +235,7 @@ export interface PageItem {
 	tool?: ToolItem;
 	question?: QuestionItem;
 	plan?: PlanItem;
+	workflow_phase?: WorkflowPhaseItem;
 	read?: ReadItem;
 	peer_message?: PeerMessageItem;
 	system?: NoteItem;
@@ -249,6 +268,11 @@ export interface ToolStream {
 	output?: string;
 	output_truncated?: boolean;
 	subagent_progress?: Wire.SubagentProgress;
+	/**
+	 * Every agent of a workflow run; in a delta without `replace`, only those
+	 * that changed, each replacing the one of its `index`.
+	 */
+	workflow_progress?: Wire.WorkflowProgress;
 }
 
 /** `rpc.ChatStreams`. */

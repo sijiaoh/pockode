@@ -42,8 +42,12 @@ import {
 	SubagentResumesContext,
 	useSubagentResumesValue,
 } from "./subagentResumesContext";
-import { ToolJumpContext, type ToolReveal } from "./toolJumpContext";
-import { findShown, useLanding } from "./transcriptJump";
+import {
+	type PhaseTarget,
+	ToolJumpContext,
+	type ToolReveal,
+} from "./toolJumpContext";
+import { findRevealed, findShown, useLanding } from "./transcriptJump";
 import { TranscriptViewContext } from "./transcriptViewContext";
 import { TRANSCRIPT_SPAN_VAR } from "./transcriptWidth";
 import {
@@ -51,6 +55,10 @@ import {
 	OpenedThoughtsContext,
 	TurnTailContext,
 } from "./turnTailContext";
+import {
+	UnfoldedPhasesContext,
+	useUnfoldedPhasesValue,
+} from "./unfoldedPhasesContext";
 import { useMessagesTail, useTranscriptScroll } from "./useTranscriptScroll";
 
 /**
@@ -66,15 +74,17 @@ const PAGE_AHEAD_VIEWS = 1;
  * Jumping to a card or a row is scroll work, and the scroll container lives
  * here — so the attention strip, which sits below the list, asks rather than
  * reimplements. It is the only caller, and it reaches the two things that hold a
- * turn up: a permission card, by request id, and a background task's row, by
- * `tool_use_id` — the same jump the transcript's own callers make through
- * `ToolJumpContext`, which the strip is outside of. A posted question is reached
- * by the answer panel instead, which is where answering happens — there is
- * deliberately no jump to a question card (docs/answering-ui.md §8).
+ * turn up: a permission card, by request id, and a background task, by its row's
+ * `tool_use_id` or, for a workflow's agents, by their phase's card — the same
+ * jump the transcript's own callers make through `ToolJumpContext`, which the
+ * strip is outside of. A posted question is reached by the answer panel instead,
+ * which is where answering happens — there is deliberately no jump to a question
+ * card (docs/answering-ui.md §8).
  */
 export interface MessageListHandle {
 	jumpToRequest: (requestId: string) => void;
 	jumpToCall: (toolUseId: string) => void;
+	jumpToPhase: (target: PhaseTarget) => void;
 }
 
 interface Props {
@@ -326,6 +336,7 @@ function MessageList({
 	const discardedContext = useDiscardedMessagesValue(messages, hasMoreHistory);
 	const turnOpen = isTurnOpen(messages, tail?.phase ?? "idle");
 	const openTurnIds = openTurnReplyIds(messages, turnOpen);
+	const unfoldedPhases = useUnfoldedPhasesValue();
 	const stepWindowFold = useStepWindowFoldValue(turnOpen, scrollRef);
 
 	// Where the view is meant to be now, so the target becomes the anchor: the
@@ -351,19 +362,30 @@ function MessageList({
 		(toolUseId: string) => setReveal({ toolUseId }),
 		[],
 	);
+	const goToPhase = useCallback(
+		(target: PhaseTarget) => setReveal({ ...target }),
+		[],
+	);
 	useLayoutEffect(() => {
 		if (!reveal) return;
 		const scrollEl = scrollRef.current;
-		const row = scrollEl && findShown(scrollEl, "toolUseId", reveal.toolUseId);
+		const row = scrollEl && findRevealed(scrollEl, reveal);
 		if (row) land(row);
 		setReveal(null);
 	}, [reveal, land]);
-	const toolJump = useMemo(() => ({ reveal, goToCall }), [reveal, goToCall]);
+	const toolJump = useMemo(
+		() => ({ reveal, goToCall, goToPhase }),
+		[reveal, goToCall, goToPhase],
+	);
 
 	useImperativeHandle(
 		ref,
-		() => ({ jumpToRequest: scrollToRequest, jumpToCall: goToCall }),
-		[scrollToRequest, goToCall],
+		() => ({
+			jumpToRequest: scrollToRequest,
+			jumpToCall: goToCall,
+			jumpToPhase: goToPhase,
+		}),
+		[scrollToRequest, goToCall, goToPhase],
 	);
 
 	// Only once the whole transcript is loaded: pinned above a page that is still
@@ -463,46 +485,50 @@ function MessageList({
 											<TranscriptViewContext value={view}>
 												<ToolJumpContext value={toolJump}>
 													<StepWindowFoldContext value={stepWindowFold}>
-														<OpenWorkDetailContext value={onOpenWorkDetail}>
-															{messages.map((message, index) => {
-																return (
-																	<div
-																		key={message.id}
-																		data-message-id={message.id}
-																		// This wrapper is the row the view can be held still over
-																		// (see `scrollAnchor`).
-																		{...anchorCandidateProps}
-																		// Layout containment: without a boundary per row, output growing
-																		// the newest row sends Chromium's pre-paint through every box in
-																		// the transcript — ~30 ms a record at 300 turns, measured by the
-																		// streaming bench's trace. Not paint containment, which would
-																		// clip the outward focus rings of controls flush with a row's
-																		// sides.
-																		className="py-1.5 [contain:layout_style] sm:py-2"
-																	>
-																		<MessageItem
-																			message={message}
-																			sessionId={sessionId}
-																			// Top of the loaded transcript is the session's own start
-																			// only once there are no older pages left above it.
-																			isFirst={index === 0 && !hasMoreHistory}
-																			isOpenTurn={index === openIndex}
-																			inOpenTurn={openTurnIds.has(message.id)}
-																			isCodex={isCodex}
-																			onPermissionRespond={onPermissionRespond}
-																			onAnswerQuestion={onAnswerQuestion}
-																			promptError={promptError}
-																			onOpenWorkDetail={onOpenWorkDetail}
-																			onOpenFile={onOpenFile}
-																			onForkMessage={onForkMessage}
-																			onSignIn={onSignIn}
-																			onSwitchAccount={onSwitchAccount}
-																			onRestoreMessages={onRestoreMessages}
-																		/>
-																	</div>
-																);
-															})}
-														</OpenWorkDetailContext>
+														<UnfoldedPhasesContext value={unfoldedPhases}>
+															<OpenWorkDetailContext value={onOpenWorkDetail}>
+																{messages.map((message, index) => {
+																	return (
+																		<div
+																			key={message.id}
+																			data-message-id={message.id}
+																			// This wrapper is the row the view can be held still over
+																			// (see `scrollAnchor`).
+																			{...anchorCandidateProps}
+																			// Layout containment: without a boundary per row, output growing
+																			// the newest row sends Chromium's pre-paint through every box in
+																			// the transcript — ~30 ms a record at 300 turns, measured by the
+																			// streaming bench's trace. Not paint containment, which would
+																			// clip the outward focus rings of controls flush with a row's
+																			// sides.
+																			className="py-1.5 [contain:layout_style] sm:py-2"
+																		>
+																			<MessageItem
+																				message={message}
+																				sessionId={sessionId}
+																				// Top of the loaded transcript is the session's own start
+																				// only once there are no older pages left above it.
+																				isFirst={index === 0 && !hasMoreHistory}
+																				isOpenTurn={index === openIndex}
+																				inOpenTurn={openTurnIds.has(message.id)}
+																				isCodex={isCodex}
+																				onPermissionRespond={
+																					onPermissionRespond
+																				}
+																				onAnswerQuestion={onAnswerQuestion}
+																				promptError={promptError}
+																				onOpenWorkDetail={onOpenWorkDetail}
+																				onOpenFile={onOpenFile}
+																				onForkMessage={onForkMessage}
+																				onSignIn={onSignIn}
+																				onSwitchAccount={onSwitchAccount}
+																				onRestoreMessages={onRestoreMessages}
+																			/>
+																		</div>
+																	);
+																})}
+															</OpenWorkDetailContext>
+														</UnfoldedPhasesContext>
 													</StepWindowFoldContext>
 												</ToolJumpContext>
 											</TranscriptViewContext>

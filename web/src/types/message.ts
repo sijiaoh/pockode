@@ -544,6 +544,57 @@ export interface Thought {
 }
 
 /**
+ * One agent of a workflow run. While the run goes on this is live state, read
+ * off the launching call's stream; once it is over, what the history says.
+ */
+export interface WorkflowAgent {
+	/** Names the agent within its run, through every retry. */
+	index: number;
+	label: string;
+	/**
+	 * Absent while only its name is known: the run goes on and its progress has
+	 * not arrived.
+	 */
+	state?: Wire.WorkflowAgentState;
+	/** Which try this is, present from the second on. */
+	attempt?: number;
+	/** When this try started, on this client's clock. */
+	seenAt?: Date;
+	/** The CLI's own measure, for an agent that ended by itself. */
+	durationMs?: number;
+	toolUses?: number;
+	totalTokens?: number;
+	/** The call it is making now, present only while known to be current. */
+	toolName?: string;
+	toolSummary?: string;
+	/** Its result was reused from the run this one resumes. */
+	cached?: boolean;
+	/**
+	 * How the run that cut it short ended. Absent on an interrupted agent the
+	 * CLI left out of its final list.
+	 */
+	endedWithRun?: Wire.WorkflowRunEnding;
+	/** The first line of its own failure. */
+	error?: string;
+}
+
+/**
+ * One phase of a workflow run and the agents known in it
+ * (docs/tool-call-ui.md#a-workflows-agents-the-phase-cards).
+ */
+export interface WorkflowPhase {
+	/** The `tool_use_id` of the call that launched the run. */
+	launchId: string;
+	/** The phase's index in the run; 0 for the agents outside any. */
+	index: number;
+	/** Absent for the agents outside any phase. */
+	title?: string;
+	workflow: string;
+	/** In `index` order, never empty. */
+	agents: WorkflowAgent[];
+}
+
+/**
  * One piece of an assistant message's content.
  *
  * `id` is the part's identity, which every list keys it by. Minted by the
@@ -584,6 +635,7 @@ export type ContentPart = { id: string } & (
 			/** See the `text` part. */
 			parentToolUseId?: string;
 	  }
+	| { type: "workflow_phase"; phase: WorkflowPhase }
 	| { type: "system"; content: string }
 	| {
 			type: "warning";

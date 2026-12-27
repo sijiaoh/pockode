@@ -355,8 +355,9 @@ func TestDecodeRecord_ReadsWhatTheFlatRecordWrote(t *testing.T) {
 // the flat record has nothing to compare them with. Each is pinned by an
 // ordinary round trip instead (TestDecodeRecord_RoundTripsTypesBornAfterTheSplit).
 var bornAfterTheSplit = map[EventType]bool{
-	EventTypeTurnStarted: true,
-	EventTypePeerMessage: true,
+	EventTypeTurnStarted:   true,
+	EventTypePeerMessage:   true,
+	EventTypeWorkflowPhase: true,
 }
 
 // TestWireCompatCases_CoverEveryType keeps the two tests above honest: a type
@@ -504,6 +505,7 @@ func TestAgentEvent_EncodesAsItsOwnType(t *testing.T) {
 		PermissionRequestEvent{}, RequestCancelledEvent{}, QuestionPostedEvent{}, SystemEvent{},
 		BackgroundWaitEvent{}, ProcessEndedEvent{}, MessageEvent{}, MessageIngestedEvent{},
 		MessageDiscardedEvent{}, PermissionResponseEvent{}, RawEvent{}, CommandOutputEvent{}, PlanEvent{},
+		WorkflowPhaseEvent{},
 	}
 	for _, event := range events {
 		wire := event.Encode()
@@ -550,6 +552,17 @@ func TestDecodeRecord_RoundTripsTypesBornAfterTheSplit(t *testing.T) {
 			`{"type":"peer_message","from":"f","content":"\u003cagent-message\u003ehi\u003c/agent-message\u003e"}`,
 		},
 	}
+	uses := int64(0)
+	cases = append(cases, struct {
+		record Record
+		line   string
+	}{
+		WorkflowPhaseRecord{ToolUseID: "t1", Phase: 2, Title: "Verify", Workflow: "review", Agents: []WorkflowAgent{
+			{Index: 1, Label: "a", Phase: 2},
+			{Index: 2, Phase: 2, State: WorkflowAgentInterrupted, Attempt: 2, StartedAt: &at, SubagentCounts: SubagentCounts{ToolUses: &uses}, EndedWithRun: WorkflowRunStopped},
+		}},
+		`{"type":"workflow_phase","tool_use_id":"t1","phase":2,"title":"Verify","workflow":"review","agents":[{"index":1,"label":"a","phase":2},{"index":2,"phase":2,"state":"interrupted","attempt":2,"started_at":"2026-11-28T12:00:00Z","tool_uses":0,"ended_with_run":"stopped"}]}`,
+	})
 	seen := make(map[EventType]bool)
 	for _, tc := range cases {
 		seen[tc.record.Type()] = true

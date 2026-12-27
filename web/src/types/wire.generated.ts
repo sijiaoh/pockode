@@ -481,6 +481,32 @@ export interface PlanRecord {
 }
 
 /**
+ * WorkflowPhaseRecord is one phase of a workflow run and its agents as they
+ * stood when it was written; see WorkflowPhaseEvent.
+ */
+export interface WorkflowPhaseRecord {
+	type: "workflow_phase";
+	/**
+	 * ToolUseID is the call that launched the run.
+	 */
+	tool_use_id?: string;
+	/**
+	 * Phase is the phase's index in the run; absent for the agents outside any
+	 * phase.
+	 */
+	phase?: number;
+	/**
+	 * Title is the phase's.
+	 */
+	title?: string;
+	/**
+	 * Workflow is the workflow's name.
+	 */
+	workflow?: string;
+	agents?: WorkflowAgent[];
+}
+
+/**
  * AskUserQuestionRecord is read, never written: the CLI's own blocking
  * question, from transcripts written before Pockode stopped letting a CLI ask
  * one (see EventTypeAskUserQuestion). It can carry several questions under one
@@ -548,6 +574,10 @@ export interface ToolActivityLiveEvent {
 	 * SubagentProgress: see ToolActivityEvent.Subagent.
 	 */
 	subagent_progress?: SubagentProgress;
+	/**
+	 * WorkflowProgress: see ToolActivityEvent.Workflow.
+	 */
+	workflow_progress?: WorkflowProgress;
 }
 
 /**
@@ -586,6 +616,7 @@ export type HistoryRecord =
 	| RawRecord
 	| CommandOutputRecord
 	| PlanRecord
+	| WorkflowPhaseRecord
 	| AskUserQuestionRecord
 	| QuestionResponseRecord
 	| TurnStartedRecord;
@@ -1083,6 +1114,72 @@ export interface PlanStep {
 }
 
 /**
+ * WorkflowAgent is one agent of a workflow run as it stood at one moment: what
+ * a row draws of it, and no more, since a run can have a thousand.
+ */
+export interface WorkflowAgent {
+	/**
+	 * Index names the agent within its run, from its queueing on and through
+	 * every retry.
+	 */
+	index: number;
+	label?: string;
+	/**
+	 * Phase is the index of the agent's phase; absent for an agent outside any.
+	 */
+	phase?: number;
+	/**
+	 * State is absent when only the agent's name is known: a record written as
+	 * its phase began, which leaves the state to the live stream.
+	 */
+	state?: WorkflowAgentState;
+	/**
+	 * Attempt is which try this is, present from the second on.
+	 */
+	attempt?: number;
+	started_at?: string;
+	/**
+	 * DurationMs is the CLI's own measure of an agent that ended by itself.
+	 */
+	duration_ms?: number;
+	/**
+	 * ToolUses is how many tool calls the subagent made in this call. A
+	 * resumed subagent's call counts its own calls only.
+	 */
+	tool_uses?: number;
+	/**
+	 * TotalTokens is the size of the subagent's context at its latest request:
+	 * that request's input, cache and output tokens together — not what the
+	 * whole run spent, which is several times more. Measured on claude 2.1.330:
+	 * totalTokens equals the sum of the hand-back's own usage, which is the
+	 * last request's. An engine filling it reports the same quantity (for
+	 * Codex, the child thread's last usage, not its running total).
+	 */
+	total_tokens?: number;
+	/**
+	 * ToolName and ToolSummary are the call a running agent is making now.
+	 * Present only while they are known to be current: the CLI counts calls
+	 * more often than it names them, and an older name would misstate what the
+	 * agent is doing.
+	 */
+	tool_name?: string;
+	tool_summary?: string;
+	/**
+	 * Cached says the result was reused from the run this one resumes.
+	 */
+	cached?: boolean;
+	/**
+	 * EndedWithRun is how the run ended, on an interrupted agent. Absent there
+	 * when the CLI did not say how the agent ended.
+	 */
+	ended_with_run?: WorkflowRunEnding;
+	/**
+	 * Error is the first line of what a failed agent reported.
+	 */
+	error?: string;
+}
+
+/**
  * TurnOrigin is what opened a turn.
  */
 export type TurnOrigin = "prompt" | "output" | "answer";
@@ -1111,6 +1208,15 @@ export interface SubagentProgress {
 	 * LastToolName is the tool the subagent called most recently.
 	 */
 	last_tool_name?: string;
+}
+
+/**
+ * WorkflowProgress is how the agents of a running workflow stand. Live state:
+ * it travels on tool_activity, which is never recorded, and each agent in it
+ * replaces the last one of its index.
+ */
+export interface WorkflowProgress {
+	agents: WorkflowAgent[] | null;
 }
 
 /**
@@ -1252,6 +1358,27 @@ export type PermissionAutoDeny =
  * TodoWrite and Task tools' own; Codex's `inProgress` is mapped onto them.
  */
 export type PlanStepStatus = "pending" | "in_progress" | "completed";
+
+/**
+ * WorkflowAgentState is where one agent of a workflow run stands.
+ */
+export type WorkflowAgentState =
+	| "queued"
+	| "running"
+	| "done"
+	| "failed"
+	| "interrupted"
+	| "not_started";
+
+/**
+ * WorkflowRunEnding is how a workflow run ended, as it bears on the agents it
+ * took with it.
+ */
+export type WorkflowRunEnding =
+	| "completed"
+	| "failed"
+	| "stopped"
+	| "process_ended";
 
 /**
  * ResolverKind says which kind of answerer a QuestionResolver names.

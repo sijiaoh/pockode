@@ -374,14 +374,6 @@ describe("toolSecondLine", () => {
 		).toBe(line);
 	});
 
-	it("leaves out a workflow's progress that only repeats its description", () => {
-		const workflow = { name: "review", description: "Review the diff" };
-		const line = (activity: string) =>
-			toolSecondLine(run({ status: "background", workflow, activity }));
-		expect(line("Review the diff")).toBeNull();
-		expect(line("Verifying 3 findings")?.text).toBe("Verifying 3 findings");
-	});
-
 	// Settled by the process ending, before Pockode wrote what became of it: the
 	// row is mid-transcript, so it keeps a line rather than shrink.
 	it("keeps a line on background work lost with the process", () => {

@@ -342,6 +342,11 @@ function fallbackSummary(toolName: string, input: unknown): ToolSummary {
 	};
 }
 
+/** A workflow run's name alone, for a line with no room for its description. */
+export function workflowName(run: Pick<ToolRun, "input" | "workflow">): string {
+	return run.workflow?.name ?? str(asObject(run.input).name) ?? WORKFLOW_TOOL;
+}
+
 /**
  * A workflow run, by the name and description its script declares. Only the
  * launch receipt has those for every way of launching, so until it is in, or

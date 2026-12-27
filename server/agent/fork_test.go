@@ -174,6 +174,19 @@ func TestTruncateHistory(t *testing.T) {
 			want:        []EventType{EventTypeToolCall, EventTypeToolResult, EventTypeToolCall, EventTypeToolResult},
 		},
 		{
+			name: "keeps a workflow's phases with its launch, and drops them without",
+			records: []Record{
+				ToolCallRecord{ToolUseID: "t1"},
+				ToolResultRecord{ToolUseID: "t1", Subtype: ToolResultBackgroundStarted},
+				WorkflowPhaseRecord{ToolUseID: "t1", Phase: 1},
+				ToolCallRecord{ToolUseID: "t2"},
+				WorkflowPhaseRecord{ToolUseID: "t2", Phase: 1},
+				ToolResultRecord{ToolUseID: "t2", Subtype: ToolResultBackgroundStarted},
+			},
+			keepThrough: 4,
+			want:        []EventType{EventTypeToolCall, EventTypeToolResult, EventTypeWorkflowPhase},
+		},
+		{
 			// Nothing could have paired it before the fork either, so dropping it
 			// would remove history the source still shows.
 			name: "keeps an opener that has no ID to pair on",

@@ -4,6 +4,7 @@ import type {
 	PlanItem,
 	QuestionItem,
 	ToolItem,
+	WorkflowPhaseItem,
 } from "../types/chatItems";
 import type {
 	AssistantMessage,
@@ -28,13 +29,14 @@ import type {
 	ToolRunPermission,
 	ToolRunStatus,
 	UserMessage,
+	WorkflowAgent,
 	WorkflowReport,
 	WorkRef,
 } from "../types/message";
 import type * as Wire from "../types/wire.generated";
 import { AGENT_TYPES } from "./agentType";
 import type { ChatItems, Echo, ItemNode, TurnEntry } from "./chatItems";
-import { serverTime, takeRowsChangedFrom } from "./chatItems";
+import { onClientClock, serverTime, takeRowsChangedFrom } from "./chatItems";
 import { parseContentBlocks, parseFileBlocks } from "./contentBlocks";
 import { editAtPath, findPartPath, findToolRunPath } from "./partTree";
 import { isStopTool } from "./taskStop";
@@ -208,6 +210,8 @@ export interface TranscriptCache {
 	/** Rows built from one node, or a run starting at it, by node version. */
 	parts: WeakMap<ItemNode, { nodes: ItemNode[]; part: ContentPart }>;
 	users: WeakMap<ItemNode, UserMessage>;
+	/** Workflow agents by what the server said of each, so an unchanged one's row is not redrawn. */
+	agents: WeakMap<Wire.WorkflowAgent, WorkflowAgent>;
 	/**
 	 * The last build's stretches, in order, of `store`, with the lowest id of
 	 * the echo rows it drew (`Infinity` for none): what the next build keeps
@@ -229,6 +233,7 @@ export function createTranscriptCache(): TranscriptCache {
 		echoes: new WeakMap(),
 		parts: new WeakMap(),
 		users: new WeakMap(),
+		agents: new WeakMap(),
 	};
 }
 
@@ -1089,6 +1094,10 @@ function freshItemPart(
 				: undefined;
 		case "plan":
 			return item.plan ? planPart(node, item.plan, speaker) : undefined;
+		case "workflow_phase":
+			return item.workflow_phase
+				? phasePart(store, cache, id, item.workflow_phase)
+				: undefined;
 		case "system":
 			return { id, type: "system", content: item.system?.content ?? "" };
 		case "raw":
@@ -1154,6 +1163,70 @@ function planPart(
 		},
 		...(speaker ? { parentToolUseId: speaker } : {}),
 	};
+}
+
+/**
+ * A phase of a workflow run: the agents its item holds, each as the launching
+ * call's stream has it while there is one, and those only the stream names yet.
+ * The end of that stream is the end of the run, and the item is then the truth.
+ */
+function phasePart(
+	store: ChatItems,
+	cache: TranscriptCache,
+	id: string,
+	item: WorkflowPhaseItem,
+): ContentPart | undefined {
+	const index = item.phase ?? 0;
+	const agents = new Map((item.agents ?? []).map((a) => [a.index, a]));
+	const live = store.streams.get(item.tool_use_id)?.workflowAgents;
+	for (const agent of live?.values() ?? []) {
+		if ((agent.phase ?? 0) === index) agents.set(agent.index, agent);
+	}
+	if (agents.size === 0) return undefined;
+	const title =
+		optionalString(item.title) ?? (index > 0 ? `Phase ${index}` : undefined);
+	return {
+		id,
+		type: "workflow_phase",
+		phase: {
+			launchId: item.tool_use_id,
+			index,
+			...(title ? { title } : {}),
+			workflow: optionalString(item.workflow) ?? "Workflow",
+			agents: [...agents.values()]
+				.sort((a, b) => a.index - b.index)
+				.map((agent) => workflowAgent(store, cache, agent)),
+		},
+	};
+}
+
+function workflowAgent(
+	store: ChatItems,
+	cache: TranscriptCache,
+	raw: Wire.WorkflowAgent,
+): WorkflowAgent {
+	const held = cache.agents.get(raw);
+	if (held) return held;
+	const seenAt = onClientClock(serverTime(raw.started_at), store.clock);
+	const toolUses = optionalCount(raw.tool_uses);
+	const totalTokens = optionalCount(raw.total_tokens);
+	const agent: WorkflowAgent = {
+		index: raw.index,
+		label: optionalString(raw.label) ?? `Agent ${raw.index}`,
+		...(raw.state ? { state: raw.state } : {}),
+		...(raw.attempt && raw.attempt > 1 ? { attempt: raw.attempt } : {}),
+		...(seenAt ? { seenAt } : {}),
+		...(raw.duration_ms ? { durationMs: raw.duration_ms } : {}),
+		...(toolUses !== undefined ? { toolUses } : {}),
+		...(totalTokens !== undefined ? { totalTokens } : {}),
+		...(raw.tool_name ? { toolName: raw.tool_name } : {}),
+		...(raw.tool_summary ? { toolSummary: raw.tool_summary } : {}),
+		...(raw.cached ? { cached: true } : {}),
+		...(raw.ended_with_run ? { endedWithRun: raw.ended_with_run } : {}),
+		...(raw.error ? { error: raw.error } : {}),
+	};
+	cache.agents.set(raw, agent);
+	return agent;
 }
 
 const ROW_STATUS: Record<ToolItem["status"], ToolRunStatus> = {

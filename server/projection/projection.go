@@ -24,6 +24,7 @@ package projection
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/pockode/server/agent"
@@ -53,6 +54,8 @@ type Projection struct {
 	endedTurn bool
 	// items indexes state.Items.
 	items itemIndex
+	// phases indexes state.WorkflowPhases by the call that launched the run.
+	phases map[string][]int
 	// settledIn is, by tool use id, how many turns had started when the run
 	// settled: a subagent's call trailing in before the next turn begins has
 	// nothing left to report on it.
@@ -77,6 +80,7 @@ func New(agentType session.AgentType) *Projection {
 		questions: map[string][]int{},
 		delivered: map[string][]string{},
 		items:     newItemIndex(),
+		phases:    map[string][]int{},
 		settledIn: map[string]int{},
 		t:         newTranscript(),
 	}
@@ -161,6 +165,10 @@ func (p *Projection) clone() *Projection {
 		c.delivered[id] = append([]string(nil), ids...)
 	}
 	c.items = p.items.clone()
+	c.phases = make(map[string][]int, len(p.phases))
+	for id, idx := range p.phases {
+		c.phases[id] = slices.Clone(idx)
+	}
 	c.settledIn = cloneMap(p.settledIn)
 	c.t = p.t.clone()
 	c.settled = nil
@@ -339,6 +347,9 @@ func (p *Projection) apply(f fact, line agent.InferredLine) {
 		p.state.ReadPoints = append(p.state.ReadPoints, ReadPoint{
 			MessageID: f.messageID, ObservedAt: f.at, Seq: line.Seq, TurnID: turnID,
 		})
+
+	case phaseStated:
+		p.phaseStated(f.phase, line)
 
 	case planStated:
 		if f.plan.ParentToolUseID != "" {

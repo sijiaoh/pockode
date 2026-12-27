@@ -447,6 +447,7 @@ func (p *Projection) toolReturned(rec agent.ToolResultRecord, line agent.Inferre
 		}
 	}
 	p.settledIn[item.ToolUseID] = len(p.state.Turns)
+	p.endRun(item)
 	// A settled subagent leaves nothing running under it. Its backgrounded
 	// work is left to its own outcome, unless the process that would send
 	// one is gone.
@@ -599,10 +600,12 @@ func (p *Projection) settleTree(i int, processGone bool) {
 		item.Status, item.LostWithProcess = ItemInterrupted, true
 		p.settledIn[item.ToolUseID] = len(p.state.Turns)
 		p.t.mark(p.t.itemEntry[i])
+		p.endRun(item)
 	case ItemRunning:
 		item.Status = ItemInterrupted
 		p.settledIn[item.ToolUseID] = len(p.state.Turns)
 		p.t.mark(p.t.itemEntry[i])
+		p.endRun(item)
 	}
 	p.settleChildren(item, processGone)
 }
