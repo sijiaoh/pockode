@@ -4838,6 +4838,14 @@ longer than [what Pockode keeps](code/agent-integration.md#workflow-runs) ends i
   chat's. A group whose calls span two parts joins, as it does there.
 - **The prompt is drawn once the beginning is loaded**, at the top, under its
   label. Until then the reserve is there. It is never shown above a gap.
+- **The prompt starts with the task.** The CLI puts a paragraph of its own
+  before it (`[Workflow harness — computed task] …`) and indents the task under
+  it. Both are taken off, the paragraph without a trace: it is the same in every
+  agent and was written for the model, like the other CLI notes a record's
+  transcript leaves out. A fold would put a control in every agent for text
+  nobody needs. That holds only for a prompt that has
+  [exactly the known form](code/agent-integration.md#the-harness-text-before-the-task);
+  any other is drawn whole, as it was sent.
 - **A part that fails to load** leaves everything loaded in place, stills the
   reserve and says so above the oldest part:
   `Failed to load earlier work: <reason>` with **Retry**. It is the chat's
@@ -4904,12 +4912,39 @@ line).
 | cut short | its row's words as a sentence: `Stopped with the workflow.`, `Stopped when the workflow failed.`, `Stopped when the workflow finished.`, `Stopped when the CLI process ended.`, `Interrupted.` |
 | cached | `Reused from an earlier run. This is the work it did then.` above its report or result |
 
+**A failed agent's error is said once, at the end.** The CLI's last words in the
+record are often that same error, which the parts draw as a warning. `Error` is
+where the level opens and is there without the record, so the warning is the one
+left out, as a report is. The two are one error when all of these hold:
+
+- the record was read to its end;
+- the warning is the very last of the parts;
+- one text contains the other, both trimmed and without the `…` that Pockode's
+  own cut leaves on the kept error. `Error` then shows the longer, so a cut,
+  wrapped or prefixed error loses nothing.
+
+Otherwise both stay, since an error said twice is better than one said nowhere:
+
+| Case | What is drawn |
+|---|---|
+| the same warning earlier, with work after it | both: the agent got past that one, and it stays where it happened |
+| the same warning several times at the end | only the last is left out |
+| texts of which neither contains the other | both |
+| the end of the record not read: still loading, a failed last read, a record that went away | the warning; `Error` too once the ending is drawn |
+| no error kept | the warning, above `The agent failed without saying why.` |
+| cut short | the warning, since the ending is a sentence and not the error |
+
+Older parts do not matter: the newest part comes first, so the last of the parts
+is loaded whenever any is. The warning goes in the same render in which `Error`
+appears. Its code (`(invalid_request)`) goes with it.
+
 The facts line is `agent <id> · 45.6K tokens`, with `attempt 2` between them
 from the second attempt on.
 
 The error and the result preview are the ones Pockode keeps with the phase
-([their limits](code/agent-integration.md#workflow-runs)), not the record's, so
-they are there without it.
+([their limits](code/agent-integration.md#workflow-runs)), so they are there
+without the record. The record only ever replaces the error with a longer text of
+the same one, as above.
 
 A call still unfinished when its agent ended is *interrupted*, never spinning. A
 CLI message about the account (a usage limit, a sign-in) keeps its text and
@@ -6541,11 +6576,11 @@ calls](#pockodes-own-work-calls):
     and on a desktop, from the card, Details and the agents list. Running: it
     opens at the end and follows; scroll up, and new work brings only the dot.
     Ended: it opens on how it ended. A long record: read up to the prompt
-    without the view jumping once. A failed agent: its whole error. A label of
-    300 characters: whole, from the header. Delete the record's file, then
-    open it: why, and the result preview. An image: nothing is loaded until it
-    is pressed. Back and Escape return to the chat as it was, with focus on
-    what was pressed.
+    without the view jumping once. The prompt: the task from its first line. A
+    failed agent: its whole error, once. A label of 300 characters: whole, from
+    the header. Delete the record's file, then open it: why, and the result
+    preview. An image: nothing is loaded until it is pressed. Back and Escape
+    return to the chat as it was, with focus on what was pressed.
 
 ## Out of scope
 

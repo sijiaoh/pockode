@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetItems, text, tool } from "../test/chatItemsFixture";
-import type { WorkflowAgent } from "../types/message";
+import type { ContentPart, WorkflowAgent } from "../types/message";
 import type { WorkflowAgentReadResult } from "./rpc/workflowAgent";
 import {
 	agentOutcome,
@@ -307,5 +307,68 @@ describe("agentOutcome", () => {
 		expect(agentOutcome({ ...done, state: "failed" }, [words])).toEqual({
 			parts: [words],
 		});
+	});
+
+	describe("of a failed agent", () => {
+		const warning = (message: string) => ({
+			id: "w",
+			type: "warning" as const,
+			message,
+			code: "invalid_request",
+		});
+		const outcome = (error: string | undefined, ...parts: ContentPart[]) =>
+			agentOutcome({ ...done, state: "failed", error }, parts);
+
+		it.each([
+			["the same", "Too long.", "Too long.\n", "Too long."],
+			[
+				"cut by Pockode",
+				"Too lo…",
+				"Too long.\nTry less.",
+				"Too long.\nTry less.",
+			],
+			[
+				"wrapped by the CLI",
+				"Agent failed: Too long.",
+				"Too long.",
+				"Agent failed: Too long.",
+			],
+			[
+				"said at more length",
+				"Too long.",
+				"API Error: Too long.",
+				"API Error: Too long.",
+			],
+		])("is one error when %s", (_, kept, said, shown) => {
+			expect(outcome(kept, words, warning(said))).toEqual({
+				parts: [words],
+				error: shown,
+			});
+		});
+
+		it.each<[string, string | undefined, ContentPart[]]>([
+			["differ", "Too long.", [warning("Overloaded.")]],
+			["are apart", "Too long.", [warning("Too long."), words]],
+			["are one, none being kept", undefined, [warning("Too long.")]],
+		])("leaves the warning where the two %s", (_, kept, parts) => {
+			expect(outcome(kept, ...parts)).toEqual({ parts, error: kept });
+		});
+
+		it("takes only the last of several", () => {
+			const twice = [warning("Too long."), warning("Too long.")];
+			expect(outcome("Too long.", ...twice).parts).toEqual([twice[0]]);
+		});
+	});
+
+	it("leaves the warning of an agent cut short", () => {
+		const parts: ContentPart[] = [
+			{ id: "w", type: "warning", message: "Too long.", code: "" },
+		];
+		expect(
+			agentOutcome(
+				{ ...done, state: "interrupted", error: "Too long." },
+				parts,
+			),
+		).toEqual({ parts });
 	});
 });

@@ -3120,7 +3120,8 @@ made of. What a record adds (`agent_record_lines.go`):
 - The CLI's other line types, `isMeta` notes, the summary after a compaction and
   `[Request interrupted by user]` are dropped. A compaction itself is a
   `record_note` item. An unknown type is skipped.
-- The first user line is the prompt, sent as `prompt`, not as an item.
+- The first user line is the prompt, sent as `prompt`, not as an item, without
+  [the harness text before the task](#the-harness-text-before-the-task).
 - The CLI's messages about the account keep their text and lose
   `auth_failure` and `usage_limit`: those would offer to act on an old state.
 - Images are described (type, size, dimensions) and marked `not_loaded`, with a
@@ -3191,13 +3192,49 @@ There is no subscription: a client follows by asking with `after`
 - **A thinking step can lack its duration**, when it opens a part and the message
   before it is more than 1 MB back in the file.
 - **A user message in the middle of a record is not shown.** None was found in the
-  60 smallest records.
+  60 smallest records. The CLI has texts for one case where it would matter: a
+  relayed user request (`[Workflow harness — user request]`) that says the task
+  follows in the next turn. If it is the first user line, the prompt is the
+  request and the task is not shown. No record at hand has it.
 - **Only the bound worktree's sessions are served**; `session_view.*` has no
   counterpart.
 - **Not measured:** an agent that starts a subagent of its own, and an agent the
   CLI counts as a second attempt within a run (whether it gets another id). A
   request the CLI sends again after its own five-minute timeout is not one: the
   agent goes on under its id, in the same file (claude 2.1.357).
+
+##### The Harness Text Before the Task
+
+The CLI does not hand an agent the script's prompt as it is. The first user line
+of all 96 records at hand (claude 2.1.357) has this one form, and the same text
+is in the binaries of 2.1.346 and 2.1.354:
+
+```
+[Workflow harness — computed task] The task text below was … The computed task text follows:
+  <first line of the task>
+  <every other line, blank ones included, behind the same two spaces>
+```
+
+The harness text is the first line, and ends at the first line break. Nothing
+follows the task. The view wants
+[the task alone](../tool-call-ui.md#where-it-opens-and-older-parts), so the
+prompt sent is the lines after the first, less two spaces each. Only two: the
+rest of a line's indentation is the task's own, and Markdown reads it.
+
+**It is taken off only when the whole form is there**: the first line is the known
+paragraph, word for word; something other than blanks follows; and every line
+after the first starts with the two spaces. Otherwise the prompt is sent as it
+is. The paragraph is compared whole, not by its bracketed start, because it is
+dropped without a trace: a CLI that reworded it may have put something in it
+worth reading. The cost of a rewording is the paragraph being shown again, until
+the new one is added here.
+
+- It is done before the text is cut to its limit. A cut can leave a last line
+  without its indentation, and the form would no longer be recognised.
+- It is done once: a task that quotes the harness text keeps its quotation.
+- The binaries hold other texts of the kind (`user request`, `assistant context`,
+  `automated trigger`), in no record at hand as a prompt. They are not the known
+  paragraph, so they are shown.
 
 ##### One Image of a Record
 

@@ -49,16 +49,19 @@ export function WorkflowAgentConclusion({
 
 function Ending({ agent, outcome, isWhole }: Omit<Props, "recordId">) {
 	switch (agent.state) {
-		case "failed":
-			return agent.error ? (
+		case "failed": {
+			// The outcome has it only of a record read to its end.
+			const error = outcome.error ?? agent.error;
+			return error ? (
 				<Labelled label="Error">
 					<p className="whitespace-pre-wrap text-th-error [overflow-wrap:anywhere]">
-						{agent.error}
+						{error}
 					</p>
 				</Labelled>
 			) : (
 				<Sentence>The agent failed without saying why.</Sentence>
 			);
+		}
 		case "interrupted":
 			return <Sentence>{agentLine(agent).tail}.</Sentence>;
 	}
