@@ -16,6 +16,12 @@ import (
 // session does not have — an id from another session, or one never uploaded.
 var ErrAttachmentNotFound = errors.New("attachment not found")
 
+// ErrAttachmentUnreadable is returned when a file the message carries was found
+// in the session's store but could not then be read. The message is refused
+// whole: nothing is recorded and no turn opens, so it can be sent again as it
+// is.
+var ErrAttachmentUnreadable = errors.New("the message was not sent because an attached file could not be read")
+
 // AttachmentRef is a file a client attached to a message: an id the upload
 // endpoint handed out, and the name the user knows the file by. The name is the
 // client's to give because the id is the content's hash and keeps none of it.
@@ -38,11 +44,11 @@ func ResolveAttachments(log *slog.Logger, dataDir, sessionID string, refs []Atta
 			return nil, fmt.Errorf("%w: %s", ErrAttachmentNotFound, ref.ID)
 		}
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", ErrAttachmentUnreadable, err)
 		}
 		file, err := describeAttachment(log, path, ref)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: %w", ErrAttachmentUnreadable, err)
 		}
 		out = append(out, agent.Attachment{File: file, Path: path})
 	}

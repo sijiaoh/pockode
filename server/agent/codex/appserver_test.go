@@ -2058,6 +2058,76 @@ func TestSendMessage_RefusedTurnEndsAsAnError(t *testing.T) {
 	}
 }
 
+// A refusal is about the message refused. The turn under way is an earlier
+// message's, and goes on — from the moment Codex accepted it, which is before
+// it says the turn has started.
+func TestSendMessage_ARefusalLeavesTheTurnUnderWayAlone(t *testing.T) {
+	const started, completed = `{"threadId":"thread-1","turn":{"id":"turn-1"}}`, `{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}`
+	for _, tc := range []struct {
+		name string
+		// said is what Codex says between accepting the first message and
+		// refusing the second.
+		said     func(sess *appSession)
+		wantWarn bool
+	}{
+		{"accepted, not started", func(*appSession) {}, true},
+		{"running", func(s *appSession) { s.notify("turn/started", started) }, true},
+		{"over", func(s *appSession) { s.notify("turn/started", started); s.notify("turn/completed", completed) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sess := newTestSession()
+			defer sess.cancel()
+			writer := &recordingWriteCloser{}
+			sess.stdin = writer
+			sess.threadID = "thread-1"
+			send := func(text string) *int64 {
+				t.Helper()
+				if err := sess.SendMessage(agent.Prompt{Text: text}); err != nil {
+					t.Fatalf("SendMessage: %v", err)
+				}
+				requests := writer.requests()
+				return requests[len(requests)-1].ID
+			}
+
+			sess.handleResponse(rpcMessage{ID: send("work"), Result: json.RawMessage(`{"turn":{"id":"turn-1"}}`)})
+			tc.said(sess)
+			drainEvents(sess.events)
+			sess.handleResponse(rpcMessage{ID: send("more"), Error: &rpcError{Code: -32600, Message: "cannot steer a review"}})
+
+			events := drainEvents(sess.events)
+			if len(events) != 1 {
+				t.Fatalf("got %#v, want one event", events)
+			}
+			var reason string
+			switch e := events[0].(type) {
+			case agent.WarningEvent:
+				reason = e.Message
+			case agent.ErrorEvent:
+				reason = e.Error
+			}
+			if _, warned := events[0].(agent.WarningEvent); warned != tc.wantWarn || !strings.Contains(reason, "cannot steer a review") {
+				t.Errorf("got %#v; want a warning: %v, with Codex's reason", events[0], tc.wantWarn)
+			}
+		})
+	}
+}
+
+// A message steered into the running turn is accepted with that turn's id, and
+// Codex may say so only once the turn is over: neither leaves a turn expected.
+func TestSendMessage_AnAcceptedSteerExpectsNoTurn(t *testing.T) {
+	sess := newTestSession()
+	defer sess.cancel()
+	accept := func() { sess.acceptTurn(json.RawMessage(`{"turn":{"id":"turn-1"}}`)) }
+	sess.threadID = "thread-1"
+	sess.notify("turn/started", `{"threadId":"thread-1","turn":{"id":"turn-1"}}`)
+	accept()
+	sess.notify("turn/completed", `{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}`)
+	accept()
+	if sess.hasTurn() {
+		t.Error("a turn is still expected after the only one ended")
+	}
+}
+
 func TestSendMessage_WithoutAThreadFails(t *testing.T) {
 	sess := newTestSession()
 	defer sess.cancel()

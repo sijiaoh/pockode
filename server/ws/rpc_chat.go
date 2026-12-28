@@ -222,7 +222,7 @@ func (h *rpcMethodHandler) handleMessage(ctx context.Context, conn *jsonrpc2.Con
 			if errors.Is(err, chat.ErrAttachmentNotFound) {
 				h.replyError(ctx, conn, req.ID, jsonrpc2.CodeInvalidParams, err.Error())
 			} else {
-				h.replyInternalError(ctx, conn, req.ID, "failed to read attachments", err, "sessionId", params.SessionID)
+				h.replyErrorForChat(ctx, conn, req, params.SessionID, err)
 			}
 			return
 		}
@@ -523,6 +523,12 @@ func (h *rpcMethodHandler) replyErrorForChat(ctx context.Context, conn *jsonrpc2
 		// session whose agent cannot be forked, files for an agent that cannot
 		// receive them, a retry of a message recorded but never delivered.
 		// The message names what was wrong, and none of them is a server fault.
+		h.replyError(ctx, conn, req.ID, jsonrpc2.CodeInvalidParams, err.Error())
+	} else if errors.Is(err, chat.ErrAttachmentUnreadable) {
+		// This server's fault rather than the request's, hence the log, but
+		// answered as a refusal: the message was sent nowhere, and that is the
+		// code on which a client gives the text and files back to be sent again.
+		h.log.With("sessionId", sessionID).Error("could not read a message's attachments", "error", err)
 		h.replyError(ctx, conn, req.ID, jsonrpc2.CodeInvalidParams, err.Error())
 	} else {
 		// The reply carries the cause, but this is the branch a failing agent

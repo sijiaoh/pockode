@@ -1545,8 +1545,12 @@ mapping of the same errors. The chat handlers
 keep their own `replyErrorForChat`: what is not the server's fault (no such session, no live
 process) becomes a client error, and anything else is logged there and forwarded
 as the cause — a failing agent start has to leave a trace even when the client
-stopped waiting for the reply. One of those client errors carries a `data`
-member: a send refused because the turn is blocked on a permission request
+stopped waiting for the reply. An attached file that cannot be read
+(`chat.ErrAttachmentUnreadable`) is both: logged, since it is the server's fault,
+but answered `InvalidParams`, since the message went nowhere and that is the code
+on which the client gives its text and files back
+([agent-integration.md](agent-integration.md#files-the-user-sends)). One of
+those client errors carries a `data` member: a send refused because the turn is blocked on a permission request
 (`chat.ErrTurnAwaitingAnswer`) is `InvalidParams` with `data.reason:
 "awaiting_permission"` (`rpc.ChatErrorData`), so a sender that cannot show the
 message — a page's `chat.html_action` — tells it from the rest without reading

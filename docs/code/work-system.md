@@ -1599,9 +1599,12 @@ change that finds the turn closed settles them (`settleSteered`): an `aborted`
 or `auth_failed` ending puts them back as pending (`Store.RestorePendingUpdates`,
 at a new revision, a comment that went as new still new and a comment deleted
 since skipped), where the held-ending rule above keeps them for the restart;
-any other ending forgets them, read. It does not read which messages Claude
-reported discarded: Codex never discards, and a notice the agent did read is
-told twice — the side every failure here errs on.
+any other ending forgets them, taken as read — which misses one case, a notice
+Codex refused to steer in (`message_refused`,
+[agent-integration.md](agent-integration.md#ending-a-turn-exactly-once)): it is
+lost, with only that warning in the chat to say so. The settling does not read
+which messages Claude reported discarded: Codex never discards, and a notice the
+agent did read is told twice — the side the putting back errs on.
 
 **A notice clears nothing.** A story waiting on its subtasks is told and keeps
 its `child` wait — the notice says so — because nothing it was waiting for has

@@ -224,7 +224,8 @@ type MessageParams struct {
 	// Attachments are files sent with the message, uploaded beforehand to the
 	// session's attachment store (POST /api/chat/attachments). Content may be
 	// empty when there are any. Refused beside Answering, and refused whole when
-	// any id names nothing the session has, or when the session's agent cannot
+	// any id names nothing the session has, when a file cannot be read
+	// (chat.ErrAttachmentUnreadable), or when the session's agent cannot
 	// receive files (chat.ErrAttachmentsUnsupported).
 	Attachments []MessageAttachmentParams `json:"attachments,omitempty"`
 }

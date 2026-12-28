@@ -228,7 +228,7 @@ type appSession struct {
 	exe     string // resolved executable path for the MCP server config
 
 	nextID            atomic.Int64
-	pendingRPCResults *sync.Map // id -> chan *rpcResponse
+	pendingRPCResults *sync.Map // id -> func(*rpcResponse), called on the reader goroutine
 	pendingApprovals  *sync.Map // request id -> chan approvalDecision
 
 	// attachments is where the images this session's tools look at are kept, so
@@ -239,9 +239,13 @@ type appSession struct {
 	// else.
 	attachments attachments.Store
 
-	stateMu  sync.Mutex // protects threadID, turnID, interruptPending and openerEchoTurnID
+	stateMu  sync.Mutex // protects the fields below, to openerEchoTurnID
 	threadID string
 	turnID   string // the turn currently running, or empty between turns
+	// acceptedTurnID is a turn Codex has agreed to start and not yet announced
+	// with turn/started; see acceptTurn. endedTurnID is the last one completed.
+	acceptedTurnID string
+	endedTurnID    string
 	// interruptPending is a stop that arrived before there was a turn to name.
 	// See SendInterrupt.
 	interruptPending bool
@@ -360,8 +364,18 @@ func (s *appSession) SendMessage(prompt agent.Prompt) error {
 		params["clientUserMessageId"] = prompt.ID
 	}
 
-	return s.sendRPCAsync("turn/start", params, func(_ json.RawMessage, err error) {
+	return s.sendRPCAsync("turn/start", params, func(result json.RawMessage, err error) {
 		if err == nil {
+			s.acceptTurn(result)
+			return
+		}
+		if s.hasTurn() {
+			// The turn under way is an earlier message's, and goes on: an error
+			// would end it. Codex refuses to steer some turns, a /review say.
+			s.emitEvent(agent.WarningEvent{
+				Message: redactSecrets(fmt.Sprintf("Codex did not take the message sent while it was working, and will not answer it. Send it again once this turn is over. (%s)", err)),
+				Code:    "message_refused",
+			})
 			return
 		}
 		// No turn started, so nothing else will end this one.
@@ -719,16 +733,42 @@ func (s *appSession) currentTurn() (threadID, turnID string) {
 //
 // Driven by notifications, which arrive on the single reader goroutine, so the
 // recorded turn can never describe one that has already been replaced. The turn
-// id the turn/start reply carries is deliberately not used for this: that reply
-// is handled on a goroutine of its own, and a slow one could put a finished turn
-// back after turn/completed had cleared it.
+// id the turn/start reply carries is kept apart (acceptTurn): that turn has not
+// begun, and what comes in before its turn/started is not its own.
 func (s *appSession) adoptTurn(turnID string) (threadID string, interrupt bool) {
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 	s.turnID = turnID
+	s.acceptedTurnID = ""
 	interrupt = s.interruptPending
 	s.interruptPending = false
 	return s.threadID, interrupt
+}
+
+// acceptTurn notes the turn a turn/start reply names, if it is one still to
+// begin: a message steered into the running turn is answered with that turn.
+func (s *appSession) acceptTurn(result json.RawMessage) {
+	var reply struct {
+		Turn struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if err := json.Unmarshal(result, &reply); err != nil {
+		s.log.Warn("failed to read the turn id out of the turn/start reply", "error", err)
+		return
+	}
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	if id := reply.Turn.ID; id != s.turnID && id != s.endedTurnID {
+		s.acceptedTurnID = id
+	}
+}
+
+// hasTurn reports whether Codex is in a turn, or has agreed to start one.
+func (s *appSession) hasTurn() bool {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	return s.turnID != "" || s.acceptedTurnID != ""
 }
 
 // claimTurnOpener reports whether this is the first user message Codex has
@@ -750,12 +790,13 @@ func (s *appSession) claimTurnOpener(turnID string) bool {
 	return true
 }
 
-// clearTurn forgets the turn that just ended, along with any stop still waiting
-// for one. A turn that ended on its own has nothing left to stop, and carrying
-// the stop forward would kill whatever the user sends next.
-func (s *appSession) clearTurn() {
+// clearTurn forgets the turn that just ended, turnID, along with any stop still
+// waiting for one. A turn that ended on its own has nothing left to stop, and
+// carrying the stop forward would kill whatever the user sends next.
+func (s *appSession) clearTurn(turnID string) {
 	s.stateMu.Lock()
-	s.turnID = ""
+	s.endedTurnID = turnID
+	s.turnID, s.acceptedTurnID = "", ""
 	s.interruptPending = false
 	s.stateMu.Unlock()
 }
@@ -802,7 +843,8 @@ type rpcMessage struct {
 
 // sendRPC sends a request and waits for its reply.
 func (s *appSession) sendRPC(ctx context.Context, method string, params interface{}) (json.RawMessage, error) {
-	id, ch, err := s.writeRPC(method, params)
+	ch := make(chan *rpcResponse, 1)
+	id, err := s.writeRPC(method, params, func(resp *rpcResponse) { ch <- resp })
 	if err != nil {
 		return nil, err
 	}
@@ -819,42 +861,33 @@ func (s *appSession) sendRPC(ctx context.Context, method string, params interfac
 	}
 }
 
-// sendRPCAsync sends a request and hands the reply to done on a goroutine, so
-// the caller is not held up for as long as the CLI takes to answer. done is not
-// called when the process ends first: everything waiting on that process is
-// already being ended by ProcessEndedEvent.
+// sendRPCAsync sends a request and hands the reply to done, so the caller is not
+// held up for as long as the CLI takes to answer. done runs on the reader
+// goroutine, so what it sees of the turn is what Codex had said by then, and it
+// must not wait for anything else Codex says. It is not called when the process
+// ends first: everything waiting on that process is already being ended by
+// ProcessEndedEvent.
 func (s *appSession) sendRPCAsync(method string, params interface{}, done func(json.RawMessage, error)) error {
-	id, ch, err := s.writeRPC(method, params)
-	if err != nil {
-		return err
-	}
-
-	go func() {
-		defer s.pendingRPCResults.Delete(id)
-		select {
-		case resp := <-ch:
-			if resp.Error != nil {
-				done(nil, resp.Error)
-				return
-			}
-			done(resp.Result, nil)
-		case <-s.procCtx.Done():
+	_, err := s.writeRPC(method, params, func(resp *rpcResponse) {
+		if resp.Error != nil {
+			done(nil, resp.Error)
+			return
 		}
-	}()
-
-	return nil
+		done(resp.Result, nil)
+	})
+	return err
 }
 
-// writeRPC registers a reply channel and writes the request.
-func (s *appSession) writeRPC(method string, params interface{}) (int64, chan *rpcResponse, error) {
+// writeRPC registers what takes the reply, called at most once and on the reader
+// goroutine, and writes the request.
+func (s *appSession) writeRPC(method string, params interface{}, reply func(*rpcResponse)) (int64, error) {
 	paramsData, err := json.Marshal(params)
 	if err != nil {
-		return 0, nil, err
+		return 0, err
 	}
 
 	id := s.nextID.Add(1)
-	ch := make(chan *rpcResponse, 1)
-	s.pendingRPCResults.Store(id, ch)
+	s.pendingRPCResults.Store(id, reply)
 
 	req := rpcRequest{JSONRPC: "2.0", ID: &id, Method: method, Params: paramsData}
 	data, err := json.Marshal(req)
@@ -863,9 +896,9 @@ func (s *appSession) writeRPC(method string, params interface{}) (int64, chan *r
 	}
 	if err != nil {
 		s.pendingRPCResults.Delete(id)
-		return 0, nil, err
+		return 0, err
 	}
-	return id, ch, nil
+	return id, nil
 }
 
 // runReadLoop reads JSON-RPC messages from stdout and dispatches them.
@@ -913,16 +946,12 @@ func (s *appSession) runReadLoop(stdout io.Reader) {
 
 // handleResponse routes a reply to the waiting caller.
 func (s *appSession) handleResponse(msg rpcMessage) {
-	pending, ok := s.pendingRPCResults.Load(*msg.ID)
+	pending, ok := s.pendingRPCResults.LoadAndDelete(*msg.ID)
 	if !ok {
 		s.log.Debug("reply to a request nobody is waiting for", "id", *msg.ID)
 		return
 	}
-	ch := pending.(chan *rpcResponse)
-	select {
-	case ch <- &rpcResponse{Result: msg.Result, Error: msg.Error}:
-	default:
-	}
+	pending.(func(*rpcResponse))(&rpcResponse{Result: msg.Result, Error: msg.Error})
 }
 
 // --- Helpers ---
@@ -930,12 +959,12 @@ func (s *appSession) handleResponse(msg rpcMessage) {
 // emitEvent puts an event on the channel, from whichever goroutine produced it.
 //
 // The lock is what makes that safe from the goroutines that are not the reader:
-// an approval waiting on the user, or the reply to an async request. Those can
-// reach here for the first time after the reader has already closed the channel,
-// and a send on a closed channel panics — on a goroutine with no recover, which
-// takes the whole server with it. Holding it as a reader keeps the close out
-// until every sender in flight has left, and closed tells the ones that arrive
-// afterwards that there is nowhere to put this.
+// an approval waiting on the user can reach here for the first time after the
+// reader has already closed the channel, and a send on a closed channel panics —
+// on a goroutine with no recover, which takes the whole server with it. Holding
+// it as a reader keeps the close out until every sender in flight has left, and
+// closed tells the ones that arrive afterwards that there is nowhere to put
+// this.
 //
 // Senders parked in the select do not hold the close out forever: closeEvents
 // cancels procCtx before it asks for the lock, which frees every one of them.
@@ -943,8 +972,8 @@ func (s *appSession) handleResponse(msg rpcMessage) {
 // A lock rather than joining the senders, which is how the Claude session keeps
 // its one off-reader emitter out of the way (background_wait, waited for before
 // the close). There is no fixed set to join here: a goroutine is spawned per
-// approval and per async request, so there is nothing to hold a WaitGroup that
-// the close could not race with.
+// approval, so there is nothing to hold a WaitGroup that the close could not
+// race with.
 func (s *appSession) emitEvent(event agent.AgentEvent) {
 	// Every turn of this thread names itself with turn/started before its
 	// content, on the same reader goroutine that clears it at turn/completed,

@@ -18,6 +18,9 @@ type Attachment struct {
 	// Path is the stored file, absolute, on this machine. It is the agent's
 	// alone: the record names the file by File.AttachmentID.
 	Path string
+	// Data is the content, for a file the agent hands over inline; nil for one
+	// it names by Path. Filled by AttachmentLoader, before the message is sent.
+	Data []byte
 }
 
 // AttachmentReceiver is implemented by agent sessions that can deliver
@@ -29,6 +32,20 @@ type Attachment struct {
 // them rather than reading an answer given without them.
 type AttachmentReceiver interface {
 	ReceivesAttachments()
+}
+
+// AttachmentLoader is implemented by agent sessions that send some attachments
+// as content, and so have to read them.
+//
+// It is apart from Session.SendMessage because reading can fail: the send path
+// calls it before the message is recorded or a turn opens, so that a file that
+// cannot be read refuses the message instead of leaving a turn nothing will
+// end. SendMessage then touches no file.
+type AttachmentLoader interface {
+	// LoadAttachments returns the attachments, in the same order, with Data set
+	// on those the session will send inline. One whose Data is already set is
+	// not read again.
+	LoadAttachments([]Attachment) ([]Attachment, error)
 }
 
 // InlineImageMIMEs are the image types both CLIs Pockode ships take as image

@@ -1245,6 +1245,49 @@ func TestProcess_ClosedFlagSuppressesStateChanges(t *testing.T) {
 	}
 }
 
+// A process whose CLI went away by itself refuses a message from the moment it
+// says so, for a successor to take: a turn opened on it would have nothing to
+// end it. A turn it was carrying ends once.
+func TestProcess_RefusesAMessageOnceItsCLIIsGone(t *testing.T) {
+	store, _ := session.NewFileStore(t.TempDir())
+	mock := &mockAgent{}
+	m := NewManager(mockRegistry(mock), "", "/tmp", "", "", store, projection.FromReader(store), idleOnly(10*time.Minute))
+	defer m.Shutdown()
+	ctx := context.Background()
+	meta := createSession(t, store, "sess-1")
+	proc, _, _ := m.GetOrCreateProcess(ctx, meta)
+	startTurn(t, proc)
+
+	refused := func(when string) {
+		t.Helper()
+		if err := proc.SendMessage(agent.Prompt{Text: "late"}, time.Now()); !errors.Is(err, ErrProcessReplaced) {
+			t.Errorf("SendMessage %s = %v, want ErrProcessReplaced", when, err)
+		}
+		if got, _, _ := store.Get("sess-1"); got.Turn.Open {
+			t.Errorf("a turn is open %s", when)
+		}
+	}
+	sess := mock.session(t, "sess-1")
+	sess.emit(t, agent.ProcessEndedEvent{})
+	waitForHistory(t, store, "sess-1", 2) // turn_started, process_ended
+	refused("after process_ended")
+
+	sess.Close()
+	<-proc.done
+	refused("once the stream is over")
+	if got := historyRecords(t, store, "sess-1"); len(got) != 2 {
+		t.Errorf("history = %+v, want the turn ended once", got)
+	}
+
+	next, created, err := m.GetOrCreateProcess(ctx, meta)
+	if err != nil || !created {
+		t.Fatalf("GetOrCreateProcess = created %v, %v; want a successor", created, err)
+	}
+	if err := next.SendMessage(agent.Prompt{Text: "late"}, time.Now()); err != nil {
+		t.Errorf("SendMessage to the successor: %v", err)
+	}
+}
+
 // A state change is news, not a heartbeat: a listener that hears "still running"
 // once per event cannot tell a turn from a token.
 func TestProcess_EmitsOnlyRealTurnChanges(t *testing.T) {
