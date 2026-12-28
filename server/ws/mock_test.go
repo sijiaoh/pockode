@@ -5,11 +5,14 @@ package ws
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/pockode/server/agent"
 	"github.com/pockode/server/session"
 )
+
+var errMockSessionClosed = errors.New("mock session closed")
 
 type mockSession struct {
 	owner         *mockAgent
@@ -17,8 +20,8 @@ type mockSession struct {
 	events        chan agent.AgentEvent
 	messageQueue  chan string
 	ctx           context.Context
-	mu            sync.Mutex
-	closed        bool
+	closed        chan struct{}
+	closeOnce     sync.Once
 	interruptCh   chan struct{}
 	interruptOnce sync.Once
 }
@@ -37,6 +40,8 @@ func (s *mockSession) SendMessage(prompt agent.Prompt) error {
 	select {
 	case s.messageQueue <- prompt.Text:
 		return nil
+	case <-s.closed:
+		return errMockSessionClosed
 	case <-s.ctx.Done():
 		return s.ctx.Err()
 	}
@@ -69,14 +74,11 @@ func (s *mockSession) SendInterrupt() error {
 	return nil
 }
 
+// Close leaves messageQueue open: the engine sends from goroutines of its own,
+// so a send can still be under way when a test tears down, and on a closed
+// channel it would panic and take the whole package with it.
 func (s *mockSession) Close() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return
-	}
-	s.closed = true
-	close(s.messageQueue)
+	s.closeOnce.Do(func() { close(s.closed) })
 }
 
 type startCall struct {
@@ -189,6 +191,7 @@ func (m *mockAgent) Start(ctx context.Context, opts agent.StartOptions) (agent.S
 		events:       eventsChan,
 		messageQueue: messageQueue,
 		ctx:          ctx,
+		closed:       make(chan struct{}),
 		interruptCh:  make(chan struct{}),
 	}
 
@@ -204,11 +207,7 @@ func (m *mockAgent) Start(ctx context.Context, opts agent.StartOptions) (agent.S
 
 		for {
 			select {
-			case _, ok := <-messageQueue:
-				if !ok {
-					return
-				}
-
+			case <-messageQueue:
 				for _, event := range m.events {
 					select {
 					case eventsChan <- event:
@@ -232,6 +231,8 @@ func (m *mockAgent) Start(ctx context.Context, opts agent.StartOptions) (agent.S
 					}
 				}
 
+			case <-sess.closed:
+				return
 			case <-ctx.Done():
 				return
 			}

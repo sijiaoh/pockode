@@ -16,7 +16,7 @@ Three of them are red. The fourth is the dangerous one, because it is green.
 | Kind | How it looks | What to change | Seen here |
 |---|---|---|---|
 | **The machine is oversubscribed** | More failures the busier the box; a different file fails each run; every failure is a timeout, none is an assertion; serial runs are all green | The runner's own concurrency. Give the timeout enough room for scheduling, not for slow tests — for the one measured exception, see [A test that really is slow](#a-test-that-really-is-slow) | frontend vitest; the `ws` 12 MiB deflate test |
-| **The test assumes a schedule** | Only fails under load, but always at the same line; there is a `time.Sleep` waiting out something, or real time elapsing where a debounce or timer is counting, or a wait that is satisfied by [something drawn before what is asserted on](#frontend-wait-for-what-you-assert-on) | Wait for the signal instead — or, for a timer the code under test owns, [move its clock yourself](#frontend-a-debounce-is-yours-to-run-out). **Not** a longer sleep — unless the budget is a backstop rather than the subject, as in the `relay` case below | `agentrole` `TestExternalChange_NotifiesListener`; `relay` `TestUplinkDialOptionsDoNotTruncateTheTunnel`; `permreview` `TestRoute_FailureDenies`, `TestRoute_IgnoresOtherModes`; `worktree` `TestRefresh_TimedOutReadBacksOffForTTL`, `TestShellProcessKeepsTheWorktreeLoaded`; `shell` `TestProcessInterruptAndKill`, `TestProcessInterruptWhileACommandIsWritten`; `ws` `TestShell_Refusals`; `web` `FilesTab search`; `web` `InputBar` command palette |
+| **The test assumes a schedule** | Only fails under load, but always at the same line; there is a `time.Sleep` waiting out something, or real time elapsing where a debounce or timer is counting, or a wait that is satisfied by [something drawn before what is asserted on](#frontend-wait-for-what-you-assert-on) | Wait for the signal instead — or, for a timer the code under test owns, [move its clock yourself](#frontend-a-debounce-is-yours-to-run-out). **Not** a longer sleep — unless the budget is a backstop rather than the subject, as in the `relay` case below | `agentrole` `TestExternalChange_NotifiesListener`; `relay` `TestUplinkDialOptionsDoNotTruncateTheTunnel`; `permreview` `TestRoute_FailureDenies`, `TestRoute_IgnoresOtherModes`; `worktree` `TestRefresh_TimedOutReadBacksOffForTTL`, `TestShellProcessKeepsTheWorktreeLoaded`; `shell` `TestProcessInterruptAndKill`, `TestProcessInterruptWhileACommandIsWritten`; `ws` `TestShell_Refusals`, `TestHandler_WorkUpdate_Notify`; `web` `FilesTab search`; `web` `InputBar` command palette |
 | **The test fabricates an unreachable state** | Barely correlates with load; fails at a stable rate even on an idle machine running that package alone | Make the test drive a state the implementation can actually reach | `agent/claude` `TestBackgroundWait_OutputPushesTheDeadlineOut` |
 | **Silent pass** | Green. Always green | Make the test assert the precondition it depends on, then mutation-verify | `agent/claude` `TestBackgroundWait_SurvivesAnEmptyTaskList` |
 
@@ -569,7 +569,7 @@ dedicated runner, across three platforms with a 20-minute budget. The worst-case
 numbers measured locally under `-race` alongside a dozen other binaries do not
 describe CI at all.
 
-The eight Go findings, and what each one did *not* change:
+The nine Go findings, and what each one did *not* change:
 
 - **`server/ws` 12 MiB deflate test** — kind 1. `opTimeout` stayed at 60s; the
   test data, assertions and coverage stayed as they were. Only the comment
@@ -666,6 +666,28 @@ The eight Go findings, and what each one did *not* change:
   processes as cores. The new tests (`TestProcessInterruptReachingTheShell*`,
   `TestProcessInterruptTheShellTookIsNotPassedOn`) open the window
   deterministically instead, and each was mutation-verified on macOS and Linux.
+- **`server/ws` `TestHandler_WorkUpdate_Notify`** — kind 2, **zero
+  implementation changes.** To see whether a `work.update` had been notified,
+  the test claimed the work's pending changes itself. The engine claims them
+  too, on a goroutine of its own, and
+  [only one claim may be out](code/work-system.md#input-9-a-notified-change):
+  when the engine's was, the test's was refused with "a delivery of this work's
+  updates is in flight". Measured: 6/100 failed in one process, 1487/2400 with
+  24 processes on 12 cores; 0/100 and 0/2400 after the fix. The refusal is the
+  store preventing a double send, not a lost update. There was a kind-3 side as
+  well: the test environment gives the engine no way to reach an agent, so
+  every delivery failed and put the change back for the test to find. With a
+  working sender it would have been delivered, and usually gone. The test now
+  installs the sender resolver, as `main.go` does, and reads what the agent is
+  sent. For `notify=false` it makes a second change that is always notified and
+  waits for that one: a notice carries everything pending, so once it has
+  arrived without the first change, that change was never going to be told. The
+  mock session had to change too: it recorded a message before queueing it and
+  closed the queue on teardown, so a test that ended in between panicked the
+  whole package with "send on closed channel". It now refuses a late send. The
+  shape to look for: **asserting on state a background goroutine also
+  consumes.** Assert on what comes out the other end, and prove "nothing was
+  sent" with a later message that must arrive, not with a sleep.
 - **`server/agent/claude`** — kind 3, **zero implementation changes.** Every
   write to the background wait's deadline either arms it from `time.Now()` or
   clears it to zero, so a deadline already in the past is a state the
