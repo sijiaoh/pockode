@@ -93,7 +93,7 @@ type unreadMessage struct {
 
 // send remembers a message, encodes it and writes it. Remembered before either,
 // so that the echo can never arrive before its id is known, nor a result be
-// read as though no message were on its way: encoding reads the attachments,
+// read as though no message were on its way: encoding megabytes of images is
 // slow enough for one to come in meanwhile. Forgotten again if either fails, as
 // nothing reached the CLI. A message with no id cannot be recognised when it
 // comes back, so it has no record for a read point or a discard to name; it is

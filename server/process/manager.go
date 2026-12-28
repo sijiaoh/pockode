@@ -150,10 +150,11 @@ var ErrRequestNotPending = errors.New("this request is no longer waiting for an 
 var ErrProcessClosed = errors.New("the session's process was stopped before the message reached it")
 
 // ErrProcessReplaced is ErrProcessClosed for a process stopped so that a
-// successor could take the session over (GetOrCreateProcess). The message
-// reached nothing, and the session is meant to go on: the sender fetches the
-// session's process again and hands it to that one.
-var ErrProcessReplaced = errors.New("the session's process was replaced before the message reached it")
+// successor could take the session over (GetOrCreateProcess), or whose CLI
+// exited on its own. The message reached nothing, and the session is meant to
+// go on: the sender fetches the session's process again and hands it to that
+// one.
+var ErrProcessReplaced = errors.New("the session's process ended before the message reached it")
 
 // Process holds a running agent process. Do not cache references.
 type Process struct {
@@ -194,18 +195,21 @@ type Process struct {
 	// turn ended", "a prompt is pending" — each of which had its own rule for
 	// when it was cleared. There is one rule now, and it is session.ReduceTurn.
 	turn session.TurnState
-	// closed is set when the process is explicitly terminated (Close/Shutdown/reap).
-	// Prevents stale buffered events from emitting state changes (e.g. running/idle)
-	// that would incorrectly interact with the work engine.
+	// closed is set when the process is explicitly terminated (Close/Shutdown/reap),
+	// or its CLI is gone (markEnded). Prevents stale buffered events from emitting
+	// state changes (e.g. running/idle) that would incorrectly interact with the
+	// work engine.
 	closed atomic.Bool
-	// replaced is set, with closed, by stopIfIdle: the process was stopped for a
-	// successor rather than for the session to stop, which is what tells a
-	// sender it raced to hand its message on (ErrProcessReplaced).
+	// replaced is set, with closed, by stopIfIdle and markEnded: the process was
+	// stopped for a successor, or ended by itself, rather than for the session
+	// to stop, which is what tells a sender it raced to hand its message on
+	// (ErrProcessReplaced).
 	replaced atomic.Bool
 	// sendMu makes "is anything waiting on this process" and "a prompt opens a
 	// turn on it" one step each, so that stopIfIdle and SendMessage cannot
-	// interleave: either the prompt opened its turn first and the process is
-	// kept, or the process was closed first and the prompt is refused with
+	// interleave, nor markEnded and SendMessage: either the prompt opened its
+	// turn first and the process is kept — or its end ends that turn — or the
+	// process was closed first and the prompt is refused with
 	// ErrProcessReplaced, to go to the successor. Held over the turn reduction
 	// only — never over a callback, nor while processesMu is held.
 	sendMu sync.Mutex
@@ -425,8 +429,8 @@ func (m *Manager) GetOrCreateProcess(ctx context.Context, meta session.SessionMe
 			break
 		}
 		if proc.closed.Load() {
-			// Being replaced. Its stream takes it out of the map once the CLI has
-			// exited, which is when a successor may start.
+			// Being replaced, or its CLI is gone. Its stream takes it out of the
+			// map once the CLI has exited, which is when a successor may start.
 			m.processesMu.Unlock()
 			<-proc.done
 			continue
@@ -574,6 +578,9 @@ func (m *Manager) GetOrCreateProcess(ctx context.Context, meta session.SessionMe
 			if r := recover(); r != nil {
 				logger.LogPanic(r, "session crashed", "sessionId", sessionID)
 			}
+			// Before the turn is ended below: a message still on its way here
+			// must be refused, not open a turn nothing is left to end.
+			proc.markEnded()
 			// Everything below speaks for the session, so a process that has
 			// already been replaced says none of it. Its successor's
 			// SignalProcessStarted has aborted whatever turn this one was
@@ -581,7 +588,8 @@ func (m *Manager) GetOrCreateProcess(ctx context.Context, meta session.SessionMe
 			// abort the *successor's* turn instead — and with the work engine
 			// stopping work on an aborted turn, that is a work stopped for a
 			// process that died before it.
-			if m.dropProcess(proc) {
+			if m.isReplaced(proc) {
+				m.dropProcess(proc)
 				slog.Info("process ended after being replaced", "sessionId", sessionID)
 				return
 			}
@@ -604,6 +612,10 @@ func (m *Manager) GetOrCreateProcess(ctx context.Context, meta session.SessionMe
 			// kill, the path that leaves a card on screen with nothing behind it.
 			proc.recordExpiries(endCtx, slog.With("sessionId", sessionID),
 				session.SignalProcessEnded, endTransition)
+			// Only now, unless it was taken out already: a successor waits for
+			// a process still in the map to be done, and one started before
+			// the reduction above would have its first turn ended by it.
+			m.dropProcess(proc)
 			m.emitStateChange(sessionID, ProcessStateEnded)
 			slog.Info("process ended", "sessionId", sessionID)
 		}()
@@ -918,8 +930,7 @@ func (m *Manager) Touch(sessionID string) {
 	}
 }
 
-// dropProcess takes p out of the map and reports whether p has been *replaced* —
-// whether some other process now answers for this session.
+// isReplaced reports whether some other process now answers for p's session.
 //
 // The distinction is the whole point, because "gone from the map" covers two
 // opposite cases. A process taken out by a deliberate close (Close, a lease, a
@@ -929,14 +940,20 @@ func (m *Manager) Touch(sessionID string) {
 // collected and the next message builds another moments later, so a predecessor
 // that removed "the process for this session" would evict the live successor,
 // and one that reduced `process_ended` would abort the successor's turn.
+func (m *Manager) isReplaced(p *Process) bool {
+	m.processesMu.Lock()
+	defer m.processesMu.Unlock()
+	current, present := m.processes[p.sessionID]
+	return present && current != p
+}
+
+// dropProcess takes p out of the map, if it is the one in it, once it has ended.
 //
 // The callback fires either way: a process did end, and what the listener does
 // with that (worktree cleanup) re-checks the state itself.
-func (m *Manager) dropProcess(p *Process) (replaced bool) {
+func (m *Manager) dropProcess(p *Process) {
 	m.processesMu.Lock()
-	current, present := m.processes[p.sessionID]
-	replaced = present && current != p
-	if present && !replaced {
+	if m.processes[p.sessionID] == p {
 		m.deleteProcess(p.sessionID)
 	}
 	callback := m.onProcessEnd
@@ -945,7 +962,6 @@ func (m *Manager) dropProcess(p *Process) (replaced bool) {
 	if callback != nil {
 		go callback()
 	}
-	return replaced
 }
 
 // remove removes whatever process a session currently has and returns it.
@@ -1450,8 +1466,9 @@ func (p *Process) noteAgent(note string) {
 // (agent.MessageEvent.ObservedAt): a turn this prompt opens is opened at that
 // instant, so the turn's clock and the record agree on when it began.
 //
-// A process stopped since it was fetched refuses with ErrProcessReplaced or
-// ErrProcessClosed, before anything is recorded; see sendMu.
+// A process stopped since it was fetched, or whose CLI has exited, refuses with
+// ErrProcessReplaced or ErrProcessClosed, before anything is recorded; see
+// sendMu.
 func (p *Process) SendMessage(prompt agent.Prompt, at time.Time) error {
 	p.sendMu.Lock()
 	if p.closed.Load() {
@@ -1548,6 +1565,29 @@ func (p *Process) stopIfIdle() (bool, error) {
 	p.closed.Store(true)
 	p.agentSession.Close()
 	return true, nil
+}
+
+// markEnded closes a process whose CLI is gone, so that a message handed to it
+// from here on is refused and goes to a successor. One closed already keeps the
+// reason it was closed for.
+func (p *Process) markEnded() {
+	p.sendMu.Lock()
+	defer p.sendMu.Unlock()
+	if p.closed.Load() {
+		return
+	}
+	p.replaced.Store(true)
+	p.closed.Store(true)
+}
+
+// LoadAttachments prepares a message's files for this process's agent, which
+// reads those it sends as content. See agent.AttachmentLoader.
+func (p *Process) LoadAttachments(attachments []agent.Attachment) ([]agent.Attachment, error) {
+	loader, ok := p.agentSession.(agent.AttachmentLoader)
+	if !ok {
+		return attachments, nil
+	}
+	return loader.LoadAttachments(attachments)
 }
 
 // ReceivesAttachments reports whether this session's agent can be handed the
@@ -2010,6 +2050,10 @@ func (p *Process) handleEvent(ctx context.Context, log *slog.Logger, event agent
 	// been processed. Announcing after means a listener woken by the change
 	// cannot go looking for a record that is not there yet.
 	in, reduce := turnInputFor(event)
+	if reduce && in.Signal == session.SignalProcessEnded {
+		// The CLI is gone already, before the stream has said so by closing.
+		p.markEnded()
+	}
 	reduce = reduce && p.acceptsTurnInput(in)
 	// Only what the reducer accepted: a closed process's leftover request has
 	// nobody to answer.

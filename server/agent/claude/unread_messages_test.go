@@ -589,7 +589,7 @@ func TestSession_AStopRacingTheEmptyResultKeepsItsEndings(t *testing.T) {
 	}
 }
 
-// A message is known to be on its way before its attachments are read, so a
+// A message is known to be on its way before it is encoded, so a
 // result that comes in meanwhile is not taken for its ending, and a Stop, whose
 // endings are about what the CLI was given, does not let go of it.
 func TestUnreadMessages_WhatComesInWhileAMessageIsPrepared(t *testing.T) {
@@ -628,13 +628,21 @@ func TestUnreadMessages_WhatComesInWhileAMessageIsPrepared(t *testing.T) {
 	}
 }
 
+// brokenStdin is the stdin of a CLI that has gone.
+type brokenStdin struct{}
+
+func (brokenStdin) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+func (brokenStdin) Close() error              { return nil }
+
 // A message that cannot be sent is forgotten.
 func TestSession_AMessageThatCannotBeSentIsForgotten(t *testing.T) {
 	sess := sentSession(t)
-	missing := agent.Attachment{Path: t.TempDir() + "/gone.png", File: agent.FileBlock{Name: "gone.png", MIME: "image/png", Size: 1, Width: 1, Height: 1}}
-	if err := sess.SendMessage(agent.Prompt{Text: "look", ID: "msg-2", Attachments: []agent.Attachment{missing}}); err == nil {
-		t.Fatal("SendMessage succeeded, want the unreadable attachment's error")
+	stdin := sess.stdin
+	sess.stdin = brokenStdin{}
+	if err := sess.SendMessage(agent.Prompt{Text: "look", ID: "msg-2"}); err == nil {
+		t.Fatal("SendMessage succeeded, want the failed write's error")
 	}
+	sess.stdin = stdin
 	if got := endings(runSessionStream(t, sess, notificationResult)); !agentEventsEqual(got, []agent.AgentEvent{agent.DoneEvent{}}) {
 		t.Errorf("got %#v, want nothing handed over to", got)
 	}
@@ -655,10 +663,10 @@ func TestUnreadMessages_AMessageHandedOverToButNeverSentLeavesTheCLIIdle(t *test
 		if next := u.handOver(testLogger(), false); next != "msg-2" {
 			t.Errorf("handed over to %q, want msg-2", next)
 		}
-		return nil, errors.New("unreadable attachment")
+		return nil, errors.New("cannot be encoded")
 	}, write)
 	if err == nil {
-		t.Fatal("send succeeded, want the attachment's error")
+		t.Fatal("send succeeded, want the encoding's error")
 	}
 	if err := u.send("msg-3", ready, write); err != nil {
 		t.Fatalf("send: %v", err)

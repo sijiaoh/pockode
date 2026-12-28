@@ -204,7 +204,7 @@ func (s *appSession) handleTurnCompleted(params json.RawMessage) {
 	// Before the turn is cleared: these results are the turn's own, settled by
 	// its ending, not stragglers after it (see emitEvent).
 	s.releaseHeldSubagents(notif.Turn.Status == "interrupted")
-	s.clearTurn()
+	s.clearTurn(notif.Turn.ID)
 	s.forgetToolInputs()
 	s.forgetReasoning(s.isOwnThread)
 	delete(s.planUpdates, notif.Turn.ID)

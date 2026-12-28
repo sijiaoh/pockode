@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -67,7 +68,7 @@ const mcpConfigPrefix = "mcp-config-"
 // Its name is unique per process run, not per session, because a replaced
 // process unwinds asynchronously — the successor is spawned while the
 // predecessor's goroutine is still running its cleanup (see
-// process.Manager.dropProcess). Sharing one name per session would let that
+// process.Manager.isReplaced). Sharing one name per session would let that
 // cleanup delete the file the successor's CLI has not read yet, and a CLI that
 // finds no config comes up with no work_* tools at all, silently.
 //
@@ -611,24 +612,18 @@ func (s *cliSession) SendMessage(prompt agent.Prompt) error {
 }
 
 // encodeMessage is prompt as the line the CLI reads, with its attachments and
-// the note queued for it.
+// the note queued for it. What goes inline is what LoadAttachments read;
+// anything else is named by path.
 func (s *cliSession) encodeMessage(prompt agent.Prompt) ([]byte, error) {
-	// Read before anything else is done with the prompt: a file that cannot be
-	// read fails the send, and the queued note must still be there for the
-	// prompt the user sends next.
-	images, byPath := splitInlineImages(prompt.Attachments)
+	images, byPath := agent.SplitAttachments(prompt.Attachments, func(a agent.Attachment) bool { return a.Data != nil })
 	content := make([]inputBlock, 0, len(images)+1)
 	for _, a := range images {
-		data, err := os.ReadFile(a.Path)
-		if err != nil {
-			return nil, fmt.Errorf("read attachment %q: %w", a.File.Name, err)
-		}
 		content = append(content, inputBlock{
 			Type: "image",
 			Source: &imageSource{
 				Type:      "base64",
 				MediaType: a.File.MIME,
-				Data:      base64.StdEncoding.EncodeToString(data),
+				Data:      base64.StdEncoding.EncodeToString(a.Data),
 			},
 		})
 	}
@@ -681,13 +676,32 @@ const (
 	maxInlineTotal = 15 << 20
 )
 
-// splitInlineImages picks the attachments that go to claude as image blocks.
-// Dimensions of zero mean the header could not be read, which is as good as a
-// file the API will refuse to decode.
-func splitInlineImages(attachments []agent.Attachment) (inlined, byPath []agent.Attachment) {
+// LoadAttachments implements agent.AttachmentLoader: it reads the images that go
+// to claude as image blocks, at most maxInlineTotal bytes in all.
+func (s *cliSession) LoadAttachments(attachments []agent.Attachment) ([]agent.Attachment, error) {
+	loaded := slices.Clone(attachments)
+	inline := inlineImages()
+	for i := range loaded {
+		a := &loaded[i]
+		if !inline(*a) || a.Data != nil {
+			continue
+		}
+		data, err := os.ReadFile(a.Path)
+		if err != nil {
+			return nil, fmt.Errorf("read attachment %q: %w", a.File.Name, err)
+		}
+		a.Data = data
+	}
+	return loaded, nil
+}
+
+// inlineImages picks the attachments of one message that go to claude as image
+// blocks, asked of each in order. Dimensions of zero mean the header could not
+// be read, which is as good as a file the API will refuse to decode.
+func inlineImages() func(agent.Attachment) bool {
 	var total int64
 	var count int
-	return agent.SplitAttachments(attachments, func(a agent.Attachment) bool {
+	return func(a agent.Attachment) bool {
 		f := a.File
 		ok := count < maxInlineImages &&
 			agent.InlineImageMIMEs[f.MIME] &&
@@ -700,7 +714,7 @@ func splitInlineImages(attachments []agent.Attachment) (inlined, byPath []agent.
 			count++
 		}
 		return ok
-	})
+	}
 }
 
 // ReceivesAttachments marks this session as one that delivers attachments; see

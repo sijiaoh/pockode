@@ -27,6 +27,10 @@ func sentMessage(t *testing.T, prompt agent.Prompt) userMessage {
 	t.Helper()
 	var buf bytes.Buffer
 	sess := &cliSession{log: testLogger(), stdin: nopWriteCloser{&buf}}
+	var err error
+	if prompt.Attachments, err = sess.LoadAttachments(prompt.Attachments); err != nil {
+		t.Fatalf("LoadAttachments: %v", err)
+	}
 	if err := sess.SendMessage(prompt); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
@@ -84,21 +88,48 @@ func TestSession_SendMessage_Attachments(t *testing.T) {
 		}
 	})
 
-	t.Run("a file that cannot be read fails the send", func(t *testing.T) {
-		var buf bytes.Buffer
-		sess := &cliSession{log: testLogger(), stdin: nopWriteCloser{&buf}}
-		err := sess.SendMessage(agent.Prompt{Text: "x", Attachments: []agent.Attachment{
-			{File: agent.FileBlock{MIME: "image/png", Width: 1, Height: 1}, Path: filepath.Join(t.TempDir(), "gone.png")},
-		}})
-		if err == nil || buf.Len() != 0 {
-			t.Errorf("err = %v, wrote %q; want an error and nothing sent", err, buf.String())
-		}
-	})
+}
+
+// Everything that can fail about a file fails here, before the message is
+// recorded, and the files keep the order the record lists them in.
+func TestSession_LoadAttachments(t *testing.T) {
+	image := func(path string) agent.Attachment {
+		return agent.Attachment{File: agent.FileBlock{Name: "shot.png", MIME: "image/png", Size: 3, Width: 1, Height: 1}, Path: path}
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	pdf := agent.Attachment{File: agent.FileBlock{Name: "a.pdf", MIME: "application/pdf"}, Path: gone}
+	sess := &cliSession{log: testLogger()}
+
+	given := []agent.Attachment{pdf, image(writeAttachment(t, "b.png", []byte("one"))), pdf, image(writeAttachment(t, "c.png", []byte("two")))}
+	loaded, err := sess.LoadAttachments(given)
+	if err != nil {
+		t.Fatalf("LoadAttachments: %v", err)
+	}
+	var got []string
+	for _, a := range loaded {
+		got = append(got, a.File.Name+":"+string(a.Data))
+	}
+	if want := []string{"a.pdf:", "shot.png:one", "a.pdf:", "shot.png:two"}; !slices.Equal(got, want) {
+		t.Errorf("loaded %q, want %q", got, want)
+	}
+	if given[1].Data != nil {
+		t.Error("the caller's attachments were changed")
+	}
+
+	// A message handed on to a successor process brings its files with it.
+	loaded[1].Path = gone
+	if _, err := sess.LoadAttachments(loaded); err != nil {
+		t.Errorf("loaded files were read again: %v", err)
+	}
+
+	if _, err := sess.LoadAttachments([]agent.Attachment{image(gone)}); err == nil || !strings.Contains(err.Error(), "shot.png") {
+		t.Errorf("err = %v, want one naming the file that cannot be read", err)
+	}
 }
 
 // Every image the API would refuse goes by path: a refused image block stays in
 // claude's transcript and breaks every later turn.
-func TestSplitInlineImages(t *testing.T) {
+func TestInlineImages(t *testing.T) {
 	img := func(size int64, w, h int) agent.Attachment {
 		return agent.Attachment{File: agent.FileBlock{MIME: "image/png", Size: size, Width: w, Height: h}}
 	}
@@ -125,7 +156,7 @@ func TestSplitInlineImages(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			inlined, byPath := splitInlineImages(tt.in)
+			inlined, byPath := agent.SplitAttachments(tt.in, inlineImages())
 			if len(inlined) != tt.inline || len(inlined)+len(byPath) != len(tt.in) {
 				t.Errorf("inlined %d, by path %d; want %d inlined of %d", len(inlined), len(byPath), tt.inline, len(tt.in))
 			}

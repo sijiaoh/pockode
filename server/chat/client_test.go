@@ -26,6 +26,10 @@ type mockAgent struct {
 	// sessions are. Set before the first session is started.
 	receivesAttachments bool
 
+	// loadAttachments, when set, is what those sessions read a message's files
+	// with (agent.AttachmentLoader). Set before the first session is started.
+	loadAttachments func([]agent.Attachment) ([]agent.Attachment, error)
+
 	// handoverErr, when set, is what every session's SendMessage fails with:
 	// a CLI whose stdin is gone. Set before the first session is started.
 	handoverErr error
@@ -41,7 +45,7 @@ func (a *mockAgent) Start(_ context.Context, opts agent.StartOptions) (agent.Ses
 	a.htmlFirst = append(a.htmlFirst, opts.HTMLFirst)
 	a.mu.Unlock()
 	if a.receivesAttachments {
-		sess := &attachmentReceivingSession{mockSession{events: make(chan agent.AgentEvent)}}
+		sess := &attachmentReceivingSession{mockSession{events: make(chan agent.AgentEvent)}, a.loadAttachments}
 		a.mu.Lock()
 		a.sessions = append(a.sessions, &sess.mockSession)
 		a.mu.Unlock()
@@ -148,10 +152,20 @@ func (s *mockSession) SendInterrupt() error { return nil }
 func (s *mockSession) Close()               { close(s.events) }
 
 // attachmentReceivingSession is a mockSession that also implements
-// agent.AttachmentReceiver.
-type attachmentReceivingSession struct{ mockSession }
+// agent.AttachmentReceiver and agent.AttachmentLoader.
+type attachmentReceivingSession struct {
+	mockSession
+	load func([]agent.Attachment) ([]agent.Attachment, error)
+}
 
 func (s *attachmentReceivingSession) ReceivesAttachments() {}
+
+func (s *attachmentReceivingSession) LoadAttachments(files []agent.Attachment) ([]agent.Attachment, error) {
+	if s.load == nil {
+		return files, nil
+	}
+	return s.load(files)
+}
 
 // streamRecorder is what the process manager's sequencer hands a session's
 // records to in these tests: every record of the session, the process's and

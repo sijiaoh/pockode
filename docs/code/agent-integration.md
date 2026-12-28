@@ -131,9 +131,15 @@ Two orderings carry the rest:
   is waiting on this process, close it" and "this prompt opens a turn on it" one
   step each: either the prompt opened its turn first and the process is kept,
   or the process closed first and `SendMessage` refuses with
-  `ErrProcessReplaced` before anything is recorded. `chat.Client` then fetches
+  `ErrProcessReplaced` before any turn opens. `chat.Client` then fetches
   the session's process again and hands the same message, already in the
-  transcript, to that one. Only a replacement is retried: a process closed
+  transcript, to that one. A CLI that exits on its own is the same race:
+  `markEnded` closes its process under `sendMu` before the final
+  `process_ended` is reduced, so a prompt either opened its turn in time for
+  that reduction to end it, or is refused and goes to a successor. No turn is
+  left open with no process behind it. A message is offered to at most
+  `maxHandovers` processes, so a CLI that dies as it starts fails the send
+  rather than being started for ever. Nothing else is retried: a process closed
   because its session was deleted, its work stopped or its settings changed
   answers `ErrProcessClosed`, and nothing is started in its place. The idle
   test reads the turn from the store, not the process's copy, which can lag a
@@ -253,8 +259,8 @@ behind a message of several MB blocked on a full pipe would stop draining the
 very stdout that write is waiting on. A second lock, which only senders take,
 is held across the write, so that the set keeps the order the CLI is given the
 messages in ([Handing Over to a Queued Message](#handing-over-to-a-queued-message)). An id is
-added before the message's attachments are read and the message is written, so
-neither its echo nor a result that says nothing about it
+added before the message is encoded and written, so neither its echo nor a
+result that says nothing about it
 ([A Result Ahead of the Message](#a-result-ahead-of-the-message)) can arrive
 first, and removed if either fails. An echo of a message carrying images comes
 back with their base64 and can be too long to buffer; it still gives its read
@@ -1311,11 +1317,19 @@ since the flag is read once and an upload can arrive while the process runs).
 Without it every file sent by path would raise a permission request, and a work
 running unattended would stall on one.
 
-`chat.ResolveAttachments` opens every file before anything is recorded, so a
-missing file refuses the message whole. The adapter reads the image bytes later,
-after the record is written; a file that disappears in between fails the send
-the way a broken stdin write does — the error reaches the sender and the record
-stays.
+Every read Pockode makes of the files comes before the message is recorded, the
+session is marked started or a turn opens, so a file that fails one refuses the
+message whole and leaves any running turn alone. `chat.ResolveAttachments` opens
+each file to describe it. An adapter that sends content inline then reads it
+through `agent.AttachmentLoader`, which `chat.Client` calls ahead of the record;
+claude implements it, and its `SendMessage` touches no file. Reading there
+instead would fail with the turn already open and nothing to end it. codex hands
+over paths only and has no loader. A file the store does not have is
+`chat.ErrAttachmentNotFound`; one that is there but cannot be read is
+`chat.ErrAttachmentUnreadable`. Both are answered `InvalidParams`, on which the
+web client puts the text and files back in the composer with the reason (the
+text only if nothing new was typed there); the second is also logged as an
+error, being the server's fault.
 
 A known limit of the path note: it names files by their absolute path, and that
 text becomes part of claude's own transcript. A forked claude session resumes
@@ -2162,7 +2176,8 @@ with no error message anywhere:
   would hand whichever session started last to all of them.
 - The name is unique per run, not per session, because a replaced process
   unwinds asynchronously: its successor is spawned while the predecessor's
-  goroutine is still running its cleanup (`process.Manager.dropProcess`). A
+  goroutine is still running its cleanup
+  ([A Process That Has Been Replaced](#a-process-that-has-been-replaced)). A
   shared name would let that cleanup delete the file the successor's CLI has not
   read yet, and a CLI that finds no config comes up with no `work_*` tools at
   all.
@@ -3365,7 +3380,9 @@ app-server answers both inside the turn already running, and the second
 `turn/start` returns that turn's own id (measured on codex-cli 0.153.0). It is the
 better of the two — nothing the agent had already done is thrown away — but it is
 why `agent.Session.SendMessage` promises nothing about endings *per message*, and
-why Codex's adapter counts nothing per message either.
+why Codex's adapter counts nothing per message either. Codex can also refuse to
+steer a turn; what that does to the turn is in [Ending a Turn Exactly
+Once](#ending-a-turn-exactly-once).
 
 What the row does not say is where the two answers go. Sharing an ending is not
 sharing an *answer*: the agent reads the second message part-way through the turn
@@ -5408,9 +5425,9 @@ closed work's grace, by a Stop — and the next message builds another under the
 same id moments later. The predecessor's stream then ends *after* its successor
 is in the map, and everything the ending does is written in terms of the session.
 
-So the epilogue asks first whether this process is still the session's
-(`dropProcess`, by identity), and says nothing at all if it is not. Both halves
-of it are wrong once it has been replaced:
+So the epilogue asks first whether another process has taken the session over
+(`isReplaced`, by identity), and says nothing for the session if one has. Both
+halves of it are wrong once it has been replaced:
 
 - **Removing "the process for this session" evicts the live successor.** It keeps
   running, unreachable and uncollectable — no lease can find it — while the
@@ -5425,6 +5442,12 @@ of it are wrong once it has been replaced:
 This is why every collection path removes by identity rather than by name, and
 why `Close(sessionID)` — which means "whatever process this session has now" —
 is the one that is allowed to be keyed on the id.
+
+A process whose CLI exits on its own has no successor yet, and the order of its
+epilogue keeps it that way: it leaves the map (`dropProcess`) only after its last
+turn has been reduced. Until then `GetOrCreateProcess` finds it closed and waits
+for it, so no successor can start in time to have its first turn ended by that
+reduction.
 
 `reason` is a field on the cancellation record, shared with expiry, because "why
 did this stop waiting for me" is one question:
@@ -6414,12 +6437,21 @@ Both agents promise exactly one `AwaitsUserInput` event per turn, and each gets
 there differently.
 
 Codex gets there for free: `turn/completed` is a notification the CLI sends once
-per turn, and it is the only thing that produces an ending. Nothing has to be
-correlated, because the ending is announced rather than inferred — which is what
-the MCP channel could not do, where an aborted `tools/call` was simply never
+per turn, and it is the only thing that ends a turn Codex started. Nothing has
+to be correlated, because the ending is announced rather than inferred — which is
+what the MCP channel could not do, where an aborted `tools/call` was simply never
 answered and Pockode had to resolve the pending request itself. The one rule left
 is that a `turn/completed` Pockode cannot parse still ends the turn: a turn left
 pending waits for an event that is never coming.
+
+**A refused `turn/start` ends a turn only when Codex has none.** Pockode's turn
+opened with the prompt, so with nothing running on Codex's side no
+`turn/completed` will come, and the refusal is an `ErrorEvent` that ends it. If
+Codex is in a turn, or has accepted one it has not announced yet
+(`acceptedTurnID`), that turn belongs to an earlier message and goes on: the
+refusal is a `WarningEvent`, code `message_refused`, saying the message was not
+taken and should be sent again. The message's record stays, with the warning
+after it.
 
 An interrupt does not end a turn by itself. `turn/interrupt` asks, and the turn's
 own `turn/completed` — `status: "interrupted"` — is still what ends it. A turn
@@ -6436,10 +6468,12 @@ in that window has nothing to name, so it is remembered and carried out by
 stop and a stop carried forward would kill whatever the user sends next.
 
 The turn id in the `turn/start` *reply* is deliberately not used for this, though
-it is there. That reply is handled on a goroutine of its own, while every
-`turn/started` and `turn/completed` arrives on the single reader — so adopting the
-reply's id could put a finished turn back after `turn/completed` had cleared it,
-and leave the session holding a turn that no longer exists.
+it is there. The turn it names has not begun, and what arrives before its
+`turn/started` is not its own, so `acceptTurn` keeps the id apart from the
+running turn's, only to judge a refusal (above). Replies are handled on the same
+reader goroutine as notifications, in the order Codex sends them; a late reply
+naming the turn that is running, or the one that ended last, is not taken for a
+turn still to begin.
 
 **What a stop did not stop goes on reporting after the ending.** Measured on
 codex-cli 0.171.0: `turn/interrupt` is answered with an interrupted

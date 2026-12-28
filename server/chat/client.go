@@ -158,7 +158,7 @@ func (c *Client) notifySettled(sessionID string, settled []agent.SettledQuestion
 //
 // attachments are files already in the session's attachment store; the message
 // is refused whole with ErrAttachmentsUnsupported when the agent cannot take
-// them.
+// them, and with ErrAttachmentUnreadable when one cannot be read.
 func (c *Client) SendMessage(ctx context.Context, sessionID, content string, attachments []agent.Attachment, messageID string) (Sent, error) {
 	return c.sendOnce(ctx, sessionID, messageID, func() (Sent, error) {
 		return c.sendEvent(ctx, sessionID, agent.MessageEvent{Content: content, MessageID: messageID}, attachments)
@@ -317,11 +317,17 @@ func (c *Client) claimSend(ctx context.Context, key string) (release func(), err
 	}
 }
 
+// maxHandovers is how many processes one message is offered to. A process lost
+// between being fetched and being handed the message is rare, so more than a
+// couple in a row is a CLI that dies as it starts, which another start will not
+// cure and must not be repeated for ever.
+const maxHandovers = 5
+
 // sendEvent delivers one message to the agent, records it, and tells subscribers.
 // It returns what names the record, or the zero Sent if there is none. The
 // event's MessageID is the sender's, or minted here when it named none.
 func (c *Client) sendEvent(ctx context.Context, sessionID string, event agent.MessageEvent, attachments []agent.Attachment) (Sent, error) {
-	proc, err := c.processToDeliverTo(ctx, sessionID, len(attachments) > 0)
+	proc, attachments, err := c.processToDeliverTo(ctx, sessionID, attachments)
 	if err != nil {
 		return Sent{}, err
 	}
@@ -363,14 +369,19 @@ func (c *Client) sendEvent(ctx context.Context, sessionID string, event agent.Me
 
 	prompt := agent.Prompt{Text: event.Content, ID: event.MessageID, Attachments: attachments}
 	err = proc.SendMessage(prompt, receivedAt)
-	for errors.Is(err, process.ErrProcessReplaced) {
+	for handovers := 1; errors.Is(err, process.ErrProcessReplaced); handovers++ {
+		if handovers == maxHandovers {
+			return Sent{}, fmt.Errorf("gave up after %d of the agent's processes ended before taking the message: %w", handovers, err)
+		}
 		// Stopped between the fetch and here for a successor — to run as the
-		// account chosen since, by another message's fetch. Nothing reached it,
-		// and the record above is this message's either way, so the message
-		// goes to the process the session has now. If that one cannot be had —
-		// the new account cannot start — the record stays without an answer,
-		// as it does for any send that fails after it was written.
-		if proc, err = c.processToDeliverTo(ctx, sessionID, len(attachments) > 0); err != nil {
+		// account chosen since, by another message's fetch — or its CLI exited
+		// on its own. Nothing reached it, and the record above is this
+		// message's either way, so the message goes to the process the session
+		// has now. If that one cannot be had — the new account cannot start —
+		// the record stays without an answer, as it does for any send that
+		// fails after it was written.
+		// The files are in memory by now, so this reads none of them again.
+		if proc, _, err = c.processToDeliverTo(ctx, sessionID, attachments); err != nil {
 			return Sent{}, err
 		}
 		err = proc.SendMessage(prompt, receivedAt)
@@ -383,7 +394,9 @@ func (c *Client) sendEvent(ctx context.Context, sessionID string, event agent.Me
 }
 
 // processToDeliverTo returns the process a message is about to be handed to,
-// with the session marked started, or the reason the message is refused.
+// with the session marked started, and the message's attachments as that
+// process is to get them (agent.AttachmentLoader) — or the reason the message
+// is refused.
 //
 // Before the append, not after: a refused message must leave no trace. A
 // record written here would be in the transcript on the next reload of a
@@ -405,28 +418,35 @@ func (c *Client) sendEvent(ctx context.Context, sessionID string, event agent.Me
 // mark is honoured by fetching again, which replaces a process started with
 // the old value. The second pass always matches — nothing can change the
 // value of a started session.
-func (c *Client) processToDeliverTo(ctx context.Context, sessionID string, hasAttachments bool) (*process.Process, error) {
+func (c *Client) processToDeliverTo(ctx context.Context, sessionID string, attachments []agent.Attachment) (*process.Process, []agent.Attachment, error) {
 	for {
 		proc, err := c.getOrCreateProcess(ctx, sessionID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		if len(attachments) > 0 {
+			if !proc.ReceivesAttachments() {
+				return nil, nil, ErrAttachmentsUnsupported
+			}
+			if attachments, err = proc.LoadAttachments(attachments); err != nil {
+				return nil, nil, fmt.Errorf("%w: %w", ErrAttachmentUnreadable, err)
+			}
+		}
+		// After the files are read, which takes long enough for the turn to
+		// have come to a request meanwhile.
 		if proc.TurnState().AwaitingUserAnswer() {
-			return nil, ErrTurnAwaitingAnswer
-		}
-		if hasAttachments && !proc.ReceivesAttachments() {
-			return nil, ErrAttachmentsUnsupported
+			return nil, nil, ErrTurnAwaitingAnswer
 		}
 
 		started, err := c.store.MarkStarted(ctx, sessionID)
 		if err != nil {
 			if errors.Is(err, session.ErrSessionNotFound) {
-				return nil, ErrSessionNotFound
+				return nil, nil, ErrSessionNotFound
 			}
-			return nil, fmt.Errorf("mark session started: %w", err)
+			return nil, nil, fmt.Errorf("mark session started: %w", err)
 		}
 		if proc.HTMLFirst() == started.HTMLFirst {
-			return proc, nil
+			return proc, attachments, nil
 		}
 	}
 }

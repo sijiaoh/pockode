@@ -1,6 +1,9 @@
 package ws
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/pockode/server/agent"
@@ -90,5 +93,47 @@ func TestHandler_MessageWithAttachmentsRefused(t *testing.T) {
 				t.Errorf("agent was sent %q, want nothing", got)
 			}
 		})
+	}
+}
+
+// unreadableFilesAgent is an agent whose sessions cannot read what the user
+// attached.
+type unreadableFilesAgent struct{ attachmentMockAgent }
+
+type unreadableFilesSession struct{ attachmentReceivingSession }
+
+func (unreadableFilesSession) LoadAttachments([]agent.Attachment) ([]agent.Attachment, error) {
+	return nil, errors.New("shot.png: input/output error")
+}
+
+func (m unreadableFilesAgent) Start(ctx context.Context, opts agent.StartOptions) (agent.Session, error) {
+	sess, err := m.attachmentMockAgent.Start(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return unreadableFilesSession{sess.(attachmentReceivingSession)}, nil
+}
+
+// Invalid params is the code on which the client gives the text and files back
+// to the composer; as an internal error the message would stay in the chat as
+// one that failed.
+func TestHandler_MessageWithUnreadableAttachmentIsRefused(t *testing.T) {
+	mock := &mockAgent{}
+	env := newTestEnvWithAgent(t, mock, unreadableFilesAgent{attachmentMockAgent{mock}}, t.TempDir())
+	row, _ := env.createSession()
+	id, err := attachments.NewStore(env.getMainWorktree().DataDir, row.ID).Put(pngPixel, ".png")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp := env.call("chat.message", rpc.MessageParams{
+		SessionID: row.ID, Content: "look",
+		Attachments: []rpc.MessageAttachmentParams{{ID: id, Name: "shot.png"}},
+	})
+	if resp.Error == nil || resp.Error.Code != jsonrpc2.CodeInvalidParams || !strings.Contains(resp.Error.Message, "input/output error") {
+		t.Fatalf("response = %+v, want CodeInvalidParams with the reason", resp)
+	}
+	if records := messageRecords(t, env, row.ID); len(records) != 0 {
+		t.Errorf("message records = %+v, want none", records)
 	}
 }
