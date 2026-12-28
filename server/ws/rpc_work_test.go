@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pockode/server/agentrole"
 	"github.com/pockode/server/rpc"
@@ -946,36 +947,59 @@ func TestHandler_WorkUpdate_RequiresNotify(t *testing.T) {
 	}
 }
 
+// Whether an update reaches the agent is what the caller asked for with notify.
+//
+// Read off what the agent is sent, not off the store's pending state: the
+// engine claims a notified change on a goroutine of its own, so whether it is
+// still pending when the reply arrives is a matter of scheduling.
 func TestHandler_WorkUpdate_Notify(t *testing.T) {
 	for _, notify := range []bool{true, false} {
 		t.Run(fmt.Sprintf("notify=%v", notify), func(t *testing.T) {
 			env := newTestEnv(t, &mockAgent{})
+			// The environment leaves this out, and without it the engine can
+			// reach no agent.
+			env.handler.workEngine.SetSenderResolver(env.worktreeManager)
+			// Waiting, so that the mock's ended turns are not nudged.
+			workID, sessionID := startWorkWaiting(t, env, work.WaitChild)
 
-			createResp := env.call("work.create", rpc.WorkCreateParams{
-				AgentRoleID: env.testRoleID,
-				Title:       "Original title",
-			})
-			var created work.Work
-			json.Unmarshal(createResp.Result, &created)
-			// Only a work that has run has an agent to tell.
-			if _, err := env.workStore.Start(context.Background(), created.ID, "sess-1"); err != nil {
-				t.Fatal(err)
+			update := func(params rpc.WorkUpdateParams) {
+				t.Helper()
+				params.ID = workID
+				if resp := env.call("work.update", params); resp.Error != nil {
+					t.Fatalf("unexpected error: %s", resp.Error.Message)
+				}
+			}
+			told := func(text string) (n int) {
+				for _, msg := range env.mock.sentMessagesFor(sessionID) {
+					if strings.Contains(msg, text) {
+						n++
+					}
+				}
+				return n
 			}
 
 			body := "Changed requirement"
-			if resp := env.call("work.update", rpc.WorkUpdateParams{ID: created.ID, Body: &body, Notify: &notify}); resp.Error != nil {
-				t.Fatalf("unexpected error: %s", resp.Error.Message)
+			update(rpc.WorkUpdateParams{Body: &body, Notify: &notify})
+			// A second, always notified change decides "not told": a delivery
+			// carries everything pending, so once this one has arrived the body
+			// has too, or never will.
+			title, always := "Changed title", true
+			update(rpc.WorkUpdateParams{Title: &title, Notify: &always})
+
+			deadline := time.Now().Add(opTimeout)
+			for told(title) == 0 {
+				if time.Now().After(deadline) {
+					t.Fatalf("the agent was never told of the title; sent %q", env.mock.sentMessagesFor(sessionID))
+				}
+				time.Sleep(5 * time.Millisecond)
 			}
 
-			u, ok, err := env.workStore.ClaimPendingUpdates(context.Background(), created.ID)
-			if err != nil {
-				t.Fatal(err)
+			want := 0
+			if notify {
+				want = 1
 			}
-			if ok != notify {
-				t.Fatalf("pending = %v, want %v", ok, notify)
-			}
-			if ok && (u.Body == nil || *u.Body != body) {
-				t.Errorf("Body = %v, want %q", u.Body, body)
+			if got := told(body); got != want {
+				t.Errorf("agent told of the body %d times, want %d; sent %q", got, want, env.mock.sentMessagesFor(sessionID))
 			}
 		})
 	}
