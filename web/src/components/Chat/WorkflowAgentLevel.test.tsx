@@ -9,7 +9,7 @@ import type {
 } from "../../lib/rpc/workflowAgent";
 import { workflowAgentKey } from "../../lib/transcriptLevels";
 import { useWSStore } from "../../lib/wsStore";
-import { resetItems, text, tool } from "../../test/chatItemsFixture";
+import { resetItems, text, tool, warning } from "../../test/chatItemsFixture";
 import type {
 	AssistantMessage,
 	WorkflowAgent,
@@ -147,6 +147,10 @@ describe("a phase card's rows", () => {
 });
 
 describe("how a workflow agent ended", () => {
+	/** The transcript alone: the card's row and the header name the error too. */
+	const transcript = () =>
+		within(screen.getByRole("region", { name: /work$/ }));
+
 	it("is its last words as a report, not drawn twice", async () => {
 		read.mockResolvedValue(
 			part({
@@ -183,6 +187,35 @@ describe("how a workflow agent ended", () => {
 		read.mockResolvedValue(part());
 		openLevel(fields);
 		expect(await screen.findByText(says)).toBeInTheDocument();
+	});
+
+	it("is an error said once, the record's last words being the same", async () => {
+		read.mockResolvedValue(
+			part({ items: [text("Looking."), warning("Too long.")] }),
+		);
+		openLevel({ state: "failed", error: "Too long." });
+		expect(await screen.findByText("Error")).toBeInTheDocument();
+		expect(transcript().getAllByText(/Too long\./)).toHaveLength(1);
+		expect(screen.getByText("Looking.")).toBeInTheDocument();
+	});
+
+	it("is an error said beside the warning when the end was not read", async () => {
+		read.mockResolvedValueOnce(
+			part({ ended: false, items: [warning("Too long.")] }),
+		);
+		const update = openLevel({ state: "running" });
+		expect(await transcript().findByText(/Too long\./)).toBeInTheDocument();
+		read.mockResolvedValue(part({ status: "gone" }));
+		update(agentOf({ state: "failed", error: "Too long." }));
+		expect(await screen.findByText("Error")).toBeInTheDocument();
+		expect(transcript().getAllByText(/Too long\./)).toHaveLength(2);
+	});
+
+	it("is an error without the record", async () => {
+		read.mockResolvedValue(part({ status: "gone" }));
+		openLevel({ state: "failed", error: "Too long." });
+		expect(await screen.findByText("Error")).toBeInTheDocument();
+		expect(transcript().getByText("Too long.")).toBeInTheDocument();
 	});
 
 	it("is not said while the agent runs", async () => {

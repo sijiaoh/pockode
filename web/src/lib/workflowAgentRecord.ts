@@ -385,7 +385,7 @@ function pageOf(reply: WorkflowAgentReadResult) {
 // shape; what the agent calls it with is what the workflow receives.
 const STRUCTURED_OUTPUT = "StructuredOutput";
 
-/** What a finished agent left, taken out of the parts it is drawn apart from. */
+/** What an agent that ended left, taken out of the parts it is drawn apart from. */
 export interface AgentOutcome {
 	/** The parts without it. */
 	parts: ContentPart[];
@@ -393,16 +393,22 @@ export interface AgentOutcome {
 	result?: string;
 	/** Its last words. */
 	report?: string;
+	/** Why it failed, in the longer of the words Pockode kept and the record's. */
+	error?: string;
 }
 
 /**
  * Data comes before words: it is what the workflow received, whatever the
- * agent said after it. Only an agent that is done has either.
+ * agent said after it. Only an agent that is done has either, and only a failed
+ * one an error.
+ *
+ * For a record read to its end: `parts` has to have the agent's last one.
  */
 export function agentOutcome(
 	agent: WorkflowAgent,
 	parts: ContentPart[],
 ): AgentOutcome {
+	if (agent.state === "failed") return failedOutcome(agent.error, parts);
 	if (agent.state !== "done") return { parts };
 	const returned = parts.findLast(
 		(part) =>
@@ -420,4 +426,23 @@ export function agentOutcome(
 	return last?.type === "text"
 		? { parts: parts.slice(0, -1), report: last.content }
 		: { parts };
+}
+
+/**
+ * The CLI's last words are often the error it reported. They are taken for it
+ * only where one text contains the other: an error said twice is better than
+ * one said nowhere (docs/tool-call-ui.md#how-it-ended).
+ */
+function failedOutcome(
+	kept: string | undefined,
+	parts: ContentPart[],
+): AgentOutcome {
+	const last = parts.at(-1);
+	if (!kept || last?.type !== "warning") return { parts, error: kept };
+	const said = last.message.trim();
+	// Where: the server ends an error it cut with this (`clipLines`).
+	const known = kept.trim().replace(/…$/, "").trimEnd();
+	if (known.includes(said)) return { parts: parts.slice(0, -1), error: kept };
+	if (said.includes(known)) return { parts: parts.slice(0, -1), error: said };
+	return { parts, error: kept };
 }
