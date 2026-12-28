@@ -4838,6 +4838,14 @@ longer than [what Pockode keeps](code/agent-integration.md#workflow-runs) ends i
   chat's. A group whose calls span two parts joins, as it does there.
 - **The prompt is drawn once the beginning is loaded**, at the top, under its
   label. Until then the reserve is there. It is never shown above a gap.
+- **The prompt starts with the task.** The CLI puts a paragraph of its own
+  before it (`[Workflow harness — computed task] …`) and indents the task under
+  it. Both are taken off, the paragraph without a trace: it is the same in every
+  agent and was written for the model, like the other CLI notes a record's
+  transcript leaves out. A fold would put a control in every agent for text
+  nobody needs. That holds only for a prompt that has
+  [exactly the known form](code/agent-integration.md#the-harness-text-before-the-task);
+  any other is drawn whole, as it was sent.
 - **A part that fails to load** leaves everything loaded in place, stills the
   reserve and says so above the oldest part:
   `Failed to load earlier work: <reason>` with **Retry**. It is the chat's
