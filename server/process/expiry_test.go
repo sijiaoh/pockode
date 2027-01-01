@@ -3,6 +3,7 @@ package process
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -255,5 +256,80 @@ func TestExpiry_BelongsToNoTurnOnceItsTurnIsOver(t *testing.T) {
 		if turn != session.NoTurn {
 			t.Errorf("expiry of %s is in %+v, want no turn", id, turn)
 		}
+	}
+}
+
+// A stop answers for the turn it was asked of and no other: a CLI that dies in
+// a later turn died unasked, whether the stop was acknowledged or the turn
+// finished before it landed.
+func TestStop_CoversADeathOfItsOwnTurnOnly(t *testing.T) {
+	died := []agent.AgentEvent{agent.ErrorEvent{Error: "boom", ProcessDied: true}, agent.ProcessEndedEvent{ProcessDied: true}}
+	for _, tc := range []struct {
+		name string
+		// ending ends the turn the stop was asked of before the next one; nil
+		// for a CLI that dies in the same turn.
+		ending agent.AgentEvent
+		want   session.TurnOutcome
+	}{
+		{"same turn", nil, session.OutcomeAborted},
+		{"after the stop landed", agent.InterruptedEvent{}, session.OutcomeProcessDied},
+		{"after the turn finished first", agent.DoneEvent{}, session.OutcomeProcessDied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, mock, store, proc := startedTurn(t, leaseTestBudgets)
+			sess := mock.session(t, "sess-1")
+			if err := proc.SendInterrupt(); err != nil {
+				t.Fatal(err)
+			}
+			if tc.ending != nil {
+				sess.emit(t, tc.ending)
+				waitUntil(t, "the first turn to end", func() bool { return !proc.turnState().Open })
+				if err := proc.SendMessage(agent.Prompt{Text: "again"}, time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, event := range died {
+				sess.emit(t, event)
+			}
+			sess.Close()
+			<-proc.done
+
+			meta, _, err := store.Get("sess-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if meta.Turn.LastOutcome != tc.want {
+				t.Errorf("outcome = %q, want %q", meta.Turn.LastOutcome, tc.want)
+			}
+		})
+	}
+}
+
+// A CLI that dies just as Pockode closes its process was asked to end: its own
+// report of dying unasked was already on its way, and is out of date.
+func TestClosedProcess_DeathOnItsWayIsNotUnasked(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stop asked first: %v", stopped), func(t *testing.T) {
+			_, mock, store, proc := startedTurn(t, leaseTestBudgets)
+			sess := mock.session(t, "sess-1")
+			if stopped {
+				if err := proc.SendInterrupt(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			proc.closed.Store(true)
+			sess.emit(t, agent.ErrorEvent{Error: "boom", ProcessDied: true})
+			sess.emit(t, agent.ProcessEndedEvent{ProcessDied: true})
+			sess.Close()
+			<-proc.done
+
+			meta, _, err := store.Get("sess-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if meta.Turn.Open || meta.Turn.LastOutcome != session.OutcomeAborted {
+				t.Errorf("open = %v, outcome = %q, want ended as %q", meta.Turn.Open, meta.Turn.LastOutcome, session.OutcomeAborted)
+			}
+		})
 	}
 }

@@ -178,10 +178,12 @@ func (a *Agent) Start(ctx context.Context, opts agent.StartOptions) (agent.Sessi
 
 		stderrCh := agent.ReadStderr(proc.Stderr, "codex")
 		sess.runReadLoop(proc.Stdout)
-		sess.cancelPendingApprovals()
+		// Approvals still on screen are left to expire with the process, which
+		// is what says why (process.Process.recordExpiries); withdrawing them
+		// here would take the reason away. closeEvents lets go of their waits.
 		agent.WaitForProcess(procCtx, log, proc, stderrCh, events)
 
-		agent.EmitProcessEnded(log, events)
+		agent.EmitProcessEnded(procCtx, log, events)
 	}()
 
 	// Handshake and open the thread before returning. The deadline lives on a

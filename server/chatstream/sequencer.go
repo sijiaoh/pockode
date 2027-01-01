@@ -171,7 +171,7 @@ func (s *Sequencer) Advance(ctx context.Context, sessionID string, in session.Tu
 	}
 
 	if record == nil && abortsWithoutRecord(in.Signal, transition) {
-		_, _ = s.appendLocked(ctx, sessionID, agent.ProcessEndedRecord{}, session.NoTurn)
+		_, _ = s.appendLocked(ctx, sessionID, agent.ProcessEndedRecord{ProcessDied: in.ProcessDied}, session.NoTurn)
 	}
 
 	// A handover's record is the ending of the turn before, so it goes ahead

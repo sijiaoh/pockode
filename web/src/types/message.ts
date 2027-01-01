@@ -1422,7 +1422,14 @@ export interface TurnBlocker {
  * `phase` to find out. */
 export type TurnPhase = "idle" | "running" | "blocked";
 
-export type TurnOutcome = "completed" | "failed" | "auth_failed" | "aborted";
+/** `process_died` is a turn whose agent process died with nobody asking it to:
+ * an abort to the work it ran, an error to the session list. */
+export type TurnOutcome =
+	| "completed"
+	| "failed"
+	| "auth_failed"
+	| "aborted"
+	| "process_died";
 
 export interface SessionTurn {
 	phase: TurnPhase;

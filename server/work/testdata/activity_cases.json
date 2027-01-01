@@ -156,6 +156,11 @@
       "want": "failed"
     },
     {
+      "name": "a plain chat whose agent process died mid-turn",
+      "turn": { "phase": "idle", "last_outcome": "process_died" },
+      "want": "failed"
+    },
+    {
       "name": "a plain chat whose last turn was aborted",
       "turn": { "phase": "idle", "last_outcome": "aborted" },
       "want": "idle"

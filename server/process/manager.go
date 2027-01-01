@@ -256,6 +256,11 @@ type Process struct {
 	// cannot be misread that way: it names one prompt, and a prompt is answered
 	// or expires once. Guarded by mu; see Manager.enforce and recordExpiries.
 	timedOut map[string]struct{}
+	// stopAsked is the id of the turn a stop was last asked of, by the user or
+	// by an expired lease. By turn rather than a flag, so that a stop which came
+	// to nothing cannot answer for the death of a later turn. Guarded by mu; see
+	// stopUnanswered.
+	stopAsked string
 	// retiring is set when the work this session belongs to has closed: the
 	// process may finish the turn it is in the middle of and nothing more. It is
 	// cleared by the next prompt, because that is somebody coming back to a
@@ -578,6 +583,10 @@ func (m *Manager) GetOrCreateProcess(ctx context.Context, meta session.SessionMe
 			if r := recover(); r != nil {
 				logger.LogPanic(r, "session crashed", "sessionId", sessionID)
 			}
+			// Read before markEnded closes it too: closed by now means somebody
+			// asked for this end, or the stream already said how it came.
+			// A stop the CLI never got to acknowledge is somebody asking too.
+			died := !proc.closed.Load() && !proc.stopUnanswered()
 			// Before the turn is ended below: a message still on its way here
 			// must be refused, not open a turn nothing is left to end.
 			proc.markEnded()
@@ -604,14 +613,14 @@ func (m *Manager) GetOrCreateProcess(ctx context.Context, meta session.SessionMe
 			// below is the process's own, and is the one state the turn cannot
 			// express.
 			endCtx := context.Background()
-			endTransition := proc.applyTurn(endCtx,
-				session.TurnInput{Signal: session.SignalProcessEnded})
+			endInput := session.TurnInput{Signal: session.SignalProcessEnded, ProcessDied: died}
+			endTransition := proc.applyTurn(endCtx, endInput)
 			m.observeTurn(sessionID, endTransition)
 			// The prompts this process was holding die with it here whenever the
 			// agent never got to send a process_ended of its own — which is every
 			// kill, the path that leaves a card on screen with nothing behind it.
 			proc.recordExpiries(endCtx, slog.With("sessionId", sessionID),
-				session.SignalProcessEnded, endTransition)
+				endInput, endTransition)
 			// Only now, unless it was taken out already: a successor waits for
 			// a process still in the map to be done, and one started before
 			// the reduction above would have its first turn ended by it.
@@ -1362,7 +1371,7 @@ func (m *Manager) requestStop(p *Process, lease session.Lease, now time.Time, lo
 		}
 		// The CLI was asked and did not answer. Ending the process is the one
 		// stop that does not need its cooperation; the turn is aborted by
-		// SignalProcessEnded, the same as any other process death.
+		// SignalProcessEnded, and as a stop: Pockode asked for this end.
 		m.closeProcess(p, now, "lease expired and the interrupt went unanswered", log)
 		return
 	}
@@ -1643,8 +1652,52 @@ func (p *Process) claimAnswer(requestID string) bool {
 // SendInterrupt sends an interrupt signal to the agent. The turn is not ended
 // here: the InterruptedEvent that comes back on the stream is what ends it, and
 // a stop the CLI never acts on must not leave the session claiming otherwise.
+// A CLI that dies first has ended the turn as asked (settleAskedEnd), so
+// the asking is noted before the CLI can hear of it.
 func (p *Process) SendInterrupt() error {
+	p.mu.Lock()
+	if p.turn.Open {
+		p.stopAsked = p.turn.TurnID
+	}
+	p.mu.Unlock()
 	return p.agentSession.SendInterrupt()
+}
+
+// stopUnanswered reports whether the turn now open was asked to stop and has
+// not ended.
+func (p *Process) stopUnanswered() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.turn.Open && p.stopAsked != "" && p.turn.TurnID == p.stopAsked
+}
+
+// settleAskedEnd squares an event reporting that the CLI died unasked with what
+// was asked of this process meanwhile, and returns the event to handle.
+//
+// A stop gets the acknowledgement its CLI died without sending, ahead of the
+// event. The turn then ends as the stop somebody asked for, in the history as in
+// the turn state, and the death finds no turn to end as
+// session.OutcomeProcessDied.
+//
+// A process Pockode has closed by now was asked to end, even if its CLI beat the
+// closing to it. Nothing but its process_ended moves the turn any more
+// (acceptsTurnInput), so that is where it is said.
+func (p *Process) settleAskedEnd(ctx context.Context, log *slog.Logger, event agent.AgentEvent) agent.AgentEvent {
+	died := false
+	switch e := event.(type) {
+	case agent.ErrorEvent:
+		died = e.ProcessDied
+	case agent.ProcessEndedEvent:
+		if p.closed.Load() {
+			e.ProcessDied = false
+			return e
+		}
+		died = e.ProcessDied
+	}
+	if died && !p.closed.Load() && p.stopUnanswered() {
+		p.handleEvent(ctx, log, agent.InterruptedEvent{})
+	}
+	return event
 }
 
 // answerPrompt records that the user has answered the prompt with this id.
@@ -1673,7 +1726,7 @@ func (p *Process) signal(sig session.TurnSignal, requestID string) bool {
 // processesMu held: the listeners take processesMu.
 func (p *Process) announceTurn(in session.TurnInput, transition session.TurnTransition) {
 	p.manager.emitTurn(p.sessionID, transition)
-	p.recordExpiries(context.Background(), slog.With("sessionId", p.sessionID), in.Signal, transition)
+	p.recordExpiries(context.Background(), slog.With("sessionId", p.sessionID), in, transition)
 }
 
 // recordExpiries writes what became of each prompt this input ended without an
@@ -1694,7 +1747,7 @@ func (p *Process) announceTurn(in session.TurnInput, transition session.TurnTran
 // still open: one written after the turn's ending, or the process's, belongs
 // to none, and so does one a new turn's prompt overtook — the prompt was
 // raised before that turn opened.
-func (p *Process) recordExpiries(ctx context.Context, log *slog.Logger, sig session.TurnSignal, transition session.TurnTransition) {
+func (p *Process) recordExpiries(ctx context.Context, log *slog.Logger, in session.TurnInput, transition session.TurnTransition) {
 	turn := session.InTurn(transition.Turn)
 	if transition.Started || !transition.State.Open {
 		turn = session.NoTurn
@@ -1705,10 +1758,10 @@ func (p *Process) recordExpiries(ctx context.Context, log *slog.Logger, sig sess
 			// going to answer it, so there is no card to settle.
 			continue
 		}
-		reason := p.expiryReason(sig, blocker.RequestID)
+		reason := p.expiryReason(in, blocker.RequestID)
 		log.Info("blocker expired unanswered",
 			"kind", blocker.Kind, "requestId", blocker.RequestID,
-			"raisedAt", blocker.RaisedAt, "cause", sig, "reason", reason)
+			"raisedAt", blocker.RaisedAt, "cause", in.Signal, "reason", reason)
 
 		// A failed write has been reported by the sequencer, and there is
 		// nothing else to undo: the blocker is already gone from the turn. A
@@ -1734,11 +1787,13 @@ func (p *Process) recordExpiries(ctx context.Context, log *slog.Logger, sig sess
 // them — by the sequencer as the successor starts (chatstream.Sequencer.Advance),
 // or by the session store when it loaded the index after a restart (see
 // abortTurnsTheLastRunLeftOpen). The successor records no expiries of its own.
-func (p *Process) expiryReason(sig session.TurnSignal, requestID string) agent.CancelReason {
+func (p *Process) expiryReason(in session.TurnInput, requestID string) agent.CancelReason {
 	if p.takeAnswerTimeout(requestID) {
 		return agent.ReasonTimeout
 	}
-	if sig == session.SignalProcessEnded {
+	// A process that died on an error expires its prompts on that error, which
+	// arrives ahead of the process_ended.
+	if in.Signal == session.SignalProcessEnded || in.ProcessDied {
 		return agent.ReasonProcessEnded
 	}
 	return ""
@@ -1975,7 +2030,7 @@ func (p *Process) streamEvents(ctx context.Context) {
 
 	for event := range p.agentSession.Events() {
 		p.touch()
-		p.handleEvent(ctx, log, event)
+		p.handleEvent(ctx, log, p.settleAskedEnd(ctx, log, event))
 	}
 
 	log.Info("event stream ended")
@@ -2121,6 +2176,6 @@ func (p *Process) handleEvent(ctx context.Context, log *slog.Logger, event agent
 	// ending did to the prompts on screen. Announcing them first would hand a
 	// client a higher sequence number before the one below it.
 	if reduce {
-		p.recordExpiries(ctx, log, in.Signal, transition)
+		p.recordExpiries(ctx, log, in, transition)
 	}
 }

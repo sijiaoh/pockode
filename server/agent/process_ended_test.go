@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"testing"
@@ -30,7 +31,7 @@ func TestEmitProcessEndedAlwaysReachesTheConsumer(t *testing.T) {
 		go func() {
 			defer close(returned)
 			close(started)
-			EmitProcessEnded(discardLog(), events)
+			EmitProcessEnded(t.Context(), discardLog(), events)
 		}()
 		// Let the emit run first, so it has to wait for a consumer that is not
 		// there yet. Sleeping only ever weakens the trap, never this test: a send
@@ -56,6 +57,29 @@ func TestEmitProcessEndedAlwaysReachesTheConsumer(t *testing.T) {
 	}
 }
 
+// Only an end that came with the process's context still live is one nobody
+// asked for; the exit code does not say.
+func TestEmitProcessEndedSaysWhetherItWasAskedFor(t *testing.T) {
+	closed, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		died bool
+	}{
+		{"died", t.Context(), true},
+		{"closed on purpose", closed, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events := make(chan AgentEvent, 1)
+			EmitProcessEnded(tc.ctx, discardLog(), events)
+			if got := (<-events).(ProcessEndedEvent).ProcessDied; got != tc.died {
+				t.Errorf("ProcessDied = %v, want %v", got, tc.died)
+			}
+		})
+	}
+}
+
 // TestEmitProcessEndedGivesUpOnAnAbandonedChannel covers the one consumer that
 // never comes back: a read loop killed by a panic recovered above it. Waiting
 // forever there would leak this goroutine silently.
@@ -63,7 +87,7 @@ func TestEmitProcessEndedGivesUpOnAnAbandonedChannel(t *testing.T) {
 	returned := make(chan struct{})
 	go func() {
 		defer close(returned)
-		emitProcessEnded(discardLog(), make(chan AgentEvent), time.Millisecond)
+		emitProcessEnded(t.Context(), discardLog(), make(chan AgentEvent), time.Millisecond)
 	}()
 
 	select {

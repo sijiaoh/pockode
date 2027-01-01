@@ -229,7 +229,7 @@ func (p *Projection) foldTurn(rec agent.Record, line agent.InferredLine) {
 		return
 	}
 	turn.Ended = true
-	turn.Outcome = in.Signal.Outcome()
+	turn.Outcome = in.Outcome()
 	turn.EndedBy = in.Signal
 	turn.EndSeq = line.Seq
 	turn.EndedAt = endedAt(rec)

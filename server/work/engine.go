@@ -458,12 +458,21 @@ const authFailedComment = "Stopped automatically: the agent's CLI couldn't authe
 	"would fail the same way. Sign in to the CLI — from the failed turn in this work's chat, or Settings → AI CLIs — " +
 	"then restart the work."
 
+// processDiedComment explains a stop nobody asked for: the turn was taken away
+// by its process dying (session.OutcomeProcessDied), which a person who finds
+// the work stopped cannot tell from a stop somebody pressed.
+const processDiedComment = "Stopped automatically: the agent's process ended unexpectedly in the middle of a turn — " +
+	"it crashed, or something outside Pockode ended it. Any error it left is in this work's chat. " +
+	"Restart the work to continue."
+
 // HandleTurnEnded is the engine's main input: a turn of this session has ended
 // and stayed ended (session.TurnSettler decided the second half).
 //
 // An aborted turn was taken away rather than finished, by a user interrupt or
-// by the death of the process carrying it. Carrying on is the one thing nobody
-// asked for, so the work stops.
+// by the end of the process carrying it — one that died unasked has an outcome
+// of its own (session.OutcomeProcessDied), and is an abort all the same.
+// Carrying on is the one thing nobody asked for, so the work stops; only the
+// death nobody asked for is explained in a comment.
 //
 // A turn that completed or failed first delivers any changes to the work its
 // agent is still to be told of (deliverUpdates) — they are normally told at
@@ -527,8 +536,13 @@ func (e *Engine) HandleTurnEnded(sessionID string, outcome session.TurnOutcome) 
 		return
 	}
 
-	if outcome == session.OutcomeAborted {
-		e.stop(w.ID, "turn aborted", "")
+	if outcome.Aborted() {
+		// Whoever asked for a stop knows why the work stopped.
+		reason, comment := "turn aborted", ""
+		if outcome == session.OutcomeProcessDied {
+			reason, comment = "agent process died", processDiedComment
+		}
+		e.stop(w.ID, reason, comment)
 		return
 	}
 
@@ -1672,6 +1686,12 @@ func (e *Engine) turnForUpdates(w Work) (session.TurnState, bool) {
 	return turn, true
 }
 
+// endingStops reports whether a turn ending this way stops its work whatever
+// else is outstanding (HandleTurnEnded).
+func endingStops(outcome session.TurnOutcome) bool {
+	return outcome.Aborted() || outcome == session.OutcomeAuthFailed
+}
+
 // holdsUpdates reports whether w's session, in turn, is not to be told of
 // changes yet, for one of two reasons:
 //
@@ -1690,7 +1710,7 @@ func (e *Engine) holdsUpdates(w Work, turn session.TurnState) bool {
 	if turn.AwaitingUserAnswer() {
 		return true
 	}
-	if turn.Open || (turn.LastOutcome != session.OutcomeAborted && turn.LastOutcome != session.OutcomeAuthFailed) {
+	if turn.Open || !endingStops(turn.LastOutcome) {
 		return false
 	}
 	return time.Since(turn.Since) < session.DefaultSettleDelay || e.endingSettling(w)
@@ -1755,7 +1775,7 @@ func (e *Engine) settleSteered(sessionID string) {
 	notices := e.steered[sessionID]
 	delete(e.steered, sessionID)
 	e.deliveryMu.Unlock()
-	if turn.LastOutcome != session.OutcomeAborted && turn.LastOutcome != session.OutcomeAuthFailed {
+	if !endingStops(turn.LastOutcome) {
 		return
 	}
 	for _, u := range notices {

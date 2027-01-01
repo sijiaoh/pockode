@@ -216,6 +216,12 @@ export interface ErrorRecord {
 	auth_failure?: AuthFailure;
 	usage_limit?: UsageLimit;
 	/**
+	 * ProcessDied marks the error as the agent's process having died unasked,
+	 * which aborts the turn rather than failing it. Absent from records written
+	 * before it existed, whose turns read as failed.
+	 */
+	process_died?: boolean;
+	/**
 	 * ObservedAt: see ObserveAt.
 	 */
 	observed_at?: string;
@@ -248,6 +254,11 @@ export interface InterruptedRecord {
  */
 export interface ProcessEndedRecord {
 	type: "process_ended";
+	/**
+	 * ProcessDied says nobody asked the process to end. Absent when Pockode
+	 * closed it, and when it went with the server.
+	 */
+	process_died?: boolean;
 	/**
 	 * ObservedAt: see ObserveAt. Absent on the one a restarted server writes
 	 * for a run nobody saw end (session.FileStore).

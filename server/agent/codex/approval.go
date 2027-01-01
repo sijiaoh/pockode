@@ -221,8 +221,7 @@ func (s *appSession) answerApproval(requestID, decision string) {
 }
 
 // cancelPendingApprovals refuses every outstanding approval and withdraws its
-// prompt from the UI. Called on interrupt, and again after the process exits as
-// a safety net for prompts still on screen.
+// prompt from the UI. Called on interrupt.
 //
 // `cancel` rather than `decline`: both refuse, but only cancel ends the turn,
 // and a turn nobody wants to continue is exactly what an interrupt means.
@@ -237,9 +236,8 @@ func (s *appSession) cancelPendingApprovals() {
 		// Withdrawn before the decision is handed over, not after: the decision
 		// is what lets the turn end, and a turn that ends first puts its
 		// interrupted event in front of the withdrawal of a prompt the user can
-		// still see. Deleted here as well, so a second sweep — interrupt, then
-		// the one after the process exits — cannot withdraw the same prompt
-		// twice.
+		// still see. Deleted here as well, so a second interrupt cannot
+		// withdraw the same prompt twice.
 		s.emitEvent(agent.RequestCancelledEvent{RequestID: requestID})
 		select {
 		case pending.(chan string) <- decisionCancel:

@@ -61,7 +61,9 @@ type Turn struct {
 	Ended   bool                `json:"ended"`
 	Outcome session.TurnOutcome `json:"outcome,omitempty"`
 	// EndedBy is the signal that ended it, which says more than Outcome: an
-	// aborted turn was interrupted, or lost its process.
+	// aborted turn was interrupted, or lost its process. One whose process died
+	// unasked (session.OutcomeProcessDied) was ended by the error saying what
+	// killed it, failed, or by process_ended when there was none to report.
 	EndedBy session.TurnSignal `json:"ended_by,omitempty"`
 	// EndSeq is the seq of the record that ended the turn.
 	EndSeq session.HistorySeq `json:"end_seq,omitempty"`

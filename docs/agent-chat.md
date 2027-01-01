@@ -462,11 +462,14 @@ repaired.
   straggler) is a stretch of its own after that turn's, naming its turn, and
   is not `continued`. Either way a stretch reads on its own; a client that
   wants one block per turn joins stretches by `turn_id`.
-- **A turn's `outcome` is `completed`, `failed`, `auth_failed` or
-  `aborted`; `ended_by` is the signal that ended it** — `done`, `failed`,
+- **A turn's `outcome` is `completed`, `failed`, `auth_failed`, `aborted` or
+  `process_died`; `ended_by` is the signal that ended it** — `done`, `failed`,
   `auth_failed`, `interrupted`, `process_ended`, `process_started` — which says
   what `aborted` cannot: whether the turn was stopped or lost its process, a
-  difference the transcript draws. Both are absent while `ended` is false.
+  difference the transcript draws. A `process_died` turn was ended by `failed`
+  when the death left an error, and by `process_ended` when it left none
+  ([code/agent-integration.md](code/agent-integration.md#when-the-process-dies-unasked)).
+  Both are absent while `ended` is false.
 - **An item is `{id, kind, seq?, last_seq?, <kind>: payload}`**, the payload under
   the field named after its kind: `message`, `text`, `thinking`, `tool`,
   `question`, `plan`, `workflow_phase`, `read`, `system`, `warning`, `error`,

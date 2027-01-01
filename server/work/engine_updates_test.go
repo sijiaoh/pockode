@@ -548,6 +548,7 @@ func TestEngine_DoesNotTellASessionWhoseStoppingEndingIsSettling(t *testing.T) {
 		{"aborted just now", session.OutcomeAborted, 0, false, false},
 		{"auth failed just now", session.OutcomeAuthFailed, 0, false, false},
 		{"aborted, still being announced", session.OutcomeAborted, time.Hour, true, false},
+		{"process died just now", session.OutcomeProcessDied, 0, false, false},
 		{"aborted and acted on", session.OutcomeAborted, time.Hour, false, true},
 		{"completed, still settling", session.OutcomeCompleted, 0, true, true},
 	} {
@@ -584,6 +585,7 @@ func TestEngine_PutsBackChangesSteeredIntoAnAbortedTurn(t *testing.T) {
 		restored bool
 	}{
 		{session.OutcomeAborted, true},
+		{session.OutcomeProcessDied, true},
 		{session.OutcomeCompleted, false},
 	} {
 		t.Run(string(tc.outcome), func(t *testing.T) {

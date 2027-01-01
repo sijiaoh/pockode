@@ -4,10 +4,10 @@ import "github.com/pockode/server/session"
 
 // TurnInputOf translates what the agent's stream put on the wire — a record,
 // or a live event — into the turn reducer's vocabulary, and reports false for
-// what moves no turn. Only Signal, RequestID and MessageID are filled in: the
-// moment, and whether the content arrived after its turn (ArrivedAfterTurn),
-// are facts about the event as it arrived, which the caller has and a record
-// does not keep.
+// what moves no turn. Only Signal, RequestID, MessageID and ProcessDied are
+// filled in: the moment, and whether the content arrived after its turn
+// (ArrivedAfterTurn), are facts about the event as it arrived, which the caller
+// has and a record does not keep.
 //
 // It is the one definition of what an agent's output does to a turn, read by
 // both of the places that need it: the process reading a live stream
@@ -44,14 +44,14 @@ func TurnInputOf(w Wire) (session.TurnInput, bool) {
 	case DoneRecord:
 		in.Signal = session.SignalDone
 	case ErrorRecord:
-		in.Signal = session.SignalFailed
+		in.Signal, in.ProcessDied = session.SignalFailed, r.ProcessDied
 		if r.AuthFailure != nil {
 			in.Signal = session.SignalAuthFailed
 		}
 	case InterruptedRecord:
 		in.Signal = session.SignalInterrupted
 	case ProcessEndedRecord:
-		in.Signal = session.SignalProcessEnded
+		in.Signal, in.ProcessDied = session.SignalProcessEnded, r.ProcessDied
 	case MessageDiscardedRecord:
 		in.Signal, in.MessageID = session.SignalMessageDiscarded, r.MessageID
 	// The tool results that are not content: the record of how background

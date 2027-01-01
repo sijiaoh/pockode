@@ -552,7 +552,7 @@ func (a *Agent) Start(ctx context.Context, opts agent.StartOptions) (agent.Sessi
 			}
 		}
 
-		agent.EmitProcessEnded(log, events)
+		agent.EmitProcessEnded(procCtx, log, events)
 	}()
 
 	return sess, nil

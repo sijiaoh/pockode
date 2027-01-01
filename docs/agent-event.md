@@ -598,6 +598,10 @@ accounts, as one notice that names the account where it can and offers a
 switch where there is one to make
 ([cli-profiles-ui.md](cli-profiles-ui.md#in-the-chat)).
 
+An `error` or `process_ended` record may carry `process_died: true`: the agent's
+process went away with nobody asking it to. Either ends the turn it finds open as
+`process_died` ([code/agent-integration.md](code/agent-integration.md#when-the-process-dies-unasked)).
+
 `ParentToolUseID` (`parent_tool_use_id`) is on the `text`, `thinking`,
 `tool_call`, `tool_result` and `plan` records a **subagent** produced, naming the subagent call it ran
 under — see

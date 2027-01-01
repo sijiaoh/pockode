@@ -100,13 +100,13 @@ Seven decisions inside that table are load-bearing:
   thing a glance at the list must be able to tell apart. Red, because red is
   kept for errors and failures (§2.3); and it never meets `stopped`, the other
   red glyph, because `stopped` is a work row's alone and `failed` a session
-  row's alone. `failed` and `auth_failed` are one leaf: the row is a 12px "look
-  here", the cause and its remedy are drawn precisely once the chat is open
-  (the error text and `CliRefusalNotice`), and `last_outcome` is not a full
-  taxonomy anyway — a spent quota and an overflowing context are both
+  row's alone. `failed`, `auth_failed` and `process_died` are one leaf: the row
+  is a 12px "look here", the cause and its remedy are drawn precisely once the
+  chat is open (the error text and `CliRefusalNotice`), and `last_outcome` is
+  not a full taxonomy anyway — a spent quota and an overflowing context are both
   `failed`, so singling out credentials would teach a second red glyph for an
-  incomplete split. Credentials are a fact about the CLI, not one row, and
-  the AI CLI card in settings is where they are shown.
+  incomplete split. Credentials are a fact about the CLI, not one row, and the
+  AI CLI card in settings is where they are shown.
 
 ### 1.2 Deriving it
 
@@ -129,7 +129,7 @@ activity(work, turn, watching):  // work may be absent; turn may be absent
   // turn.phase == "idle", or there is no turn at all
   work.wait == "child"     -> waiting_children
   watching > 0             -> watching
-  no work && turn.last_outcome in {failed, auth_failed} -> failed
+  no work && turn.last_outcome in {failed, auth_failed, process_died} -> failed
   otherwise                -> idle
 ```
 
@@ -186,14 +186,15 @@ not its session watches anything.
 row is passed its work only while the work is `active` (above), so "no work"
 means exactly that nothing will drive this session on — a plain chat, a session
 whose work is no longer `active`, a helper session. While the work is `active`
-its engine is already handling the ending: a credentials failure stops the work
-with a comment saying why, and any other failure is nudged on, or rests on a
-question the row already draws `CircleHelp` for. A red glyph there would either
-flash for the settle delay or say a second time what the engine says. Once the
-engine stops the work — on credentials, or when the nudges run out — the row is
-passed no work and the glyph appears; the work row says `Stopped`, which is the
-same ending in the work list's words. So the rule is one sentence: **the
-session stopped on an error and nothing will move it on.** It ranks below
+its engine is already handling the ending: a credentials failure or a process
+that died stops the work with a comment saying why, and any other failure is
+nudged on, or rests on a question the row already draws `CircleHelp` for. A red
+glyph there would either flash for the settle delay or say a second time what
+the engine says. Once the engine stops the work — on either of those, or when
+the nudges run out — the row is passed no work and the glyph appears; the work
+row says `Stopped`, which is the same ending in the work list's words. So the
+rule is one sentence: **the session stopped on an error and nothing will move it
+on.** It ranks below
 `wait` and `watching` because both mean "this will be woken" — the session is
 not stuck — and because `ChatPanel` decides its watching row by
 `activity === "watching"`, which a `failed` ranked above would take away. Phase
@@ -201,9 +202,10 @@ still outranks it: a turn can be `blocked` while `last_outcome` still holds (a
 permission request raised after the turn ended), and that is
 `needs_permission` / `reviewing_permission`, the fact about this second.
 `aborted` and `completed` stay `idle`: stopping a turn on purpose is not a
-failure. A work row always carries its work, so it never reaches this branch;
-the server evaluates it only so that the rule shared with the client stays one
-rule.
+failure. A process that died mid-turn with nobody asking it to is
+`process_died`, which is one. A work row always carries its work, so it never
+reaches this branch; the server evaluates it only so that the rule shared with
+the client stays one rule.
 
 Why phase outranks `wait` rather than the other way round: a `wait` is a standing
 intention, a phase is a fact about this second. A story that has called
@@ -290,7 +292,7 @@ interface TurnState {
    */
   open_elapsed_ms?: number;
   /** How the previous turn ended; says nothing while the phase is not idle. */
-  last_outcome?: "completed" | "failed" | "auth_failed" | "aborted";
+  last_outcome?: "completed" | "failed" | "auth_failed" | "aborted" | "process_died";
 }
 ```
 
@@ -1522,7 +1524,7 @@ a user who stopped one subtask restart two things.
 | Message sent a moment before a request appears | the accepted message takes the card off screen and the turn is left waiting for an answer nobody can give. Stop recovers it — the half of the strip's advice that survives the card going away, and measured to land from under a request. The window is between the server's check and the prompt reaching the turn state, is milliseconds wide, and is accepted on purpose rather than closed with a lock spanning the CLI's stdin (`session.ReduceTurn`, `SignalPrompt`) |
 | Send refused because a request is on screen | the reason is reported as a bubble directly under the message it refused, not at the end of a transcript that may have moved on since. A refusal shown nowhere would leave the message looking delivered, which is the failure shape §2.3 forbids |
 | Work stopped by the nudge limit | `stopped`, plus the engine's comment saying so. Chat shows nothing extra — the transcript already ends where the agent stopped answering |
-| Work stopped after its last turn failed (credentials, or the nudges ran out) | the work row says `Stopped`; its session row, now passed no work, says `failed` until a turn starts there again (§1.2) |
+| Work stopped after its last turn failed (credentials, a process that died, or the nudges ran out) | the work row says `Stopped`; its session row, now passed no work, says `failed` until a turn starts there again (§1.2) |
 | Plain chat whose turn failed | `failed` on its row until the next turn starts; nothing new inside the chat, which already draws the error and `CliRefusalNotice`, and whose composer stays live. A chat given up on keeps the glyph — true, and the list's `updated_at` order sinks it |
 | Helper session (a commit draft, say) whose run failed | `failed` for good: nothing starts another turn there, and "this run went wrong" is what a read-only record of the run should say |
 | Fork of a session whose last turn failed | no glyph: the fork starts on a fresh `TurnState`, which carries no outcome |

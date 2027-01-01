@@ -317,6 +317,10 @@ type ErrorRecord struct {
 	Error       string       `json:"error,omitempty"`
 	AuthFailure *AuthFailure `json:"auth_failure,omitempty"`
 	UsageLimit  *UsageLimit  `json:"usage_limit,omitempty"`
+	// ProcessDied marks the error as the agent's process having died unasked,
+	// which aborts the turn rather than failing it. Absent from records written
+	// before it existed, whose turns read as failed.
+	ProcessDied bool `json:"process_died,omitempty"`
 	// ObservedAt: see ObserveAt.
 	ObservedAt *time.Time `json:"observed_at,omitempty"`
 }
@@ -335,6 +339,9 @@ type InterruptedRecord struct {
 
 // ProcessEndedRecord is the agent's process going away.
 type ProcessEndedRecord struct {
+	// ProcessDied says nobody asked the process to end. Absent when Pockode
+	// closed it, and when it went with the server.
+	ProcessDied bool `json:"process_died,omitempty"`
 	// ObservedAt: see ObserveAt. Absent on the one a restarted server writes
 	// for a run nobody saw end (session.FileStore).
 	ObservedAt *time.Time `json:"observed_at,omitempty"`
