@@ -648,6 +648,22 @@ func TestBuildWatchedStoryQuestionMessage_NamesTheStorysOwnPick(t *testing.T) {
 	assertContains(t, msg, "The story would pick: Linux | macOS", "every option the story recommended")
 }
 
+// The watcher may be a lead whose skill has it forward what it cannot decide, or
+// a plain chat nobody gave that job: the message offers the forwarding without
+// arguing against it and without demanding it.
+func TestBuildWatchedStoryQuestionMessage_OffersToForwardIt(t *testing.T) {
+	story := Work{ID: "s1", AgentRoleID: testRoleID, Title: "S", SessionID: "sess-s1"}
+
+	msg := BuildWatchedStoryQuestionMessage(story, []session.PendingQuestion{
+		{RequestID: "req-1", Header: "Name", Question: "What name?"},
+	})
+
+	assertContains(t, msg, "you can ask them a copy here with question_post", "that forwarding is open to it")
+	if strings.Contains(msg, "being asked already") {
+		t.Error("the watcher is still told the user being asked is a reason not to forward")
+	}
+}
+
 // TestBuildChildQuestionMessage_QuotesABatchInOrder: questions asked in one
 // call reach the story in one message, in the order they were asked, each with
 // its own request id.
@@ -748,6 +764,22 @@ func TestBuildPockodeLeadSkill_ReadsTheBranchItself(t *testing.T) {
 	for _, want := range []string{"git branch --show-current", "detached", "ask the user", "into the branch you read at the start"} {
 		assertContains(t, skill, want, "reading the branch itself")
 	}
+}
+
+// A story asks in its own chat, which the user may not be looking at, so the
+// lead forwards what it cannot decide rather than leaving it there.
+func TestBuildPockodeLeadSkill_ForwardsWhatNeedsTheUser(t *testing.T) {
+	skill := BuildPockodeLeadSkill()
+	assertContains(t, skill, "ask them here with question_post", "forwarding to the user")
+	assertContains(t, skill, "pass their answer on with question_answer", "returning the answer")
+}
+
+// Being told to see the work through must not read as being told to poll:
+// ending the turn while stories run is how a lead waits.
+func TestBuildPockodeLeadSkill_SeesItThroughWithoutPolling(t *testing.T) {
+	skill := BuildPockodeLeadSkill()
+	assertContains(t, skill, "See it through to the end", "driving the work to its end")
+	assertContains(t, skill, "end your turn; Pockode wakes you", "that waiting is done by ending the turn")
 }
 
 // The notice quotes only what changed, each thing as it is now, and says which
