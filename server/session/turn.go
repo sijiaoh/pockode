@@ -95,17 +95,31 @@ const (
 	// person can do.
 	OutcomeAuthFailed TurnOutcome = "auth_failed"
 	// OutcomeAborted is a turn that was taken away rather than finished: a user
-	// interrupt, or the death of the process carrying it. Kept apart from
-	// failed because the two mean opposite things to whatever drives the work —
-	// a failure is worth carrying on from, an abort is the instruction not to.
+	// interrupt, or its process being ended on purpose or along with the
+	// server. Kept apart from failed because the two mean opposite things to
+	// whatever drives the work — a failure is worth carrying on from, an abort
+	// is the instruction not to.
 	OutcomeAborted TurnOutcome = "aborted"
+	// OutcomeProcessDied is a turn aborted by its process dying with nobody
+	// having asked it to: killed from outside, crashed, or exited mid-turn. It
+	// is an abort to whatever drives the work (Aborted) and an error to
+	// whatever shows the session (Failed); its own value because a person has to
+	// be told why the work stopped, which a stop they asked for needs no word of.
+	OutcomeProcessDied TurnOutcome = "process_died"
 )
 
-// Failed reports whether the turn ended on an error, whatever the CLI blamed
-// it on. Credentials are kept apart from other failures for whatever drives a
-// work; for anything that only asks "did it go wrong", the two are one.
+// Failed reports whether the turn ended on an error, whatever was to blame:
+// the CLI's own account of one, its credentials, or its process dying. They
+// are kept apart for whatever drives a work; for anything that only asks "did
+// it go wrong", they are one.
 func (o TurnOutcome) Failed() bool {
-	return o == OutcomeFailed || o == OutcomeAuthFailed
+	return o == OutcomeFailed || o == OutcomeAuthFailed || o == OutcomeProcessDied
+}
+
+// Aborted reports whether the turn was taken away rather than finished, on
+// purpose or not.
+func (o TurnOutcome) Aborted() bool {
+	return o == OutcomeAborted || o == OutcomeProcessDied
 }
 
 // TurnState is what a session is doing, and it is the only place that fact is
@@ -264,7 +278,8 @@ const (
 	// SignalAnswered is the user answering a prompt. The turn resumes.
 	SignalAnswered TurnSignal = "answered"
 	// SignalDone, SignalFailed, SignalAuthFailed and SignalInterrupted are the
-	// ways a turn ends, and map one-to-one onto the TurnOutcomes.
+	// endings an agent's events report. What each ends the turn as is
+	// TurnInput.Outcome's to say.
 	SignalDone        TurnSignal = "done"
 	SignalFailed      TurnSignal = "failed"
 	SignalAuthFailed  TurnSignal = "auth_failed"
@@ -291,7 +306,8 @@ const (
 	SignalMessageDiscarded TurnSignal = "message_discarded"
 	// SignalProcessEnded is the process going away — reaped, closed, crashed, or
 	// killed with the server. Every blocker it raised expires with it, and a
-	// turn still open when it arrives was aborted.
+	// turn still open when it arrives was aborted — by the process's own death if
+	// nobody asked for it (TurnInput.ProcessDied).
 	SignalProcessEnded TurnSignal = "process_ended"
 )
 
@@ -353,6 +369,11 @@ type TurnInput struct {
 	// message, which the turn_started of a turn it opens names
 	// (chatstream.Sequencer.Advance).
 	MessageID string
+	// ProcessDied says the agent's process is gone and nobody asked it to go.
+	// Read on the two signals that can report it: SignalFailed, for the error
+	// that says what killed it, which arrives first, and SignalProcessEnded.
+	// Whichever finds the turn open ends it as OutcomeProcessDied.
+	ProcessDied bool
 	// Reviewing is SignalPermissionRaised's request going to the session's
 	// permission reviewer (Blocker.Reviewing). Ignored by every other signal.
 	Reviewing bool
@@ -546,7 +567,7 @@ func ReduceTurn(state TurnState, in TurnInput) TurnTransition {
 		// the same call — and a second ending reads downstream as a second stop.
 		ended = state.Open
 		if ended {
-			next.LastOutcome = in.Signal.Outcome()
+			next.LastOutcome = in.Outcome()
 		}
 		// Never on a Stop: it discards what was queued (SignalMessageDiscarded),
 		// and a stop has to settle as one.
@@ -596,7 +617,7 @@ func ReduceTurn(state TurnState, in TurnInput) TurnTransition {
 		ended = state.Open
 		if ended {
 			// Whatever the turn was doing, it did not finish it.
-			next.LastOutcome = OutcomeAborted
+			next.LastOutcome = in.Outcome()
 		}
 	}
 
@@ -669,15 +690,17 @@ func phaseFor(open bool, blockers []Blocker) TurnPhase {
 	}
 }
 
-// Outcome is how a turn this signal ends has ended; meaningful only for the
-// signals that end one (EndsTurn), and aborted for both of the process's.
-func (s TurnSignal) Outcome() TurnOutcome {
-	switch s {
-	case SignalDone:
+// Outcome is how a turn this input ends has ended; meaningful only for the
+// signals that end one (EndsTurn).
+func (in TurnInput) Outcome() TurnOutcome {
+	switch {
+	case in.ProcessDied && (in.Signal == SignalFailed || in.Signal == SignalProcessEnded):
+		return OutcomeProcessDied
+	case in.Signal == SignalDone:
 		return OutcomeCompleted
-	case SignalFailed:
+	case in.Signal == SignalFailed:
 		return OutcomeFailed
-	case SignalAuthFailed:
+	case in.Signal == SignalAuthFailed:
 		return OutcomeAuthFailed
 	default:
 		return OutcomeAborted

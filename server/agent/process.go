@@ -305,7 +305,9 @@ func ReadStderr(stderr io.Reader, agentName string) <-chan string {
 }
 
 // WaitForProcess waits for a subprocess to exit and emits an ErrorEvent if it
-// terminated unexpectedly (i.e. not due to context cancellation).
+// failed unexpectedly (i.e. not due to context cancellation). The error comes
+// ahead of the process_ended and so is what ends an open turn, which is why it
+// says the process died (ErrorEvent.ProcessDied).
 //
 // Call it once stdout has been drained: collecting stderr is the last thing
 // anyone reads from the process, so this is also where the output pipes are
@@ -325,7 +327,7 @@ func WaitForProcess(ctx context.Context, log *slog.Logger, proc *Process, stderr
 				errMsg = err.Error()
 			}
 			select {
-			case events <- ErrorEvent{Error: errMsg}:
+			case events <- ErrorEvent{Error: errMsg, ProcessDied: true}:
 			case <-ctx.Done():
 			}
 		}
@@ -356,14 +358,18 @@ const processEndedDeliveryTimeout = 10 * time.Second
 // Waiting costs nothing against the consumer's own contract, which is to drain
 // Events() until it closes — the same contract that lets a caller wait for a
 // closed process to finish writing (process.Manager.Close).
-func EmitProcessEnded(log *slog.Logger, events chan<- AgentEvent) {
-	emitProcessEnded(log, events, processEndedDeliveryTimeout)
+//
+// ctx is the process's own, as WaitForProcess takes it, and is read only for
+// whether the end was asked for: one that came with ctx still live was not
+// (ProcessEndedEvent.ProcessDied), whatever the exit code.
+func EmitProcessEnded(ctx context.Context, log *slog.Logger, events chan<- AgentEvent) {
+	emitProcessEnded(ctx, log, events, processEndedDeliveryTimeout)
 }
 
 // emitProcessEnded takes the backstop as an argument so a test can reach it
 // without waiting it out.
-func emitProcessEnded(log *slog.Logger, events chan<- AgentEvent, timeout time.Duration) {
-	if !emitAtExit(events, ProcessEndedEvent{}, timeout) {
+func emitProcessEnded(ctx context.Context, log *slog.Logger, events chan<- AgentEvent, timeout time.Duration) {
+	if !emitAtExit(events, ProcessEndedEvent{ProcessDied: ctx.Err() == nil}, timeout) {
 		log.Warn("nobody took the process_ended event; the client may still show this session as running",
 			"timeout", timeout)
 	}

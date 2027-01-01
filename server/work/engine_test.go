@@ -318,7 +318,7 @@ func TestEngine_StopsAWorkAfterTheNudgeLimit(t *testing.T) {
 }
 
 // An aborted turn was taken away rather than finished — by a user interrupt, or
-// by the death of the process carrying it. Carrying on is the one thing nobody
+// by Pockode ending the process carrying it. Carrying on is the one thing nobody
 // asked for.
 func TestEngine_StopsAWorkWhoseTurnWasAborted(t *testing.T) {
 	f := newEngineFixture(t)
@@ -335,6 +335,23 @@ func TestEngine_StopsAWorkWhoseTurnWasAborted(t *testing.T) {
 	// No comment: the user pressed Stop, or interrupted. They know.
 	if bodies := f.commentBodies(t, story.ID); len(bodies) != 0 {
 		t.Errorf("comments = %v, want none for a stop the user performed", bodies)
+	}
+}
+
+// A process that died unasked aborts its turn too, but nobody knows why the
+// work stopped unless it says.
+func TestEngine_ExplainsAStopItsProcessDyingCaused(t *testing.T) {
+	f := newEngineFixture(t)
+	story := f.startedStory(t, "sess-1")
+
+	f.engine.HandleTurnEnded("sess-1", session.OutcomeProcessDied)
+	f.engine.HandleTurnEnded("sess-1", session.OutcomeProcessDied)
+
+	if got := getWork(t, f.store, story.ID); got.Status != StatusStopped {
+		t.Errorf("status = %q, want %q", got.Status, StatusStopped)
+	}
+	if got := f.commentBodies(t, story.ID); len(got) != 1 || got[0] != processDiedComment {
+		t.Errorf("comments = %q, want the death explained once", got)
 	}
 }
 

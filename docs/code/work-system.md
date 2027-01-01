@@ -392,7 +392,7 @@ activity(work, turn):
   otherwise (idle, or no turn):
     wait child   -> waiting_children
     watching > 0 -> watching
-    no work && last turn failed / auth_failed -> failed
+    no work && last turn failed / auth_failed / process_died -> failed
     otherwise    -> idle
 ```
 
@@ -967,7 +967,7 @@ read here
 
 | Outcome | Outstanding | What happens |
 |---|---|---|
-| `aborted` | anything | → `stopped` |
+| `aborted` / `process_died` | anything | → `stopped` |
 | `completed` / `failed` | changes made with `notify` that the agent has still not been told of | a `work_updated` notice in place of everything below ([input 9](#input-9-a-notified-change)) |
 | `completed` / `failed` | a question of this session's own | nothing; the answer is what carries on from here |
 | `completed` / `failed` | a subtask's unanswered question, and none of its own | its own nudge, asking the story to settle it; → `stopped` once the allowance is spent |
@@ -1059,10 +1059,19 @@ a story to do. The two cannot disagree in practice anyway: subtasks inherit
 their story's worktree, and the story's own read is taken first.
 
 An aborted turn was taken away rather than finished — a user interrupt, a denied
-permission, the death of the process carrying it. Carrying on is the one thing
-nobody asked for, so the work stops. A *failed* turn is nudged like a completed
-one: an agent whose turn errored has usually lost a tool call, not the thread,
-and the nudge limit is what bounds the cost of being wrong about that.
+permission, the end of the process carrying it. Carrying on is the one thing
+nobody asked for, so the work stops. A process that died with nobody asking it to
+— killed from outside, crashed, exited mid-turn, whatever the exit code — ends its
+turn as `process_died` rather than `aborted`, so that a stop nobody asked for can
+be told from one somebody did
+([agent-integration.md](agent-integration.md#when-the-process-dies-unasked)). Both
+stop the work, but only `process_died` leaves a comment on it
+(`processDiedComment`), saying the process ended unexpectedly mid-turn and that
+restarting the work continues it: a stop somebody asked for needs no explaining.
+
+A *failed* turn is nudged like a completed one: an agent whose turn errored has
+usually lost a tool call, not the thread, and the nudge limit is what bounds the
+cost of being wrong about that.
 
 A turn that failed on the CLI's credentials (`session.OutcomeAuthFailed`, from an
 error record carrying an auth mark — see
@@ -1536,7 +1545,7 @@ told nothing.
 | `active`, a turn running, or parked on a background blocker | sent at once as `work_updated`; the CLI steers it into the running turn |
 | `active`, idle — waiting on its subtasks or on its question, or on nothing | sent at once as `work_updated`, starting a turn |
 | `active`, the turn held by a permission request — a person's, or one under review | wait: the session is marked, and its next turn change tries again |
-| `active`, the turn just closed `aborted` or `auth_failed` and the ending still settling | wait, the same way; once the ending has stopped the work, the restart carries them |
+| `active`, the turn just closed `aborted`, `process_died` or `auth_failed` and the ending still settling | wait, the same way; once the ending has stopped the work, the restart carries them |
 | `active`, the session's turn cannot be read | wait, the same way |
 | not `active` — `open`, `stopped`, `closed` | wait; the kickoff, restart or reopen message that next drives it carries them (for an `open` work that is only its comments — see above). A `stopped` work a person's message or answer wakes is told at once, into the turn that message started |
 
@@ -1562,7 +1571,7 @@ and its turn is not one of the held ones (`holdsUpdates`).
 person's, or one a reviewer is deciding — leaves the CLI inside a tool call
 waiting for the answer, not reading its input, and the send path refuses every
 message there (`chat.ErrTurnAwaitingAnswer`). And a turn that has just closed
-`aborted` or `auth_failed` is about to stop the work ([input 1](#input-1-a-turn-ended)),
+`aborted`, `process_died` or `auth_failed` is about to stop the work ([input 1](#input-1-a-turn-ended)),
 but only once its ending has settled and the engine has acted on it: a message
 before then would open a new turn, the settler would drop the ending as
 superseded, and a user's Stop would be undone by a notice. So the engine asks
@@ -1595,12 +1604,12 @@ has taken in but not yet folded into the turn (`cancel_queued`,
 [agent-integration.md](agent-integration.md#stop-ends-the-background-work-too)),
 and a process that dies takes its input with it. So the engine keeps the claims
 it delivered into an open turn per session (`steered`), and on the next turn
-change that finds the turn closed settles them (`settleSteered`): an `aborted`
-or `auth_failed` ending puts them back as pending (`Store.RestorePendingUpdates`,
-at a new revision, a comment that went as new still new and a comment deleted
-since skipped), where the held-ending rule above keeps them for the restart;
-any other ending forgets them, taken as read — which misses one case, a notice
-Codex refused to steer in (`message_refused`,
+change that finds the turn closed settles them (`settleSteered`): an `aborted`,
+`process_died` or `auth_failed` ending puts them back as pending
+(`Store.RestorePendingUpdates`, at a new revision, a comment that went as new
+still new and a comment deleted since skipped), where the held-ending rule above
+keeps them for the restart; any other ending forgets them, taken as read — which
+misses one case, a notice Codex refused to steer in (`message_refused`,
 [agent-integration.md](agent-integration.md#ending-a-turn-exactly-once)): it is
 lost, with only that warning in the chat to say so. The settling does not read
 which messages Claude reported discarded: Codex never discards, and a notice the
@@ -1921,9 +1930,9 @@ The two ways a wait ends both land back on ordinary behaviour:
   and the engine runs the ordinary nudge — except the agent also receives the
   explanation queued by the reaper, so the nudge does not read as an unexplained
   demand to continue.
-- **The process dies during the wait.** The turn is aborted by
-  `SignalProcessEnded`, which reaches the engine as an ordinary aborted ending
-  and stops the work. A death nobody is left to observe — a server restart —
+- **The process dies during the wait.** The turn is aborted with it (`aborted`, or
+  `process_died` if nobody asked it to end), and the engine stops the work as
+  for any aborted ending. A death nobody is left to observe — a server restart —
   reaches the same state by the other route, `RecoverStartup`.
 
 ### Follow-ups During a Background Wait

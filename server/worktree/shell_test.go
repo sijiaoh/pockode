@@ -35,17 +35,6 @@ func shellManager(t *testing.T, name string) (*Manager, *Registry) {
 	return m, registry
 }
 
-func waitUntil(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 func shellProcess(s *shell.Shell) shell.State { return s.Item().Process }
 
 // outputHas reports whether the running block has printed line.

@@ -128,9 +128,10 @@ func DeriveActivity(w Work, turn session.TurnState, watching int) Activity {
 	}
 	// Only with no work at all — the zero Work, which is what a session row
 	// passes when no engine drives its session. A real work never gets here:
-	// the engine driving it handles the ending first (an auth failure stops it,
-	// any other failure is nudged on), so its row already says what came of it.
-	// The branch is here so that the rule shared with the client stays one rule.
+	// the engine driving it handles the ending first (an auth failure or a
+	// process that died stops it, any other failure is nudged on), so its row
+	// already says what came of it. The branch is here so that the rule shared
+	// with the client stays one rule.
 	if w.Status == "" && turn.LastOutcome.Failed() {
 		return ActivityFailed
 	}

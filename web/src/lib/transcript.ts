@@ -773,6 +773,8 @@ function endStatus(turn: TurnEntry["turn"]): AssistantMessage["status"] {
 			return "error";
 		case "aborted":
 			return "interrupted";
+		case "process_died":
+			return "process_ended";
 		default:
 			return "complete";
 	}

@@ -777,6 +777,10 @@ type ErrorEvent struct {
 	// UsageLimit is set when the turn failed because the account hit its usage
 	// limit. The turn ends as any other failure.
 	UsageLimit *UsageLimit
+	// ProcessDied says the error is the agent's process having died unasked
+	// (WaitForProcess) rather than one the CLI reported and lived through. It
+	// changes what the turn ended as (session.OutcomeProcessDied).
+	ProcessDied bool
 	// ObservedAt is when Pockode saw the turn fail; see ObserveAt.
 	ObservedAt time.Time
 	// NextMessageID is DoneEvent.NextMessageID: a failed turn hands over the
@@ -792,7 +796,7 @@ func (ErrorEvent) EventType() EventType { return EventTypeError }
 func (ErrorEvent) isAgentEvent()        {}
 
 func (e ErrorEvent) ToRecord() ErrorRecord {
-	return ErrorRecord{Error: e.Error, AuthFailure: e.AuthFailure, UsageLimit: e.UsageLimit, ObservedAt: optionalTime(e.ObservedAt)}
+	return ErrorRecord{Error: e.Error, AuthFailure: e.AuthFailure, UsageLimit: e.UsageLimit, ProcessDied: e.ProcessDied, ObservedAt: optionalTime(e.ObservedAt)}
 }
 
 func (e ErrorEvent) Encode() Wire { return e.ToRecord() }
@@ -1237,6 +1241,8 @@ func (e BackgroundWaitEvent) ToRecord() BackgroundWaitRecord {
 func (e BackgroundWaitEvent) Encode() Wire { return e.ToRecord() }
 
 type ProcessEndedEvent struct {
+	// ProcessDied says nobody asked the process to end; see EmitProcessEnded.
+	ProcessDied bool
 	// ObservedAt is when Pockode saw the process end; see ObserveAt.
 	// The process_ended a restarted server writes for a run that died with the
 	// last one (session.FileStore) carries none: nobody saw that run end.
@@ -1247,7 +1253,7 @@ func (ProcessEndedEvent) EventType() EventType { return EventTypeProcessEnded }
 func (ProcessEndedEvent) isAgentEvent()        {}
 
 func (e ProcessEndedEvent) ToRecord() ProcessEndedRecord {
-	return ProcessEndedRecord{ObservedAt: optionalTime(e.ObservedAt)}
+	return ProcessEndedRecord{ProcessDied: e.ProcessDied, ObservedAt: optionalTime(e.ObservedAt)}
 }
 
 func (e ProcessEndedEvent) Encode() Wire { return e.ToRecord() }

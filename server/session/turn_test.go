@@ -159,6 +159,44 @@ func TestReduceTurnOutcomes(t *testing.T) {
 	}
 }
 
+// A process dying unasked is reported twice — the error that says what killed
+// it, then its end — and the turn ends by whichever comes first, as the same
+// thing. One that had ended by then keeps the outcome it had.
+func TestReduceTurnEndedByTheProcessDying(t *testing.T) {
+	died := func(signal TurnSignal, minute int) TurnInput {
+		input := in(signal, minute)
+		input.ProcessDied = true
+		return input
+	}
+	cases := []struct {
+		name   string
+		inputs []TurnInput
+		want   TurnOutcome
+	}{
+		{"an error, then the end", []TurnInput{died(SignalFailed, 1), died(SignalProcessEnded, 2)}, OutcomeProcessDied},
+		{"the end alone", []TurnInput{died(SignalProcessEnded, 1)}, OutcomeProcessDied},
+		{"after a finished turn", []TurnInput{in(SignalDone, 1), died(SignalFailed, 2), died(SignalProcessEnded, 3)}, OutcomeCompleted},
+		{"after a reported error", []TurnInput{in(SignalFailed, 1), died(SignalFailed, 2), died(SignalProcessEnded, 3)}, OutcomeFailed},
+		{"after a refused credential", []TurnInput{in(SignalAuthFailed, 1), died(SignalFailed, 2), died(SignalProcessEnded, 3)}, OutcomeAuthFailed},
+		{"after a stop", []TurnInput{in(SignalInterrupted, 1), died(SignalFailed, 2), died(SignalProcessEnded, 3)}, OutcomeAborted},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			state, endings := drive(TurnState{}, in(SignalPrompt, 0)), 0
+			for _, input := range tc.inputs {
+				got := ReduceTurn(state, input)
+				if got.Ended {
+					endings++
+				}
+				state = got.State
+			}
+			if state.LastOutcome != tc.want || endings != 1 {
+				t.Errorf("outcome = %q after %d endings, want %q after one", state.LastOutcome, endings, tc.want)
+			}
+		})
+	}
+}
+
 func TestReduceTurnNewTurnClearsTheLastOutcome(t *testing.T) {
 	state := drive(TurnState{}, in(SignalPrompt, 0), in(SignalInterrupted, 1))
 	if state.LastOutcome != OutcomeAborted {

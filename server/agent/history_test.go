@@ -21,6 +21,24 @@ func TestProcessEndedRecordTypeMatchesTheSessionStores(t *testing.T) {
 	}
 }
 
+// The turns of a history are read off its records, so that a process died has
+// to survive being stored.
+func TestProcessDiedSurvivesStorage(t *testing.T) {
+	for _, event := range []AgentEvent{ErrorEvent{Error: "boom", ProcessDied: true}, ProcessEndedEvent{ProcessDied: true}} {
+		raw, err := json.Marshal(event.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, err := DecodeRecord(raw)
+		if err != nil {
+			t.Fatalf("decode %s: %v", raw, err)
+		}
+		if in, ok := TurnInputOf(rec); !ok || in.Outcome() != session.OutcomeProcessDied {
+			t.Errorf("%s ends a turn as %q, want %q", raw, in.Outcome(), session.OutcomeProcessDied)
+		}
+	}
+}
+
 // The stamp is what lets a client measure a call or a reply: the records that
 // start or end one carry the moment, and nothing else pays for a field it has no use
 // for. A background_lost result is written whenever the next process starts,

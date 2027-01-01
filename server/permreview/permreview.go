@@ -628,6 +628,8 @@ func (s *Service) HandleTurnEnded(end session.TurnEnd) {
 		failure = "the permission reviewer's CLI could not sign in."
 	case session.OutcomeAborted:
 		failure = "the permission reviewer's turn was stopped before it gave a verdict."
+	case session.OutcomeProcessDied:
+		failure = "the permission reviewer's process ended unexpectedly before it gave a verdict."
 	default:
 		failure = "the permission reviewer's turn failed before it gave a verdict."
 	}

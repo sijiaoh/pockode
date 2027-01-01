@@ -3674,6 +3674,10 @@ unblocks it — with `cancel`, the decision that refuses *and* ends the turn.
 the decision is what lets `turn/completed` arrive, and an ending that overtakes
 the withdrawal leaves a prompt on screen that nothing will ever take away.
 
+An app-server that exits withdraws nothing: its prompts expire with the process,
+which is what records why
+([What Becomes of an Expired Prompt](#what-becomes-of-an-expired-prompt)).
+
 The two kinds are not equally reachable from a test, which is why only the command
 one is in the integration suite. A command approval is asked *before* the command
 runs, so it needs nothing working from the sandbox. A file change does:
@@ -4434,7 +4438,7 @@ main session's CLI raises a request
          ErrRequestNotPending → NoLongerPending (dropped, not a failure)
   … or it does not:
        Service.HandleTurnEnded (settled ending)  — nudge ≤ MaxNudges, then no_verdict;
-                                                   failed/aborted/auth_failed → reviewer_failed
+                                                   any other outcome → reviewer_failed
        timeout (DefaultTimeout from arrival)     — timeout
        Service.OnSessionChange (reviewer deleted) — reviewer_failed
          → chat.Client.DenyPermissionAutomatically(proc, …) — by: pockode, review.automatic
@@ -4725,7 +4729,7 @@ type TurnState struct {
     Blockers    []Blocker   // permission | background
     Since       time.Time   // when this phase was entered, or a handover opened the turn
     OpenedAt    time.Time   // when the open turn began; zero while !Open, never stored
-    LastOutcome TurnOutcome // completed | failed | aborted, for the turn that ended
+    LastOutcome TurnOutcome // completed | failed | auth_failed | aborted | process_died, for the turn that ended
     Unanswered  []PendingQuestion // questions posted and not yet answered
 }
 
@@ -4772,8 +4776,10 @@ affect `Phase` at all. See [Posted Questions](#posted-questions).
 A blocker belongs to the process incarnation that raised it and never outlives
 it ([A Prompt Belongs to the Process That Raised It](#a-prompt-belongs-to-the-process-that-raised-it)).
 `SignalProcessEnded` expires every one of them and marks a turn still open as
-`aborted`; the same reduction runs over the whole index at startup, which is what
-a restart-killed run leaves behind (see [Restart Repair](#restart-repair)).
+`aborted` — or `process_died`, if nobody asked the process to end
+([below](#when-the-process-dies-unasked)); the same reduction runs over the
+whole index at startup, which is what a restart-killed run leaves behind (see
+[Restart Repair](#restart-repair)).
 
 **Inputs are signals, not event types.** `agent.TurnInputOf` is the whole of
 the translation. It reads what an event encodes to, so two callers share it:
@@ -4809,6 +4815,41 @@ acknowledges an interrupt with a `control_response` and then ends the same turn
 again with an aborted `result` — and a second ending reads downstream as a second
 stop. `TurnTransition.Ended` is true only for the input that actually closed an
 open turn.
+
+#### When the Process Dies Unasked
+
+A process that goes away with its own context still live was not asked to: a
+stray `kill`, an OOM kill, a crash, an exit mid-turn. That is reported twice,
+in this order:
+
+1. `agent.WaitForProcess` emits an `error` with the CLI's stderr, or the signal
+   or exit code when it wrote none. A clean exit has nothing to report and emits
+   none.
+2. `agent.EmitProcessEnded` emits `process_ended`.
+
+Both records carry `process_died: true`, and the reducer ends the open turn on
+whichever comes first, as `process_died`. The error has to say it, not only the
+`process_ended`: it arrives first and closes the turn, so without the mark the
+turn would read as `failed` — an error the CLI lived through — and the work
+engine would nudge it, starting a new CLI.
+
+`process_died` is its own outcome because its readers want different halves of
+it. `TurnOutcome.Aborted()` is true, so the work stops. `TurnOutcome.Failed()` is
+true, so the session list marks the session as stopped on an error. And it is
+neither `aborted`, which is what a stop somebody asked for and a server restart
+leave, nor `failed`. A turn that had already ended keeps the outcome it had.
+
+**A stop the CLI dies before acknowledging is still a stop.** `Process.SendInterrupt`
+— a user's Stop, or an expired lease's — notes the turn it was asked of, and a
+death reported while that turn is still open is preceded by the `interrupted` the
+CLI never sent (`Process.settleAskedEnd`). The turn ends `aborted`, in the
+history as in the turn state, and the error still shows after it. The note names
+the turn, so a stop asked of an earlier one never hides a later death. Denying a
+permission is not noted as a stop: Codex carries on after one, so a death later
+in the turn is unasked.
+
+Likewise a death reported once Pockode has begun closing the process: the
+`process_ended` loses its mark, and the turn ends `aborted`.
 
 #### Handing Over to a Queued Message
 
@@ -5343,7 +5384,7 @@ and, where Pockode can say it, why:
 
 | Cause | `reason` |
 |---|---|
-| the process ended — reaped, crashed, killed with the server | `process_ended` |
+| the process ended — reaped, crashed (on the `error` that reports it, which comes first), killed with the server | `process_ended` |
 | the answer lease ran out | `timeout` |
 | the turn simply ended, or the user sent a message instead of answering | absent |
 

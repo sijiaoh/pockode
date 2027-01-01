@@ -250,13 +250,13 @@ export function isWorkActive(status: WorkStatus): boolean {
  *
  * `failed` is the last branch, and only with no work at all: a session that
  * stopped on an error with nothing to carry it on. An active work's engine
- * handles that ending itself — it stops the work on a credentials failure and
- * nudges on from any other — so a red glyph there would either flash for the
- * settle or say again what the engine already says. A session row is passed no
- * work once its work stops, which is when the glyph appears. It comes after
- * `watching` because a watching chat will be woken, and ChatPanel reads that
- * leaf to draw its watching line. It goes when the next turn starts, which
- * clears `last_outcome`.
+ * handles that ending itself — it stops the work on a credentials failure or a
+ * process that died, and nudges on from any other — so a red glyph there would
+ * either flash for the settle or say again what the engine already says. A
+ * session row is passed no work once its work stops, which is when the glyph
+ * appears. It comes after `watching` because a watching chat will be woken, and
+ * ChatPanel reads that leaf to draw its watching line. It goes when the next
+ * turn starts, which clears `last_outcome`.
  *
  * The server evaluates this same rule for work rows, which is where a row's
  * `activity` comes from (server/work/activity.go): a work list spans worktrees,
@@ -289,7 +289,9 @@ export function deriveActivity(
 	if (watching > 0) return "watching";
 	if (
 		!work &&
-		(turn?.last_outcome === "failed" || turn?.last_outcome === "auth_failed")
+		(turn?.last_outcome === "failed" ||
+			turn?.last_outcome === "auth_failed" ||
+			turn?.last_outcome === "process_died")
 	)
 		return "failed";
 	return "idle";

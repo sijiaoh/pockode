@@ -389,14 +389,14 @@ never reads `watching`.
 
 **A session that failed is the rule's very last branch, and only a session's.**
 Between turns, a session whose last turn ended on an error (`last_outcome`
-`failed` or `auth_failed`) reads `failed` rather than `idle` — but only when no
-`active` work drives it. Where one does, the engine is already answering that
-ending (a credentials failure stops the work, any other is nudged on), so the
-leaf would only repeat it; once the work stops, its session's row reads
-`failed`. It ranks below `watching`, because a watching session will be woken
-and a failed one with nothing driving it will not. It reads live turn state,
-never the history's record of the turn ending, and so it goes the moment the
-next turn starts and clears `last_outcome`.
+`failed`, `auth_failed` or `process_died`) reads `failed` rather than `idle` —
+but only when no `active` work drives it. Where one does, the engine is already
+answering that ending (a credentials failure or a dead process stops the work,
+any other is nudged on), so the leaf would only repeat it; once the work stops,
+its session's row reads `failed`. It ranks below `watching`, because a watching
+session will be woken and a failed one with nothing driving it will not. It
+reads live turn state, never the history's record of the turn ending, and so it
+goes the moment the next turn starts and clears `last_outcome`.
 
 `Activity` is not the whole of what a surface draws, either: "this work has
 questions nobody has answered" is a second, independent dimension, carried

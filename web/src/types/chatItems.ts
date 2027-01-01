@@ -18,7 +18,13 @@ export interface ChatTurn {
 	started_at?: string;
 	start_seq?: HistorySeq;
 	ended: boolean;
-	outcome?: "completed" | "failed" | "auth_failed" | "aborted" | (string & {});
+	outcome?:
+		| "completed"
+		| "failed"
+		| "auth_failed"
+		| "aborted"
+		| "process_died"
+		| (string & {});
 	/** The signal that ended it: says whether an aborted turn was interrupted. */
 	ended_by?: string;
 	end_seq?: HistorySeq;
