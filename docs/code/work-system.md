@@ -1775,8 +1775,12 @@ the story, as they always have: the story coordinates its tasks, and the
 watcher asked only about the story. A watched story's question is *offered* to
 the watcher (the message carries `request_id` and `session_id` for
 `question_answer`, and one call's questions together, as for a story), not
-handed to it the way a subtask's is to its story: the
-user is already being asked, and nothing nudges a watcher that leaves it.
+handed to it the way a subtask's is to its story: the message says the watcher
+may ask the user a copy in its own chat, since the user may not have seen the
+question in the story's, but nothing nudges a watcher that leaves it.
+Forwarding what it cannot decide is the job only of a watcher that leads through
+[`pockode-lead`](../pockode-commands.md#pockode-lead), and it is the skill that
+says so, not the message.
 
 **Delivery is owed nothing, like [input 4](#input-4-a-subtasks-question-reaches-its-story).**
 The watcher declared no wait, so an undelivered message leaves nobody stuck:

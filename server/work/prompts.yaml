@@ -326,8 +326,10 @@ watched_story_ended: |
 
 # Sent to the session watching a story when the story itself posts a question.
 # Its tasks' questions go to the story, not here. The watcher is offered the
-# answer but not obliged to give it: the user is already being asked, and
-# unlike a story with its subtasks, a watcher is not the one whose job it is.
+# answer, and told how to put the question to the user in its own chat, but is
+# obliged to neither: unlike a story with its subtasks, a plain watcher is not
+# the one whose job it is. One that leads through pockode-lead is, and its skill
+# says so; this message must not talk it out of that, nor repeat the rule.
 # Questions are the ones a single question_post call asked, in the order it
 # asked them, sent as one message for the reason child_question_nudge gives.
 # Placeholders: {{.Title}}, {{.ID}}, {{.SessionID}}, {{.AnyOptions}},
@@ -342,7 +344,7 @@ watched_story_question: |
   {{if .Recommended}}The story would pick: {{.Recommended}}
   {{end}}{{end}}Request ID: {{.RequestID}}
   {{end}}
-  If you know an answer, you may give it with question_answer (its request_id and the session_id above; {{if .AnyOptions}}`answers` for the labels you pick from a question's options, `text` for anything in your own words, which is the whole answer to a question that offered nothing to pick{{else}}`text`, since {{if eq (len .Questions) 1}}this question{{else}}these questions{{end}} offered nothing to pick{{end}}). The story is told the answer came from you, not from the user. If you do not know it, do not guess: the user is being asked already, and the story carries on either way. If you ask the user a copy yourself with question_post anyway, pass the answer on with question_answer when it comes. The story's own question stays up meanwhile and may be settled there first — answered, or withdrawn — and you will be told when it is: then withdraw your copy with question_cancel (your copy's request_id, not the story's), so the user is not left being asked something already settled.
+  If you know an answer, you may give it with question_answer (its request_id and the session_id above; {{if .AnyOptions}}`answers` for the labels you pick from a question's options, `text` for anything in your own words, which is the whole answer to a question that offered nothing to pick{{else}}`text`, since {{if eq (len .Questions) 1}}this question{{else}}these questions{{end}} offered nothing to pick{{end}}). The story is told the answer came from you, not from the user. If you do not know it, do not guess. The question is waiting for the user in the story's own chat, where they may not have seen it; you can ask them a copy here with question_post, and pass the answer on with question_answer when it comes. The story's own question stays up meanwhile and may be settled there first — answered, or withdrawn — and you will be told when it is: then withdraw your copy with question_cancel (your copy's request_id, not the story's), so the user is not left being asked something already settled.
 
 # Sent to the session watching a story when questions the story itself posted
 # stop waiting: answered or declined by the user or by another agent, or
@@ -408,11 +410,13 @@ pockode_lead_skill: |
 
   Before anything else, read the branch this chat's worktree is on with `git branch --show-current`: it is the branch finished stories are merged into. If it prints nothing, HEAD is detached — stop and ask the user which branch to work on, and do not create any story until you are on one. Anything the user wrote along with invoking this skill is additional instructions for it.
 
+  See it through to the end: do everything the agreed work needs, and nothing it does not. A report is not the end of the work — while there is something you can move forward, do it instead of stopping at saying so. When all that is left is to wait, for running stories or for the user's answer, end your turn; Pockode wakes you when there is news.
+
   1. Split the agreed work into stories. Each story carries its piece through the whole flow, from implementation to commit, so size each one as a single unit of work: a story that is too large lowers the quality of the work, one that is too small wastes time and tokens.
   2. Create each with story_create, and pick its agent_role_id from agent_role_list with `work_type` set to `story`. The body says what to do and why — not how: a story has its own way of working, and detailed instructions only get in its way.
   3. Start each with story_start, `watch` set to true and `worktree` set to a new name that follows the project's branch naming. Start stories in parallel only when you are confident they will not touch the same code; when in doubt, run them one after another.
   4. Leave a story's tasks alone. The story creates, starts and answers its own tasks — do not call task_* tools on them or answer their questions.
-  5. When a story asks a question, answer it with question_answer if you can decide it from this discussion and the project itself; otherwise leave it — the user is already being asked.
+  5. When a story asks a question, answer it with question_answer if you can decide it from this discussion and the project itself; if it needs the user's judgement, ask them here with question_post and pass their answer on with question_answer — the story asks in its own chat, where they may miss it.
   6. Trust a story to do its job. A story commits but does not merge; that is yours. When one closes, do not re-review its work in detail — judge whether it fits the whole, merge its branch into the branch you read at the start, and start whatever was waiting on it.
   7. When you no longer need to follow a story that has not closed — it was dropped, or the user took it over — release it with story_unwatch; a closed story is released by itself. story_list marks the stories you are watching with `watched`, if you lose track of them.
   8. When every story is merged, tell the user what was done.

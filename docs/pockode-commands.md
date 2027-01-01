@@ -203,17 +203,19 @@ fixed in code. Users cannot edit it.
 
 What the agent is told, in short: read the branch the chat's worktree is on
 with `git branch --show-current` — the branch finished stories are merged into
-— and stop and ask the user if HEAD is detached; split the agreed work into
+— and stop and ask the user if HEAD is detached; see the work through to the
+end rather than stopping at a report, and end the turn when all that is left is
+to wait for stories or for the user's answer; split the agreed work into
 stories sized as single units; create each with a role from `agent_role_list`
 filtered to `work_type` `story`; start each with `story_start`, with `watch`
 set and a new worktree; leave the stories' tasks alone; answer a story's
-questions when the discussion or the project settles them, and otherwise leave
-them, since the user is already being asked; merge each closed story into the
-branch; release with `story_unwatch` a story it no longer needs to follow
-before it closes —
-dropped, or taken over by the user — finding its watches through
-`story_list`'s `watched` if it has lost track; report when all are merged. The
-template itself is the source of truth, and this summary does not replace it.
+questions when the discussion or the project settles them, and put those that
+need the user's judgement to the user in the lead's own chat, passing the answer
+back; merge each closed story into the branch; release with `story_unwatch` a
+story it no longer needs to follow before it closes — dropped, or taken over by
+the user — finding its watches through `story_list`'s `watched` if it has lost
+track; report when all are merged. The template itself is the source of truth,
+and this summary does not replace it.
 
 ### Known limitation: the rules live only in the lead's context
 
