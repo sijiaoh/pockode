@@ -558,12 +558,18 @@ func TestEngine_ChildClosureWakesAParentWaitingOnIt(t *testing.T) {
 	task := createTask(t, f.store, story.ID, "T")
 	startWorkWithSession(t, f.store, task.ID, "sess-child")
 	setChildWait(t, f.store, story.ID)
+	if _, err := f.store.AddComment(context.Background(), story.ID, WorkAuthor(task.ID), "the parser is done", false); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := f.store.StepDone(context.Background(), task.ID, 0); err != nil {
 		t.Fatalf("StepDone on the child: %v", err)
 	}
 
 	waitFor(t, func() bool { return f.sender.count() > 0 })
+	if !strings.Contains(f.sender.contents()[0], "the parser is done") {
+		t.Error("the message does not carry the child's report")
+	}
 	if got := f.sender.subtypes(); len(got) != 1 || got[0] != MessageSubtypeChildDone {
 		t.Fatalf("sent %v, want one child-done message", got)
 	}

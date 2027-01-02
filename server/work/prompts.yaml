@@ -25,15 +25,21 @@ story_behavior_rules: |
   2. Break down the story into tasks using task_create, with story_id set to this story's ID and an agent_role_id for each, picked from agent_role_list with `work_type` set to `task`.
   3. Start the tasks you created with task_start, then wait for them with story_wait on this story's ID.
   4. Do NOT call step_done on your tasks; task agents handle their own lifecycle.
-  5. A task reports back as a comment on this story. work_comment_list with this story's ID is where you read those reports.
+  5. A task reports back as a comment on this story, and the message telling you it closed carries what it wrote. To read one task's reports again, or one that was cut short, use work_comment_list with this story's ID as work_id and the task's ID as author.
 
-# Task rules: where a task reads its instructions and reports back. Every task
+# Task rules: which story a task belongs to and how it reports back. Every task
 # belongs to a story, so this is the whole of what differs from a story's rules.
 # Placeholders: {{.StoryID}}
 task_rules: |
-  Before starting, use work_comment_list with work_id {{.StoryID}} to check for any instructions or feedback on your story.
+  This task belongs to a story (ID: {{.StoryID}}). When you have results or status for your story, report them by calling work_comment_add with work_id {{.StoryID}} (the story). That comment is how the story learns what you did — the story agent does not read this chat.
 
-  When you have results or status for your story, report them by calling work_comment_add with work_id {{.StoryID}} (the story). That comment is how the story learns what you did — the story agent does not read this chat.
+# Sent to a task only when it is started, restarted or reopened: the moments it
+# may have missed what was written on its story. In between, whoever wants the
+# task to know something notifies it (work_updates_section), so the other
+# messages do not send it to read the list again.
+# Placeholders: {{.StoryID}}
+task_story_comments: |
+  Before you begin, use work_comment_list with work_id {{.StoryID}} to check for any instructions or feedback on your story.
 
 # Job rules: a job is one run of a schedule's prompt. It has no story above it
 # and no tasks below it, so it is told both, or it reaches for the story/task
@@ -191,15 +197,47 @@ work_updates_section: |
   This message changes nothing about your waits: if you were waiting for your tasks you still are.
   {{- end}}
 
-# Child completion nudge for a story whose task just closed.
+# Child completion nudge for a story whose task just closed, carrying the
+# comments the task wrote on the story so that no call is needed to read them.
 # The wait is cleared by this message, which is the trap worth naming: a story
 # with other tasks still running has to ask for the wait again.
-# Placeholders: {{.ChildTitle}}, {{.ChildID}}, {{.ID}}, {{.WaitCleared}}
+#
+# The task's comments come last, after everything Pockode has to say, because
+# they are text of any length and shape: a line of Pockode's under them would
+# read as the end of the report.
+#
+# Unattributed counts comments with no recorded author that the task could have
+# written; while there are any, neither "no comment" nor "all of them" is
+# something Pockode knows.
+# Placeholders: {{.ChildTitle}}, {{.ChildID}}, {{.ID}}, {{.WaitCleared}},
+# {{.Comments}} (ID, CreatedAt, Body, EditedBy), {{.Omitted}}, {{.Truncated}},
+# {{.Mark}} (what a cut text ends in), {{.Unattributed}}, {{.UnknownAuthor}}
 child_completion_nudge: |
-  Task "{{.ChildTitle}}" (ID: {{.ChildID}}) has been closed. Use work_comment_list with work_id {{.ID}} to read its report, then continue with your work.
+  Task "{{.ChildTitle}}" (ID: {{.ChildID}}) has been closed.
+  {{- if .Comments}} The comments it wrote on this story are at the end of this message, oldest first, including any from before an earlier closing. Read them, then continue with your work.
+  {{- else if .Unattributed}} No comment on this story is recorded as written by it.
+  {{- else}} It left no comment on this story, so there is no report to read: work_get with its ID shows what it was asked to do, and what it did has to be checked in the work itself. Then continue with your work.
+  {{- end}}
+  {{- if .Unattributed}}
+
+  {{.Unattributed}} comment{{if ne .Unattributed 1}}s{{end}} on this story since the task was created {{if ne .Unattributed 1}}have{{else}}has{{end}} no recorded author and may be from it: read {{if ne .Unattributed 1}}them{{else}}it{{end}} with work_comment_list (work_id {{.ID}}, author {{.UnknownAuthor}}){{if not .Comments}}, then continue with your work{{end}}.
+  {{- end}}
+  {{- if .Omitted}}
+
+  {{.Omitted}} earlier comment{{if ne .Omitted 1}}s{{end}} of the task's {{if ne .Omitted 1}}are{{else}}is{{end}} not shown here: read {{if ne .Omitted 1}}them{{else}}it{{end}} with work_comment_list (work_id {{.ID}}, author {{.ChildID}}).
+  {{- end}}
+  {{- if .Truncated}}
+
+  A comment below that ends in "{{.Mark}}" is longer than this message shows: read it in full with work_comment_list (work_id {{.ID}}, author {{.ChildID}}).
+  {{- end}}
   {{- if .WaitCleared}}
 
   This message cleared your wait. If other tasks of yours are still running and you have nothing to do until they finish, call story_wait with ID {{.ID}} again.
+  {{- end}}
+  {{- range .Comments}}
+
+  ### Comment by the task (ID: {{.ID}}, posted {{.CreatedAt}}{{if .EditedBy}}, text since rewritten by {{.EditedBy}}{{end}})
+  {{.Body}}
   {{- end}}
 
 # Sent to a story when one of its subtasks posts a question. The story may know

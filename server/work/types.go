@@ -11,6 +11,12 @@ type Comment struct {
 	WorkID    string    `json:"work_id"`
 	Body      string    `json:"body"`
 	CreatedAt time.Time `json:"created_at"`
+	// Author is who created the comment. An edit never changes it.
+	Author Author `json:"author"`
+	// EditedBy is who wrote the current Body when that is not Author, so an
+	// edit cannot pass its words off as the author's. Nil once the author
+	// rewrites it.
+	EditedBy *Author `json:"edited_by,omitempty"`
 }
 
 var (

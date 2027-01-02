@@ -1281,6 +1281,14 @@ func (e *Engine) notifyParentOfChild(child Work) {
 	}
 	defer release()
 
+	// Read before the transition for the same reason.
+	comments, err := e.store.ListComments(parent.ID)
+	if err != nil {
+		slog.Warn("failed to read a closing child's report", "parentId", parent.ID, "childId", child.ID, "error", err)
+		e.failedToReach(parent.ID, "could not deliver a closing child's report", childReportUndelivered)
+		return
+	}
+
 	// A parent waiting on its children has been handed what it was waiting for.
 	// A parent that declared no wait has nothing to be cleared — it was already
 	// being driven — and the child's news arrives in the transcript either way.
@@ -1298,7 +1306,7 @@ func (e *Engine) notifyParentOfChild(child Work) {
 	// The message says whether the wait is gone, so the parent knows whether it
 	// has to ask for one again; the same decision governs both, which is why it
 	// is taken once here.
-	msg := BuildChildCompletionMessage(parent, child.Title, child.ID, waitCleared)
+	msg := BuildChildCompletionMessage(parent, child, comments, waitCleared)
 	// Addressed to the parent's session, so the meta describes the parent; the
 	// child rides along in its own field.
 	meta := NewMessageMeta(parent, parent.CurrentStep+1, e.stepCount(parent))
@@ -1427,7 +1435,7 @@ const (
 	// already cleared — is reached with another subtask alive, so the claim
 	// would be false there.
 	childReportUndelivered = "Stopped automatically: a subtask of this work finished, but Pockode could not reach " +
-		"this work's agent session to deliver the report. The subtask's own report is on the subtask itself. " +
+		"this work's agent session to deliver the report. Anything the subtask reported is in this work's comments. " +
 		"Check this work's subtasks and restart it to continue."
 )
 
@@ -1987,7 +1995,7 @@ func (e *Engine) stop(workID, reason, comment string) {
 	if comment == "" {
 		return
 	}
-	if _, err := e.store.AddComment(e.ctx, workID, comment, false); err != nil {
+	if _, err := e.store.AddComment(e.ctx, workID, Author{Kind: AuthorPockode}, comment, false); err != nil {
 		if e.ctx.Err() == nil {
 			slog.Warn("failed to explain why work was stopped", "workId", workID, "error", err)
 		}

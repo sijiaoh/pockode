@@ -241,8 +241,8 @@ The prompt builders generate messages for different lifecycle events. All share 
 - Work context (title, ID, instruction to read full details via `work_get`)
 - What differs by work type — derived from `schedule_id` and `story_id`, so the
   three cases below are the only ones there are (any other panics):
-  - **Story:** Coordinator rules — break the story into tasks, start them, do not implement anything yourself, do not call `step_done` on a task, read a task's report as a comment on the story.
-  - **Task:** Read the story's comments before starting, and report results back with `work_comment_add`, because the story agent does not read this chat.
+  - **Story:** Coordinator rules — break the story into tasks, start them, do not implement anything yourself, do not call `step_done` on a task; a task reports as a comment on the story, and the message that it closed carries what it wrote.
+  - **Task:** Which story it belongs to, and that results are reported there with `work_comment_add`, because the story agent does not read this chat.
   - **Job:** One run of a scheduled prompt — do the work yourself; there is no story above and no tasks below, so create none and report to none; say in this chat what you did and found, because whoever checks on the run reads it ([work-system.md](../code/work-system.md#jobs)).
 - The lifecycle rules (`lifecycle_rules`), identical for every work Pockode
   drives: what the four statuses mean, that `question_post` is how the agent
@@ -259,15 +259,19 @@ The prompt builders generate messages for different lifecycle events. All share 
   rules — see
   [work-system.md](../code/work-system.md#prompt-format).
 
+**Opening (`buildOpening`):** the base of the kickoff, restart and reopen
+messages. For a task it adds the instruction to read its story's comments
+(`task_story_comments`); for a story or a job it is the base alone.
+
 ### BuildKickoffMessage
 
-Returns the base message. Used when a work item is first started (without steps).
+Returns the opening. Used when a work item is first started (without steps).
 
 ### BuildKickoffMessageWithSteps
 
-Base + step section if the agent role has steps. Format:
+Opening + step section if the agent role has steps. Format:
 ```
-[Base message]
+[Opening]
 
 ## Current Step
 Step 1 of N
@@ -331,9 +335,16 @@ than `child_question`, and why the engine builds it from the live list at the
 moment a turn ends rather than from anything it remembered
 ([work-system.md](../code/work-system.md#input-1-a-turn-ended)).
 
+### BuildChildCompletionMessage
+
+Base + the news that a task closed, the comments it wrote on the story, and — when
+the story was waiting — that the wait is cleared. What is quoted, what is cut and
+what it says when there is no comment are in
+[work-system.md](../code/work-system.md#prompt-format).
+
 ### BuildRestartMessage
 
-Base + a restart nudge appropriate to the work type:
+Opening + a restart nudge appropriate to the work type:
 - **Story:** "Your story was stopped and is now being restarted. While a story is stopped Pockode sends it nothing…" — the story has to re-read `task_list` and `work_comment_list`, and its tasks' unanswered questions with `work_get`, because a stopped story is never told that a task closed or that one asked something.
 - **Task:** "Your task was stopped and is now being restarted. Review what you have done so far…"
 

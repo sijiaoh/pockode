@@ -1503,7 +1503,7 @@ func TestAddComment(t *testing.T) {
 	s := newTestStore(t)
 	story := createStory(t, s, "S")
 
-	c, err := s.AddComment(context.Background(), story.ID, "hello", false)
+	c, err := s.AddComment(context.Background(), story.ID, testAuthor, "hello", false)
 	if err != nil {
 		t.Fatalf("AddComment: %v", err)
 	}
@@ -1520,7 +1520,7 @@ func TestAddComment(t *testing.T) {
 
 func TestAddComment_WorkNotFound(t *testing.T) {
 	s := newTestStore(t)
-	_, err := s.AddComment(context.Background(), "nonexistent", "hello", false)
+	_, err := s.AddComment(context.Background(), "nonexistent", testAuthor, "hello", false)
 	if err == nil {
 		t.Fatal("expected error for nonexistent work")
 	}
@@ -1535,8 +1535,8 @@ func TestListComments(t *testing.T) {
 		t.Fatalf("expected empty list, got %d", len(comments))
 	}
 
-	s.AddComment(context.Background(), story.ID, "first", false)
-	s.AddComment(context.Background(), story.ID, "second", false)
+	s.AddComment(context.Background(), story.ID, testAuthor, "first", false)
+	s.AddComment(context.Background(), story.ID, testAuthor, "second", false)
 
 	comments, _ = s.ListComments(story.ID)
 	if len(comments) != 2 {
@@ -1552,8 +1552,8 @@ func TestListComments_FilterByWorkID(t *testing.T) {
 	story1 := createStory(t, s, "S1")
 	story2 := createStory(t, s, "S2")
 
-	s.AddComment(context.Background(), story1.ID, "on s1", false)
-	s.AddComment(context.Background(), story2.ID, "on s2", false)
+	s.AddComment(context.Background(), story1.ID, testAuthor, "on s1", false)
+	s.AddComment(context.Background(), story2.ID, testAuthor, "on s2", false)
 
 	comments, _ := s.ListComments(story1.ID)
 	if len(comments) != 1 || comments[0].Body != "on s1" {
@@ -1566,7 +1566,7 @@ func TestComments_Persistence(t *testing.T) {
 
 	s1, _ := NewFileStore(dir)
 	story := createStory(t, s1, "S")
-	s1.AddComment(context.Background(), story.ID, "persisted", false)
+	s1.AddComment(context.Background(), story.ID, testAuthor, "persisted", false)
 
 	s2, err := NewFileStore(dir)
 	if err != nil {
@@ -1583,9 +1583,9 @@ func TestUpdateComment(t *testing.T) {
 	s := newTestStore(t)
 	story := createStory(t, s, "S")
 
-	c, _ := s.AddComment(context.Background(), story.ID, "original", false)
+	c, _ := s.AddComment(context.Background(), story.ID, testAuthor, "original", false)
 
-	updated, err := s.UpdateComment(context.Background(), c.ID, "edited", false)
+	updated, err := s.UpdateComment(context.Background(), c.ID, testAuthor, "edited", false)
 	if err != nil {
 		t.Fatalf("UpdateComment: %v", err)
 	}
@@ -1607,7 +1607,7 @@ func TestUpdateComment(t *testing.T) {
 
 func TestUpdateComment_NotFound(t *testing.T) {
 	s := newTestStore(t)
-	_, err := s.UpdateComment(context.Background(), "nonexistent", "text", false)
+	_, err := s.UpdateComment(context.Background(), "nonexistent", testAuthor, "text", false)
 	if err != ErrCommentNotFound {
 		t.Errorf("expected ErrCommentNotFound, got %v", err)
 	}
@@ -1618,8 +1618,8 @@ func TestUpdateComment_Persistence(t *testing.T) {
 
 	s1, _ := NewFileStore(dir)
 	story := createStory(t, s1, "S")
-	c, _ := s1.AddComment(context.Background(), story.ID, "original", false)
-	s1.UpdateComment(context.Background(), c.ID, "persisted edit", false)
+	c, _ := s1.AddComment(context.Background(), story.ID, testAuthor, "original", false)
+	s1.UpdateComment(context.Background(), c.ID, testAuthor, "persisted edit", false)
 
 	s2, err := NewFileStore(dir)
 	if err != nil {

@@ -82,7 +82,7 @@ func TestPendingUpdates_OnlyNotifiedChangesArePending(t *testing.T) {
 	if err := s.Update(ctx, story.ID, UpdateFields{Body: ptr("record")}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddComment(ctx, story.ID, "progress", false); err != nil {
+	if _, err := s.AddComment(ctx, story.ID, testAuthor, "progress", false); err != nil {
 		t.Fatal(err)
 	}
 	if hasPending(t, s, story.ID) {
@@ -142,16 +142,16 @@ func TestPendingUpdates_Comments(t *testing.T) {
 	story := createStartedStory(t, s, "S")
 	other := createStory(t, s, "Other")
 
-	record, _ := s.AddComment(ctx, story.ID, "record", false)
-	added, _ := s.AddComment(ctx, story.ID, "do this", true)
-	if _, err := s.AddComment(ctx, other.ID, "elsewhere", true); err != nil {
+	record, _ := s.AddComment(ctx, story.ID, testAuthor, "record", false)
+	added, _ := s.AddComment(ctx, story.ID, testAuthor, "do this", true)
+	if _, err := s.AddComment(ctx, other.ID, testAuthor, "elsewhere", true); err != nil {
 		t.Fatal(err)
 	}
 	// Edited before its creation was delivered: still new to the agent.
-	if _, err := s.UpdateComment(ctx, added.ID, "do this instead", true); err != nil {
+	if _, err := s.UpdateComment(ctx, added.ID, testAuthor, "do this instead", true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateComment(ctx, record.ID, "record, corrected", true); err != nil {
+	if _, err := s.UpdateComment(ctx, record.ID, testAuthor, "record, corrected", true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -168,7 +168,7 @@ func TestPendingUpdates_Comments(t *testing.T) {
 	settle(t, s, u, true)
 
 	// Once its creation has been delivered, a further edit is an edit.
-	if _, err := s.UpdateComment(ctx, added.ID, "final", true); err != nil {
+	if _, err := s.UpdateComment(ctx, added.ID, testAuthor, "final", true); err != nil {
 		t.Fatal(err)
 	}
 	u, _ = claim(t, s, story.ID)
@@ -178,7 +178,7 @@ func TestPendingUpdates_Comments(t *testing.T) {
 
 	// An unchanged body saved with notify is not news.
 	settle(t, s, u, true)
-	if _, err := s.UpdateComment(ctx, added.ID, "final", true); err != nil {
+	if _, err := s.UpdateComment(ctx, added.ID, testAuthor, "final", true); err != nil {
 		t.Fatal(err)
 	}
 	if hasPending(t, s, story.ID) {
@@ -209,7 +209,7 @@ func TestPendingUpdates_FailedDeliveryKeepsEverything(t *testing.T) {
 	s := newTestStore(t)
 	story := createStartedStory(t, s, "S")
 	s.Update(ctx, story.ID, UpdateFields{Title: ptr("T")}, true)
-	c, _ := s.AddComment(ctx, story.ID, "c", true)
+	c, _ := s.AddComment(ctx, story.ID, testAuthor, "c", true)
 
 	u, _ := claim(t, s, story.ID)
 	if more := settle(t, s, u, false); !more {
@@ -314,7 +314,7 @@ func TestPendingUpdates_DeleteForgets(t *testing.T) {
 	s := newTestStore(t)
 	story := createStartedStory(t, s, "S")
 	task := createTask(t, s, story.ID, "T")
-	s.AddComment(ctx, task.ID, "c", true)
+	s.AddComment(ctx, task.ID, testAuthor, "c", true)
 
 	if err := s.Delete(ctx, story.ID); err != nil {
 		t.Fatal(err)
