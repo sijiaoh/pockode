@@ -1,9 +1,11 @@
 package work
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pockode/server/agent"
 	"github.com/pockode/server/session"
@@ -152,11 +154,11 @@ func TestBuildAutoContinuationMessage_ContainsBaseAndNudge(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			base := BuildKickoffMessage(tc.w)
+			base := buildBase(tc.w)
 			cont := BuildAutoContinuationMessage(tc.w)
 
 			if !strings.Contains(cont, base) {
-				t.Error("auto-continuation should contain the full kickoff base")
+				t.Error("auto-continuation should contain the full base")
 			}
 			assertContains(t, cont, tc.nudge, "nudge")
 		})
@@ -173,11 +175,42 @@ func TestBuildKickoffMessage_TaskReportsViaComment(t *testing.T) {
 
 	msg := BuildKickoffMessage(w)
 
-	// The story's ID is spelled out in both calls: a template variable that no
-	// longer matches the name Go passes renders as "<no value>", not as an error.
-	assertContains(t, msg, "work_comment_list with work_id story-1", "where to read the story's instructions")
 	assertContains(t, msg, "work_comment_add with work_id story-1", "where to report")
 	assertContains(t, msg, "`step_done` with ID task-1", "step_done instruction")
+}
+
+// A task reads its story's comments when it is set going and is notified of
+// anything new after that, so only the opening messages send it to read them.
+// Which story it belongs to and how to report there is in every message: any of
+// them can land in a conversation with no memory of the task.
+func TestTaskMessages_SendItToReadTheStorysCommentsOnlyWhenSetGoing(t *testing.T) {
+	const read = "work_comment_list with work_id story-1"
+	task := Work{ID: "task-1", StoryID: "story-1", AgentRoleID: testRoleID, Title: "T"}
+	steps := []string{"Do A", "Do B"}
+	updates := PendingUpdates{Title: ptr("Renamed")}
+
+	for _, tc := range []struct {
+		name  string
+		msg   string
+		reads bool
+	}{
+		{"kickoff", BuildKickoffMessageWithSteps(task, nil, 0, nil), true},
+		{"kickoff with steps", BuildKickoffMessageWithSteps(task, steps, 0, nil), true},
+		{"restart", BuildRestartMessage(task, nil), true},
+		{"reopen", BuildReopenMessage(task, nil), true},
+		{"step_advance", BuildStepAdvanceMessage(task, "Do B", 2, 2), false},
+		{"auto_continue", BuildAutoContinuationMessage(task), false},
+		{"auto_continue with steps", BuildAutoContinuationMessageWithSteps(task, steps, 0), false},
+		{"work_updated", BuildWorkUpdatedMessage(task, updates), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := strings.Contains(tc.msg, read); got != tc.reads {
+				t.Errorf("tells the task to read its story's comments = %v, want %v", got, tc.reads)
+			}
+			assertContains(t, tc.msg, "belongs to a story (ID: story-1)", "which story the task belongs to")
+			assertContains(t, tc.msg, "work_comment_add with work_id story-1", "where to report")
+		})
+	}
 }
 
 // A job does the work itself and has nobody above it, so its kickoff tells it
@@ -334,9 +367,9 @@ func TestBuildStepAdvanceMessage_Format(t *testing.T) {
 	msg := BuildStepAdvanceMessage(w, "Write tests", 2, 3)
 
 	// Should contain base message
-	base := BuildKickoffMessage(w)
+	base := buildBase(w)
 	if !strings.Contains(msg, base) {
-		t.Error("message should contain base kickoff")
+		t.Error("message should contain the base")
 	}
 
 	// Should contain completion notice and new step
@@ -364,9 +397,9 @@ func TestBuildAutoContinuationMessageWithSteps_WithSteps(t *testing.T) {
 	msg := BuildAutoContinuationMessageWithSteps(w, steps, w.CurrentStep)
 
 	// Should contain base message
-	base := BuildKickoffMessage(w)
+	base := buildBase(w)
 	if !strings.Contains(msg, base) {
-		t.Error("message should contain base kickoff")
+		t.Error("message should contain the base")
 	}
 
 	// Should contain step info and step completion check prompt
@@ -472,8 +505,8 @@ func TestEverySystemMessage_SpeaksTheCurrentVocabulary(t *testing.T) {
 	})
 	messages["child_question_settled"] = BuildChildQuestionSettledMessage(story, "Child", "c1", "sess-c1",
 		[]agent.SettledQuestion{{Question: session.PendingQuestion{RequestID: "req-1", Header: "Database", Question: "Which?"}}})
-	messages["child_done"] = BuildChildCompletionMessage(story, "Child", "c1", true)
-	messages["child_done, wait standing"] = BuildChildCompletionMessage(story, "Child", "c1", false)
+	messages["child_done"] = BuildChildCompletionMessage(story, Work{ID: "c1", Title: "Child"}, nil, true)
+	messages["child_done, wait standing"] = BuildChildCompletionMessage(story, Work{ID: "c1", Title: "Child"}, nil, false)
 	for _, exit := range []childExit{childDeleted, childStopped, childNotStarted} {
 		messages["wait_stranded, "+string(exit)] = BuildStrandedWaitMessage(story, "Child", "c1", exit)
 	}
@@ -523,7 +556,7 @@ func TestEverySystemMessage_SpeaksTheCurrentVocabulary(t *testing.T) {
 func TestBuildChildCompletionMessage_TellsTheParentItsWaitIsGone(t *testing.T) {
 	story := Work{ID: "s1", AgentRoleID: testRoleID, Title: "S"}
 
-	msg := BuildChildCompletionMessage(story, "Write the parser", "c1", true)
+	msg := BuildChildCompletionMessage(story, Work{ID: "c1", Title: "Write the parser"}, nil, true)
 
 	assertContains(t, msg, "Write the parser", "child title")
 	assertContains(t, msg, "This message cleared your wait", "the cleared wait")
@@ -532,7 +565,7 @@ func TestBuildChildCompletionMessage_TellsTheParentItsWaitIsGone(t *testing.T) {
 	// A parent that never declared a wait has none to be cleared
 	// (Engine.notifyParentOfChild), and must not be told to "wait again": it was
 	// working, and story_wait is rejected outright once no subtask is running.
-	standing := BuildChildCompletionMessage(story, "Write the parser", "c1", false)
+	standing := BuildChildCompletionMessage(story, Work{ID: "c1", Title: "Write the parser"}, nil, false)
 	if strings.Contains(standing, "cleared your wait") {
 		t.Error("a parent whose wait still stands is told it was cleared")
 	}
@@ -541,6 +574,83 @@ func TestBuildChildCompletionMessage_TellsTheParentItsWaitIsGone(t *testing.T) {
 	}
 	if strings.HasSuffix(standing, "\n") {
 		t.Error("the omitted paragraph left a trailing blank line")
+	}
+}
+
+// The message is the story's whole reading of a report, so it has to carry the
+// task's words, nobody else's, and say exactly what it does not carry.
+func TestBuildChildCompletionMessage_CarriesTheTasksReport(t *testing.T) {
+	story := Work{ID: "s1", AgentRoleID: testRoleID, Title: "S"}
+	created := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	task := Work{ID: "t1", StoryID: "s1", Title: "T", CreatedAt: created}
+	by := func(a Author, body string) Comment {
+		return Comment{ID: "id-" + body[:min(len(body), 8)], Body: body, Author: a, CreatedAt: created.Add(time.Hour)}
+	}
+	self, unknown := WorkAuthor("t1"), Author{Kind: AuthorUnknown}
+	long := strings.Repeat("é", updateTextLimit+1)
+	many := make([]Comment, updateCommentLimit+2)
+	for i := range many {
+		many[i] = by(self, fmt.Sprintf("report-%02d", i))
+	}
+	edited := by(self, "rewritten")
+	edited.EditedBy = &Author{Kind: AuthorSession, SessionID: "sess-x"}
+	before := by(unknown, "ancient")
+	before.CreatedAt = created.Add(-time.Hour)
+
+	const (
+		none      = "It left no comment on this story"
+		narrowed  = "work_comment_list (work_id s1, author t1)"
+		unsigned  = "work_comment_list (work_id s1, author unknown)"
+		shownHead = "### Comment by the task"
+	)
+	for _, tc := range []struct {
+		name     string
+		comments []Comment
+		wants    []string
+		unwants  []string
+	}{
+		{"one", []Comment{by(self, "only report")},
+			[]string{"### Comment by the task (ID: id-only rep, posted 2027-01-01T01:00:00Z)\nonly report"},
+			[]string{none, narrowed, unsigned, "rewritten by"}},
+		{"several, oldest first", []Comment{by(self, "first"), by(self, "second")},
+			[]string{"\nfirst\n\n### Comment by the task (ID: id-second, posted 2027-01-01T01:00:00Z)\nsecond"},
+			[]string{none, narrowed}},
+		{"cut short", []Comment{by(self, long)},
+			[]string{strings.Repeat("é", updateTextLimit) + " " + truncationMark, "longer than this message shows", narrowed},
+			[]string{long, "not shown here"}},
+		{"too many", many,
+			[]string{"2 earlier comments of the task's are not shown here", narrowed, "report-02", "report-11"},
+			[]string{"report-00", "report-01", truncationMark}},
+		{"none", nil, []string{none}, []string{shownHead, unsigned}},
+		{"others are left out", []Comment{
+			by(WorkAuthor("t2"), "sibling"), by(SessionAuthor("x"), "chat"), by(Author{Kind: AuthorPockode}, "engine"), by(self, "mine"),
+		}, []string{"\nmine"}, []string{"\nsibling", "\nchat", "\nengine", none}},
+		{"only others", []Comment{by(WorkAuthor("t2"), "sibling")}, []string{none}, []string{shownHead, "\nsibling"}},
+		{"none recorded, one unattributed", []Comment{by(unknown, "mystery")},
+			[]string{"No comment on this story is recorded as written by it", "1 comment on this story since the task was created has no recorded author", unsigned},
+			[]string{none, "\nmystery"}},
+		{"some recorded, some unattributed", []Comment{by(unknown, "mystery"), by(unknown, "riddle"), by(self, "mine")},
+			[]string{"\nmine", "2 comments on this story since the task was created have no recorded author", unsigned},
+			[]string{none, "No comment on this story"}},
+		// Older than the task, so it cannot be the task's.
+		{"unattributed from before the task", []Comment{before}, []string{none}, []string{unsigned}},
+		{"rewritten by another", []Comment{edited}, []string{"text since rewritten by sess-x)\nrewritten"}, []string{none}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := BuildChildCompletionMessage(story, task, tc.comments, true)
+			for _, want := range tc.wants {
+				assertContains(t, msg, want, "text")
+			}
+			for _, unwant := range tc.unwants {
+				if strings.Contains(msg, unwant) {
+					t.Errorf("message says %q:\n%s", unwant, msg)
+				}
+			}
+			// Under a comment, Pockode's own words would read as the report's.
+			if head := strings.Index(msg, shownHead); head >= 0 && strings.Index(msg, "This message cleared your wait") > head {
+				t.Errorf("Pockode's text follows the quoted comments:\n%s", msg)
+			}
+		})
 	}
 }
 

@@ -158,8 +158,10 @@ type Store interface {
 	// to those.
 	SetWorktree(ctx context.Context, id string, worktree string) error
 
-	AddComment(ctx context.Context, workID, body string, notify bool) (Comment, error)
-	UpdateComment(ctx context.Context, commentID, body string, notify bool) (Comment, error)
+	AddComment(ctx context.Context, workID string, author Author, body string, notify bool) (Comment, error)
+	// UpdateComment replaces a comment's text. The author stays; an editor who is
+	// not the author is recorded in EditedBy.
+	UpdateComment(ctx context.Context, commentID string, editor Author, body string, notify bool) (Comment, error)
 	GetComment(commentID string) (Comment, bool, error)
 	ListComments(workID string) ([]Comment, error)
 
@@ -243,7 +245,10 @@ func NewFileStore(dataDir string) (*FileStore, error) {
 	for i, w := range idx.Works {
 		store.works[i] = w.Normalize()
 	}
-	store.comments = idx.Comments
+	store.comments = make([]Comment, len(idx.Comments))
+	for i, c := range idx.Comments {
+		store.comments[i] = c.normalize()
+	}
 	store.revision = idx.Revision
 	store.pending = idx.Pending
 	if store.pending == nil {
@@ -1047,7 +1052,7 @@ func (s *FileStore) snapshotWorks() []Work {
 
 // --- Comments ---
 
-func (s *FileStore) AddComment(_ context.Context, workID, body string, notify bool) (Comment, error) {
+func (s *FileStore) AddComment(_ context.Context, workID string, author Author, body string, notify bool) (Comment, error) {
 	s.worksMu.Lock()
 
 	if s.findIndex(workID) < 0 {
@@ -1060,6 +1065,7 @@ func (s *FileStore) AddComment(_ context.Context, workID, body string, notify bo
 		WorkID:    workID,
 		Body:      body,
 		CreatedAt: time.Now(),
+		Author:    author,
 	}
 
 	s.comments = append(s.comments, comment)
@@ -1115,7 +1121,7 @@ func (s *FileStore) GetComment(commentID string) (Comment, bool, error) {
 	return Comment{}, false, nil
 }
 
-func (s *FileStore) UpdateComment(_ context.Context, commentID, body string, notify bool) (Comment, error) {
+func (s *FileStore) UpdateComment(_ context.Context, commentID string, editor Author, body string, notify bool) (Comment, error) {
 	s.worksMu.Lock()
 
 	idx := -1
@@ -1134,7 +1140,13 @@ func (s *FileStore) UpdateComment(_ context.Context, commentID, body string, not
 	copy(prev, s.comments)
 
 	changed := s.comments[idx].Body != body
-	s.comments[idx].Body = body
+	if changed {
+		s.comments[idx].Body = body
+		s.comments[idx].EditedBy = nil
+		if editor != s.comments[idx].Author {
+			s.comments[idx].EditedBy = &editor
+		}
+	}
 	updated := s.comments[idx]
 	undo := func() {}
 	if notify && changed {

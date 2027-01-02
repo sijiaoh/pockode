@@ -18,7 +18,7 @@ import (
 
 func notifiedComment(t *testing.T, s *FileStore, workID, body string) Comment {
 	t.Helper()
-	c, err := s.AddComment(context.Background(), workID, body, true)
+	c, err := s.AddComment(context.Background(), workID, testAuthor, body, true)
 	if err != nil {
 		t.Fatalf("AddComment: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestEngine_DoesNotTellOfAChangeMadeWithoutNotify(t *testing.T) {
 	f := newEngineFixture(t)
 	story := f.startedStory(t, "sess-1")
 
-	if _, err := f.store.AddComment(context.Background(), story.ID, "progress note", false); err != nil {
+	if _, err := f.store.AddComment(context.Background(), story.ID, testAuthor, "progress note", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.store.Update(context.Background(), story.ID, UpdateFields{Body: ptr("new body")}, false); err != nil {

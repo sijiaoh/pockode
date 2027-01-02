@@ -84,6 +84,7 @@ type promptTemplates struct {
 	WorkContext                 string `yaml:"work_context"`
 	StoryBehaviorRules          string `yaml:"story_behavior_rules"`
 	TaskRules                   string `yaml:"task_rules"`
+	TaskStoryComments           string `yaml:"task_story_comments"`
 	JobRules                    string `yaml:"job_rules"`
 	LifecycleRules              string `yaml:"lifecycle_rules"`
 	StoryRestartNudge           string `yaml:"story_restart_nudge"`
@@ -226,31 +227,70 @@ func panicNoTemplate(t WorkType) {
 	panic("no prompt template for work type " + string(t))
 }
 
-func BuildKickoffMessage(w Work) string {
-	return buildBase(w)
+// buildOpening is the base of the messages that set a work going — kickoff,
+// restart and reopen — as opposed to the ones sent while it runs. It adds what
+// only needs saying then: a task is sent to read its story's comments.
+func buildOpening(w Work) string {
+	base := buildBase(w)
+	if w.Type() != WorkTypeTask {
+		return base
+	}
+	return base + "\n\n" + render(prompts.TaskStoryComments, map[string]string{
+		"StoryID": w.StoryID,
+	})
 }
 
-// updateTextLimit is how many characters of one changed thing — the
-// description, one comment — a notice quotes before cutting it short, and
-// updateCommentLimit how many comments it quotes at most. A notice lands in
-// the agent's context whole, and a pasted log or a burst of edits would
-// otherwise crowd out the work it is about; everything cut is one tool call
-// away, and the notice says which.
+func BuildKickoffMessage(w Work) string {
+	return buildOpening(w)
+}
+
+// updateTextLimit is how many characters of one thing — a description, one
+// comment — a message quotes before cutting it short, and updateCommentLimit
+// how many comments it quotes at most. They hold for a work_updated notice and
+// for the report child_done carries alike: a message lands in the agent's
+// context whole, and a pasted log or a burst of edits would otherwise crowd out
+// the work it is about; everything cut is one tool call away, and the message
+// says which.
 const (
 	updateTextLimit    = 4000
 	updateCommentLimit = 10
 )
 
-// truncationMark ends a text cut short. The notice quotes it to say which
+// truncationMark ends a text cut short. The message quotes it to say which
 // texts were cut, which is why it is passed to the template rather than
 // written there again.
 const truncationMark = "[…cut short]"
 
-type quotedUpdateComment struct {
+// quotedComment is a comment as a message quotes it.
+type quotedComment struct {
 	ID        string
 	CreatedAt string
 	Body      string
-	Edited    bool
+}
+
+type quotedUpdateComment struct {
+	quotedComment
+	Edited bool
+}
+
+// quotedReportComment is a comment of a closed task's. EditedBy is set when
+// the text is someone else's, so that it is not read as the task's own words.
+type quotedReportComment struct {
+	quotedComment
+	EditedBy string
+}
+
+func quoteComment(c Comment) (q quotedComment, cut bool) {
+	body, cut := clip(c.Body)
+	return quotedComment{ID: c.ID, CreatedAt: c.CreatedAt.Format(time.RFC3339), Body: body}, cut
+}
+
+// newestComments keeps the last updateCommentLimit of comments, which are
+// oldest first, and counts the ones left out. The latest word on a work is the
+// one most likely to change what its agent does.
+func newestComments[T any](comments []T) (kept []T, omitted int) {
+	omitted = max(0, len(comments)-updateCommentLimit)
+	return comments[omitted:], omitted
 }
 
 // clip cuts s to updateTextLimit characters, reporting whether it did.
@@ -263,8 +303,7 @@ func clip(s string) (string, bool) {
 }
 
 // buildUpdatesSection renders the changes u carries, or "" when u carries
-// none. Only the newest comments are quoted when there are too many: the
-// latest word on a work is the one most likely to change what its agent does.
+// none.
 func buildUpdatesSection(w Work, u *PendingUpdates) string {
 	if u == nil || (u.Title == nil && u.Body == nil && len(u.Comments) == 0) {
 		return ""
@@ -284,22 +323,12 @@ func buildUpdatesSection(w Work, u *PendingUpdates) string {
 		truncated = truncated || cut
 		data["HasBody"], data["Body"] = true, body
 	}
-	comments := u.Comments
-	omitted := 0
-	if len(comments) > updateCommentLimit {
-		omitted = len(comments) - updateCommentLimit
-		comments = comments[omitted:]
-	}
+	comments, omitted := newestComments(u.Comments)
 	quoted := make([]quotedUpdateComment, len(comments))
 	for i, c := range comments {
-		body, cut := clip(c.Body)
+		q, cut := quoteComment(c.Comment)
 		truncated = truncated || cut
-		quoted[i] = quotedUpdateComment{
-			ID:        c.ID,
-			CreatedAt: c.CreatedAt.Format(time.RFC3339),
-			Body:      body,
-			Edited:    c.Edited,
-		}
+		quoted[i] = quotedUpdateComment{quotedComment: q, Edited: c.Edited}
 	}
 	data["Comments"] = quoted
 	data["Omitted"] = omitted
@@ -342,7 +371,7 @@ func formatStepSection(workID string, steps []string, stepIndex int) string {
 // updates, when non-nil, are the work's undelivered changes, which this
 // message delivers.
 func BuildKickoffMessageWithSteps(w Work, steps []string, currentStep int, updates *PendingUpdates) string {
-	msg := buildBase(w)
+	msg := buildOpening(w)
 
 	if stepSection := formatStepSection(w.ID, steps, currentStep); stepSection != "" {
 		msg += "\n\n" + stepSection
@@ -351,11 +380,11 @@ func BuildKickoffMessageWithSteps(w Work, steps []string, currentStep int, updat
 	return withUpdates(msg, w, updates)
 }
 
-// BuildRestartMessage appends a restart nudge to the base message
+// BuildRestartMessage appends a restart nudge to the opening
 // when a stopped work item is restarted by the user. updates, when non-nil,
 // are the work's undelivered changes, which this message delivers.
 func BuildRestartMessage(w Work, updates *PendingUpdates) string {
-	base := buildBase(w)
+	base := buildOpening(w)
 
 	nudge := render(byType(w, prompts.StoryRestartNudge, prompts.TaskRestartNudge, prompts.JobRestartNudge), nil)
 
@@ -396,7 +425,16 @@ func BuildAutoContinuationMessageWithSteps(w Work, steps []string, currentStep i
 	return base + "\n\n" + stepSection + "\n\n" + nudge
 }
 
-// BuildChildCompletionMessage tells a parent that one of its children closed.
+// BuildChildCompletionMessage tells a parent that one of its children closed,
+// and carries the child's report: the comments it wrote on the parent.
+//
+// storyComments are all of the parent's comments, not only the child's, because
+// "it left no comment" is only as true as the authors recorded: a comment from
+// before authors were, written since the child was created, may be its report,
+// and the message says so instead of claiming there is none. Every comment of
+// the child's is carried, whichever run of it wrote them — a task closed,
+// reopened and closed again may have added nothing the second time, and the
+// parent may have lost its memory of the first.
 //
 // waitCleared says whether this closure ended the parent's wait, and it is a
 // parameter rather than a read of parent.Wait because the caller reads that
@@ -406,14 +444,38 @@ func BuildAutoContinuationMessageWithSteps(w Work, steps []string, currentStep i
 // close. Telling that one its wait was cleared would name something it never
 // had, and invite it to "wait again" with story_wait when it has nothing it is
 // ready to stop for.
-func BuildChildCompletionMessage(parent Work, childTitle, childID string, waitCleared bool) string {
+func BuildChildCompletionMessage(parent, child Work, storyComments []Comment, waitCleared bool) string {
 	base := buildBase(parent)
 
+	report, omitted := newestComments(CommentsBy(storyComments, WorkAuthor(child.ID).Ref()))
+	quoted := make([]quotedReportComment, len(report))
+	truncated := false
+	for i, c := range report {
+		q, cut := quoteComment(c)
+		truncated = truncated || cut
+		quoted[i] = quotedReportComment{quotedComment: q}
+		if c.EditedBy != nil {
+			quoted[i].EditedBy = c.EditedBy.Ref()
+		}
+	}
+	unattributed := 0
+	for _, c := range storyComments {
+		if c.Author.Kind == AuthorUnknown && !c.CreatedAt.Before(child.CreatedAt) {
+			unattributed++
+		}
+	}
+
 	nudge := render(prompts.ChildCompletionNudge, map[string]any{
-		"ChildTitle":  childTitle,
-		"ChildID":     childID,
-		"ID":          parent.ID,
-		"WaitCleared": waitCleared,
+		"ChildTitle":    child.Title,
+		"ChildID":       child.ID,
+		"ID":            parent.ID,
+		"WaitCleared":   waitCleared,
+		"Comments":      quoted,
+		"Omitted":       omitted,
+		"Truncated":     truncated,
+		"Mark":          truncationMark,
+		"Unattributed":  unattributed,
+		"UnknownAuthor": string(AuthorUnknown),
 	})
 
 	return base + "\n\n" + nudge
@@ -667,11 +729,11 @@ func BuildStepAdvanceMessage(w Work, stepPrompt string, stepNum, totalSteps int)
 	return base + "\n\n" + stepSection
 }
 
-// BuildReopenMessage appends a reopen nudge to the base message
+// BuildReopenMessage appends a reopen nudge to the opening
 // when a closed work item is reopened by the user. updates, when non-nil, are
 // the work's undelivered changes, which this message delivers.
 func BuildReopenMessage(w Work, updates *PendingUpdates) string {
-	base := buildBase(w)
+	base := buildOpening(w)
 
 	nudge := render(byType(w, prompts.StoryReopenNudge, prompts.TaskReopenNudge, prompts.JobReopenNudge), nil)
 

@@ -754,6 +754,46 @@ func (e *Executor) stepDone(ctx context.Context, args json.RawMessage) (string, 
 		w.CurrentStep+1, params.ID), nil
 }
 
+// author is who a comment written by caller is recorded as. It comes from the
+// call's own session, never from an argument, so an agent cannot write under
+// another's name.
+func (e *Executor) author(caller Caller) (work.Author, error) {
+	// An unstarted work has an empty session id too, so an unidentified call
+	// must not reach the lookup.
+	if caller.SessionID == "" {
+		return work.Author{Kind: work.AuthorUnknown}, nil
+	}
+	w, found, err := e.workStore.FindBySessionID(caller.SessionID)
+	if err != nil {
+		return work.Author{}, fmt.Errorf("find the work commenting: %w", err)
+	}
+	if found {
+		return work.WorkAuthor(w.ID), nil
+	}
+	return work.SessionAuthor(caller.SessionID), nil
+}
+
+// commentItem is a comment as the comment tools return it.
+type commentItem struct {
+	ID        string       `json:"id"`
+	WorkID    string       `json:"work_id"`
+	Author    work.Author  `json:"author"`
+	EditedBy  *work.Author `json:"edited_by,omitempty"`
+	Body      string       `json:"body"`
+	CreatedAt string       `json:"created_at"`
+}
+
+func newCommentItem(c work.Comment) commentItem {
+	return commentItem{
+		ID:        c.ID,
+		WorkID:    c.WorkID,
+		Author:    c.Author,
+		EditedBy:  c.EditedBy,
+		Body:      c.Body,
+		CreatedAt: c.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+	}
+}
+
 func (e *Executor) workCommentAdd(ctx context.Context, caller Caller, args json.RawMessage) (string, error) {
 	var params struct {
 		WorkID string `json:"work_id"`
@@ -768,7 +808,12 @@ func (e *Executor) workCommentAdd(ctx context.Context, caller Caller, args json.
 		return "", err
 	}
 
-	comment, err := e.workStore.AddComment(ctx, params.WorkID, params.Body, notify)
+	author, err := e.author(caller)
+	if err != nil {
+		return "", err
+	}
+
+	comment, err := e.workStore.AddComment(ctx, params.WorkID, author, params.Body, notify)
 	if err != nil {
 		return "", err
 	}
@@ -779,6 +824,7 @@ func (e *Executor) workCommentAdd(ctx context.Context, caller Caller, args json.
 func (e *Executor) workCommentList(args json.RawMessage) (string, error) {
 	var params struct {
 		WorkID string `json:"work_id"`
+		Author string `json:"author"`
 	}
 	if err := json.Unmarshal(args, &params); err != nil {
 		return "", userErrorf("invalid arguments: %w", err)
@@ -789,20 +835,13 @@ func (e *Executor) workCommentList(args json.RawMessage) (string, error) {
 		return "", err
 	}
 
-	type commentItem struct {
-		ID        string `json:"id"`
-		WorkID    string `json:"work_id"`
-		Body      string `json:"body"`
-		CreatedAt string `json:"created_at"`
+	if params.Author != "" {
+		comments = work.CommentsBy(comments, params.Author)
 	}
+
 	items := make([]commentItem, len(comments))
 	for i, c := range comments {
-		items[i] = commentItem{
-			ID:        c.ID,
-			WorkID:    c.WorkID,
-			Body:      c.Body,
-			CreatedAt: c.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		}
+		items[i] = newCommentItem(c)
 	}
 	b, err := json.Marshal(items)
 	if err != nil {
@@ -832,23 +871,17 @@ func (e *Executor) workCommentUpdate(ctx context.Context, caller Caller, args js
 		return "", err
 	}
 
-	comment, err := e.workStore.UpdateComment(ctx, params.ID, params.Body, notify)
+	editor, err := e.author(caller)
 	if err != nil {
 		return "", err
 	}
 
-	type commentDetail struct {
-		ID        string `json:"id"`
-		WorkID    string `json:"work_id"`
-		Body      string `json:"body"`
-		CreatedAt string `json:"created_at"`
+	comment, err := e.workStore.UpdateComment(ctx, params.ID, editor, params.Body, notify)
+	if err != nil {
+		return "", err
 	}
-	b, err := json.Marshal(commentDetail{
-		ID:        comment.ID,
-		WorkID:    comment.WorkID,
-		Body:      comment.Body,
-		CreatedAt: comment.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-	})
+
+	b, err := json.Marshal(newCommentItem(comment))
 	if err != nil {
 		return "", fmt.Errorf("marshal comment: %w", err)
 	}

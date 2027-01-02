@@ -231,19 +231,21 @@ var toolDefinitions = []toolDefinition{
 		},
 	},
 	{
-		Name:        "work_comment_list",
-		Description: "List comments on a work item.",
+		Name: "work_comment_list",
+		Description: "List comments on a work item, oldest first, each with its author: the work whose agent wrote it, a chat session that runs no work, user, pockode, or unknown. " +
+			"edited_by appears when someone other than the author wrote the current text.",
 		InputSchema: inputSchema{
 			Type: "object",
 			Properties: map[string]propertySchema{
-				"work_id": {Type: "string", Description: "Work item ID"},
+				"work_id": {Type: "string", Description: "ID of the work item the comments are on"},
+				"author":  {Type: "string", Description: "Only this author's comments: a work item ID (a task's ID, with its story's as work_id, gives that task's reports), a session ID, or one of user, pockode, unknown. Omit for all comments."},
 			},
 			Required: []string{"work_id"},
 		},
 	},
 	{
 		Name:        "work_comment_update",
-		Description: "Update a comment's body text.",
+		Description: "Update a comment's body text. Its author stays as it was; if you are not the author, you are recorded as having edited it.",
 		InputSchema: inputSchema{
 			Type: "object",
 			Properties: map[string]propertySchema{

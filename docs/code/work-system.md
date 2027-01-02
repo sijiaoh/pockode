@@ -587,7 +587,7 @@ AI agents interact with the Work system through MCP (Model Context Protocol) too
 | `work_reopen` | Reopen a closed work item | `id` |
 | `step_done` | Advance work step or close work | `id` |
 | `work_comment_add` | Add progress note | `work_id`, `body`, `notify` |
-| `work_comment_list` | List comments | `work_id` |
+| `work_comment_list` | List comments, all or one author's | `work_id`, `author?` |
 | `work_comment_update` | Update comment text | `id`, `body`, `notify` |
 
 **A call to one of them is drawn as what it did**:
@@ -619,6 +619,11 @@ while the work is `active` and sends `true` in every other state, since only
 there can a notice cost a turn of its own
 ([lifecycle-ui.md §6.2](../lifecycle-ui.md#62-detail-page)). A role-only update
 carries none. The engine's own "why it was stopped" comment never notifies.
+
+**A comment's writer never names itself.** The executor reads the author off the
+caller (`Executor.author`): the work its session runs, else the session, else
+`unknown`; the engine's own are `pockode`. What each kind means, and what an
+edit does to it, is in [data-model.md](../projects/data-model.md#comment).
 
 **The names are the fork.** A tool is split by story and task exactly where the
 behaviour forks, and keeps the `work_` prefix where it does not: `story_start`
@@ -1307,7 +1312,8 @@ things it reads off them (the others are
 off it, and which one depends on whether the child *closed*.
 
 **A closing child has a report to deliver**, so its parent is told whether or
-not other subtasks are still running.
+not other subtasks are still running. The message [carries the
+report](#prompt-format) itself.
 
 | Parent status | Wait | Transition | Message |
 |---|---|---|---|
@@ -1330,8 +1336,9 @@ which is the one thing `stopped` exists to prevent. Nothing is lost by waiting:
 the child's report is a comment on the work, its closure is in the store, and the
 restart prompt tells the agent to review its tasks before doing anything.
 
-The sender is resolved **before** the transition, so a resolve failure cannot
-leave a waiting parent resumed but un-nudged.
+The sender is resolved and the story's comments are read **before** the
+transition, so a failure of either cannot leave a waiting parent resumed but
+un-nudged.
 
 #### A wait nothing could end
 
@@ -2577,11 +2584,21 @@ Start (step 0)
 
 ### Prompt Format
 
-Every message the engine sends is the same base plus one nudge. The base is: the
-MCP prefix, the agent role reference, the work context, the one section that
-differs by type — a story's coordinator rules, a task's "report to your story
-with `work_comment_add`", a job's `job_rules` — and then `lifecycle_rules`, which
-every work driven by Pockode gets verbatim.
+Every message the engine sends to a work is the same base plus what that message
+is about. The base is: the MCP prefix, the agent role reference, the work
+context, the one section that differs by type — a story's coordinator rules, a
+task's "report to your story with `work_comment_add`", a job's `job_rules` — and
+then `lifecycle_rules`, which every work driven by Pockode gets verbatim.
+
+**A task is sent to read its story's comments only when it is set going.** The
+kickoff, restart and reopen messages add `task_story_comments` to a task's base
+(`buildOpening`), because that is when it may have missed something. Step
+advances, nudges and `work_updated` do not: while it runs, whoever wants it to
+know of a change [notifies it](#input-9-a-notified-change). Which story it belongs to and
+how to report there stay in the base, so a message that lands in a conversation
+with no memory of the task still says both. A stopped task woken by a person's
+message or answer gets no such message, so a comment left only on its story
+while it was stopped is not pointed out to it.
 
 **A job is told what it is not as well as what it is.** The MCP prefix names the
 story and task tools, and an agent with no other cue reaches for them: it splits
@@ -2589,8 +2606,8 @@ the work into tasks or looks for a story to report to. So `job_rules` says the
 run has no story above it and no tasks below it, that it does the work itself,
 and that whoever checks on the run reads this chat — the only place a job
 reports to. Its restart, auto-continue and reopen nudges are its own for the
-same reason: a task's would send it to its story's comments. `buildBase` and
-`byType` switch over all three types and panic on any other, so a fourth kind
+same reason: a task's would send it to review what it has reported. `buildBase`
+and `byType` switch over all three types and panic on any other, so a fourth kind
 cannot silently borrow another's wording.
 
 **`lifecycle_rules` is the single place the agent-facing lifecycle is written.**
@@ -2657,17 +2674,38 @@ to naming only tools that exist.
 
 **The story restart nudge sends the agent to re-read its tasks**, and that is
 load-bearing rather than politeness: a stopped parent is deliberately not told
-when a child closes (*A Child Closing*), so re-reading `task_list` and
+when a child closes ([input 6](#input-6-a-child-work-left-active)), so re-reading `task_list` and
 `work_comment_list` is the only way it learns what happened while it was stopped.
+
+**The child-done nudge carries the report.** `BuildChildCompletionMessage` quotes
+the comments the task wrote on the story, by their recorded
+[author](../projects/data-model.md#comment), so the story normally needs no call
+to read them. They are bounded as a [`work_updated` notice](#input-9-a-notified-change)
+bounds them, by the same code; what is cut or left out is pointed at with
+`work_comment_list` narrowed to the task (`author` = its ID). They come last in
+the message: under text of any length, a line of Pockode's would read as the
+report's.
+
+- *Every* comment of the task's is carried, not only those since it last started.
+  A task reopened and closed again may have added nothing the second time, and
+  the story may have lost its memory of the first; the message says earlier ones
+  are included, and each has the time it was posted — which an edit does not
+  move, so a comment rewritten in the second run still shows its first time.
+- With none, it says the task left no comment — unless the story has comments of
+  `unknown` author written since the task was created. Those may be its report,
+  so the message says only that none is *recorded* as the task's, and points at
+  them (`author` = `unknown`). It points at them beside a quoted report too,
+  which they may belong to. An older one cannot be the task's and is not counted.
+- A comment someone else has rewritten says by whom.
 
 **The child-done nudge says that it cleared the wait — when it did.** Being told
 about one child resumes a parent that was waiting on its children, so a story
 with other tasks still running has to call `story_wait` again, otherwise its next
 silent turn reads as an agent that stopped by accident. A parent that declared no
-wait is told the child closed and told that nothing was cleared — there was
-nothing to ask for again. Which of the two happened is passed to `BuildChildCompletionMessage` by the engine
-rather than re-derived from `parent.Wait`, so the message and the transition are
-decided once.
+wait is told the child closed and nothing about a wait — there is none to ask for
+again. Which of the two happened is passed to `BuildChildCompletionMessage` by
+the engine rather than re-derived from `parent.Wait`, so the message and the
+transition are decided once.
 
 Every follow-up repeats this base rather than assuming the agent remembers an
 earlier turn, which is why a nudge still works when the agent has no memory of the
@@ -2681,15 +2719,15 @@ follow-up can therefore land in a conversation that has never seen this work, an
 must be able to pick it up from the prompt alone.
 
 Auto-continuation additionally restates the current step, so a stepped work
-survives the memory loss. **Restart does not**: `BuildRestartMessage` appends only the
-restart nudge, which tells the agent to review what it has done so far — and the
-step number is reachable from neither the prompt nor `work_get`. An agent that
-still has its history re-reads it; one that started over has to re-derive its
-position from the work item and the worktree.
+survives the memory loss. **Restart does not**: `BuildRestartMessage` appends the
+restart nudge but no step. The nudge tells the agent to review what it has done
+so far, and the step number is reachable from neither the prompt nor `work_get`.
+An agent that still has its history re-reads it; one that started over has to
+re-derive its position from the work item and the worktree.
 
 **Initial kickoff with steps:**
 ```
-[Base message]
+[Base message, and for a task the instruction to read its story's comments]
 
 ## Current Step
 Step 1 of 3
@@ -2814,7 +2852,7 @@ Every action word states a finished fact — something started, continued, reach
 
 **Meta summary** — `NewMessageMeta(w, step, total)` builds that data so the UI never has to read the prompt body (whose first lines are always the MCP boilerplate prefix). It carries `work_id` / `work_type` / `title` from `w`, plus `step` when the send site has real step context (`total > 0` and `1 <= step <= total`); `child_done`, `child_question`, `child_question_settled` and `wait_stranded` additionally carry `child: {id, title}`, so the line can name the subtask without parsing the prompt; the `watched_story_*` subtypes carry `story: {id, title}` instead. A watcher running no work gets a `meta` holding only `story` — there is no receiving work to describe.
 
-Every subtype fills `step`, including the three whose prompt body never restates one — `restart`, `reopen` and `child_done` append only their nudge (see *Prompt Format*). Summary and body answer different questions: the body says what the agent has to act on, the summary says where the work stood, and the UI needs the latter even when the prompt withholds it. `step` is omitted only when there is genuinely no position to report — a stepless role, a failed step lookup (`stepCount` answers 0 for both, since a missing step provider must not block a message), or a `current_step` left out of range by a role whose steps were shortened afterwards.
+Every subtype fills `step`, including the three whose prompt body never restates one — `restart`, `reopen` and `child_done` (see *Prompt Format*). Summary and body answer different questions: the body says what the agent has to act on, the summary says where the work stood, and the UI needs the latter even when the prompt withholds it. `step` is omitted only when there is genuinely no position to report — a stepless role, a failed step lookup (`stepCount` answers 0 for both, since a missing step provider must not block a message), or a `current_step` left out of range by a role whose steps were shortened afterwards.
 
 `w` is the **receiving** work — the one whose session the message is delivered to, which is not always the one the message is about. `child_done` is delivered to the *parent's* session, so its `work_id` is the parent's. That field is what the message's *Details* link opens, so filing the message under the child would send the reader into a work this message was never delivered to. Taking the whole `Work` rather than a loose title and id is what makes that hard to get wrong: every field is derived from one value, so no call site can label one work while keying on another. A `watched_story_*` message is the one whose expanded title and *Details* lead elsewhere — to `meta.story` (`workEventSubject` in `web/src/utils/systemMessage.ts`): it is news of a story the reader started, not of the reader, which is often a plain chat with no work to open, and whose own work, when it has one, is already reachable from the chat.
 
@@ -2901,9 +2939,10 @@ work_context: |
 | `pockode_mcp_prefix` | All messages | (none) |
 | `role_reference` | All messages | `AgentRoleID` |
 | `work_context` | All messages | `Title`, `ID` |
-| `story_behavior_rules` | Story kickoff | (none) |
-| `task_rules` | Task kickoff | `StoryID` |
-| `job_rules` | Job kickoff | (none) |
+| `story_behavior_rules` | All messages to a story | (none) |
+| `task_rules` | All messages to a task | `StoryID` |
+| `task_story_comments` | Task kickoff, restart and reopen | `StoryID` |
+| `job_rules` | All messages to a job | (none) |
 | `lifecycle_rules` | All messages | `ID`, `IsStory`, `MaxNudges` |
 | `story_restart_nudge` | Story restart | (none) |
 | `task_restart_nudge` | Task restart | (none) |
@@ -2912,7 +2951,7 @@ work_context: |
 | `task_auto_continue_nudge` | Task auto-continuation | (none) |
 | `job_auto_continue_nudge` | Job auto-continuation | (none) |
 | `step_auto_continue_nudge` | Step auto-continuation | `CurrentStep`, `TotalSteps`, `ID`, `IsStory` |
-| `child_completion_nudge` | Waiting parent resume | `ChildTitle`, `ChildID`, `ID` |
+| `child_completion_nudge` | `child_done`, whether or not the parent was waiting | `ChildTitle`, `ChildID`, `ID`, `WaitCleared`, `Comments` (each: `ID`, `CreatedAt`, `Body`, `EditedBy`), `Omitted`, `Truncated`, `Mark`, `Unattributed`, `UnknownAuthor` |
 | `story_reopen_nudge` | Story reopen | (none) |
 | `task_reopen_nudge` | Task reopen | (none) |
 | `job_reopen_nudge` | Job reopen | (none) |

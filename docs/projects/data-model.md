@@ -45,6 +45,28 @@ A note attached to a work item, used for progress reports and results.
 | work_id    | string | Owning work item ID   |
 | body       | string | Comment text          |
 | created_at | time   | Creation timestamp    |
+| author     | Author | Who created it        |
+| edited_by  | Author | Who wrote the current text, only when that is not the author |
+
+An **Author** is `{kind, work_id?, session_id?}`:
+
+| kind      | Who |
+| --------- | --- |
+| `work`    | The agent running the work `work_id` |
+| `session` | An agent in a chat that runs no work, `session_id` |
+| `user`    | A person. Nothing writes one today: comments are read-only over WebSocket |
+| `pockode` | Pockode itself — the engine's "why it was stopped" comments |
+| `unknown` | Stored before authors were recorded, or written by a call that carried no session identity |
+
+The server fills it in from the [MCP caller](../code/agent-integration.md#mcp-caller-identity);
+no tool that writes a comment takes it as an argument. A comment on disk without one is read as
+`unknown` and never guessed from its text.
+
+**An edit keeps the author and records the editor.** The author is what finds a
+task's report again, so handing the comment to its last editor would lose it;
+leaving the edit unmarked would let any agent put words under another's name.
+`edited_by` is cleared when the author rewrites the text, and a save that
+changes nothing leaves it alone.
 
 ### AgentRole
 
@@ -473,7 +495,8 @@ If `persistIndex` fails, the in-memory state is reverted to match the on-disk st
 
 | Method                    | Signature                      | Behavior                                                |
 | ------------------------- | ------------------------------ | ------------------------------------------------------- |
-| AddComment                | `(ctx, workID, body) → (Comment, error)` | Creates a comment; fails if work not found    |
+| AddComment                | `(ctx, workID, author, body, notify) → (Comment, error)` | Creates a comment; fails if work not found |
+| UpdateComment             | `(ctx, commentID, editor, body, notify) → (Comment, error)` | Replaces the text; the author stays, another editor goes in `edited_by` |
 | ListComments              | `(workID) → ([]Comment, error)`          | Returns comments for a work item              |
 | AddOnChangeListener       | `(OnChangeListener)`                     | Registers a listener for work change events   |
 | AddOnCommentChangeListener| `(OnCommentChangeListener)`              | Registers a listener for comment events       |
