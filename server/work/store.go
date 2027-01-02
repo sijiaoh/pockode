@@ -38,7 +38,7 @@ type Store interface {
 	// undelivered (see ClaimPendingUpdates). The same holds for notify on
 	// AddComment and UpdateComment. A title or body changed while the work
 	// is open is never undelivered: no agent has been told anything yet, and
-	// the kickoff has it read both as they are then.
+	// the kickoff quotes both as they are then.
 	Update(ctx context.Context, id string, fields UpdateFields, notify bool) error
 	Delete(ctx context.Context, id string) error
 
@@ -175,6 +175,12 @@ type Store interface {
 	// deliveries cannot carry the same change; only a delivered claim is
 	// forgotten.
 	ClaimPendingUpdates(ctx context.Context, id string) (PendingUpdates, bool, error)
+	// ClaimForOpening claims for a message that sets the work going, whether or
+	// not anything is pending, and RenewClaim moves such a claim up to the
+	// moment the message is built, returning the work as of that moment. Use
+	// them through Opening.
+	ClaimForOpening(ctx context.Context, id string) (PendingUpdates, error)
+	RenewClaim(ctx context.Context, claim PendingUpdates) (Work, PendingUpdates, error)
 	SettlePendingUpdates(ctx context.Context, claim PendingUpdates, delivered bool) (more bool, err error)
 	// RestorePendingUpdates makes what a delivered claim carried pending
 	// again, for a notice that reached the agent's input but was thrown away
@@ -455,7 +461,7 @@ func (s *FileStore) Update(_ context.Context, id string, fields UpdateFields, no
 	w.UpdatedAt = now
 
 	// An open work has never run, so there is no agent to tell: the kickoff
-	// points it at work_get, which reads the title and body as they are then.
+	// quotes the title and body as they are then.
 	if w.Status == StatusOpen {
 		notify = false
 	}

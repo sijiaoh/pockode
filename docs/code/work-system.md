@@ -855,7 +855,6 @@ it has loaded one
 | `agent_role_get` | Get role details including system prompt |
 | `agent_role_reset_defaults` | Reset to default roles |
 
-Two of these return less than their name suggests: the listings omit the body and
 **A tool description is a prompt.** It is all an agent knows about a status it
 never sees the code for, so the descriptions carry the same vocabulary as
 `lifecycle_rules`: `story_list` and `task_list` gloss the four statuses they
@@ -1520,17 +1519,19 @@ has not been told of, and the notice quotes it as it is *now*.
 of the latest notified change to its title, its body and each of its comments.
 Three edits of a body leave one entry, and the notice carries the body once, as
 it reads at delivery. Only a real change becomes pending — a title, body or
-comment saved unchanged does not — and a changed `agent_role_id` never does: a
-role is not news to the agent playing it. Nor does a title or body changed while
-the work is `open` (`FileStore.Update`, whoever calls it): no agent has been told
-anything yet, and the kickoff points it at `work_get`, which reads both as they
-are — recording them would open nearly every story with its own description
-quoted back as "This work was updated". An `open` work has never had a session
-that heard of it: it is `open` only from creation, or after `RollbackStart` of a
-failed fresh start, which deletes the session that start made. Comments are
-unaffected, since the kickoff does not quote them. A comment remembers whether
-its creation was delivered, so the notice can say *New comment* or *Edited
-comment*. Deleting a work drops its pending state.
+comment saved unchanged does not — and a changed role never does, neither
+another `agent_role_id` nor an edit to the role itself: a restart or reopen
+quotes the role's instructions as they are then, and while the work runs no
+notice announces the change; the next message simply names the role the work has
+by then ([Prompt Format](#prompt-format)). Nor does a title or body changed
+while the work is `open` (`FileStore.Update`, whoever calls it): no agent has
+been told anything yet, and the kickoff quotes both as they are — there is no
+earlier version for them to be a change from. An `open` work has never had a
+session that heard of it: it is `open` only from creation, or after
+`RollbackStart` of a failed fresh start, which deletes the session that start
+made. Comments are unaffected, since the kickoff does not otherwise quote them.
+A comment remembers whether its creation was delivered, so the notice can say
+*New comment* or *Edited comment*. Deleting a work drops its pending state.
 
 **Delivery is claim, send, settle.** `Store.ClaimPendingUpdates` takes
 everything pending as a claim, `Store.SettlePendingUpdates` says whether the
@@ -1628,18 +1629,29 @@ happened; the nudge count is not touched either. A notice steered into a
 running turn does not stand in for that turn's nudge: the turn's own ending is
 read as usual afterwards, so an empty ending is still nudged.
 
-**A start, restart or reopen carries the changes instead.** `Operations.start`
-claims them before `Store.Claim` turns the work active, and `Operations.reopen`
-before `Store.Reopen`, so a change landing while that message is in flight
-finds the claim taken rather than racing ahead of it as a notice of its own.
-Each claims only for a work it can actually move — not one already active, not
-one that is not closed — because a claim out on a running work reads to its
-turn end as a notice on its way, and that end would send neither the notice
-nor a nudge. A start settles by whether the starter succeeded, so a failed
-kickoff keeps the changes pending; a reopen is settled by the engine after its
-send, and also when nothing gets sent. Engine-side settles run under
-`context.WithoutCancel`, so a claim is still settled while the server shuts
-down.
+**A start, restart or reopen carries the changes instead.** Each holds the
+work's claim from before the work turns active until its message has or has not
+gone (`work.Opening`, `server/work/opening.go`), *whether or not anything is
+pending*: a change landing meanwhile finds the claim taken rather than racing
+ahead of the message as a notice of its own. Immediately before the message is
+built, `Opening.Read` reads the work and moves the claim up to that moment under
+one store lock (`Store.RenewClaim`), which puts every notified change on one side
+of the message or the other: one made before is in what the message quotes and is
+settled with it, one made after stays pending and follows as a notice.
+
+An opening is taken only for a work the command can actually move — not one
+already active, not one that is not closed — because a claim out on a running
+work reads to its turn end as a notice on its way, and that end would send
+neither the notice nor a nudge. A start settles by whether the starter
+succeeded, so a failed kickoff keeps the changes pending; a reopen is settled by
+the engine after its send, and also when nothing gets sent. Engine-side settles
+run under `context.WithoutCancel`, so a claim is still settled while the server
+shuts down.
+
+**A changed title or description is told once in such a message.** The message
+quotes both as they are now anyway, so it says beside each that it changed since
+the agent was last told, and the updates section after it carries only the
+comments. A kickoff never says "changed": its agent was told nothing before.
 
 **Whoever holds the claim sends what landed behind it.** A change made while
 any claim is out — a notice's, a kickoff's, a restart's, a reopen's — finds it
@@ -1651,7 +1663,9 @@ settle is not chased — the same send would fail the same way — and a settle
 that could not be saved reports nothing more, so a failing store is not asked
 again in a loop.
 
-**The notice quotes, and bounds what it quotes** (`work_updates_section`):
+**The notice quotes, and bounds what it quotes** (`work_updates_section`; the
+bounds do not hold for the description a kickoff, restart or reopen quotes,
+[Prompt Format](#prompt-format)):
 the title and the description each only if it changed, and every new or edited
 comment with its ID and time, oldest first. A text over 4000 characters is cut
 with a mark and a pointer to `work_get` / `work_comment_list`, and at most the
@@ -1660,7 +1674,7 @@ the one most likely to change what its agent does, and a pasted log must not
 crowd the work out of the agent's context. `notify` itself is explained in no
 prompt; the tool description is its one home ([MCP Tools](#work-tools)).
 
-**Four edges are left as they are.** A turn end that finds nothing pending
+**Five edges are left as they are.** A turn end that finds nothing pending
 can race a change landing a moment later: both the nudge and the notice are
 sent — one nudge spent, one message extra. A send refused because a permission
 request went up between the read and the send is retried on the turn change
@@ -1670,6 +1684,8 @@ And the steered list is kept per session, not per turn: a Stop landing within
 moments of a notice's send, or a new turn opening before the close is read, can
 settle a notice against the wrong ending, and at worst a discarded notice is not
 put back. Tagging each entry with its turn would close that if it ever matters.
+A start or reopen that finds a notice from the work's previous run still being
+sent goes out without the claim, so what that notice says may be told twice.
 Last, a turn end that finds a notice still in flight sends nothing, reading it
 as the message that starts the next turn — which a steer whose send is still
 blocked when the turn's ending has settled, two seconds later, may not be: if
@@ -1848,7 +1864,7 @@ other.
 
 | Command | Store transition | Side effect |
 |---|---|---|
-| `StartWork` | `Claim` (atomic restart/session decision) | `WorkStartHandler` creates the session and sends the kickoff, carrying the work's undelivered notified changes ([input 9](#input-9-a-notified-change)); rolls back on failure |
+| `StartWork` | `Claim` (atomic restart/session decision) | `WorkStartHandler` creates the session and sends the kickoff, or sends a restart to the session it has, carrying the work's undelivered notified changes ([input 9](#input-9-a-notified-change)); rolls back on failure |
 | `StopWork` | `Stop` | the process ends with the transition |
 | `Unwatch` | `Unwatch` (compare and clear under the lock) | none — the story is not touched ([A story's watcher](#a-storys-watcher)) |
 | `ReopenWork` | `Reopen` | reopen nudge, carrying the work's undelivered notified changes |
@@ -1916,8 +1932,10 @@ step_done ──► Operations.StepDone()
        Engine.NotifyStepDone() ──► send next-step prompt
 ```
 
-The reopen message instructs the agent to review its previous work and determine
-what additional changes are needed, then call `step_done` when complete.
+Closing and reopening both leave `CurrentStep` alone, so a reopened work is on
+the step it closed on, and its next `step_done` is judged from there: it closes
+the work again, or moves it on if the role has gained steps since. What the
+reopen message says about that is in [Prompt Format](#prompt-format).
 
 ### Background Waits and the Work Item
 
@@ -2584,18 +2602,52 @@ Start (step 0)
 
 ### Prompt Format
 
-Every message the engine sends to a work is the same base plus what that message
-is about. The base is: the MCP prefix, the agent role reference, the work
-context, the one section that differs by type — a story's coordinator rules, a
-task's "report to your story with `work_comment_add`", a job's `job_rules` — and
-then `lifecycle_rules`, which every work driven by Pockode gets verbatim.
+Every message the engine sends to a work is a base plus what that message is
+about; only the `watched_story_*` ones, which go to a [watcher](#a-storys-watcher),
+carry none. The base is: the MCP prefix, the agent role, the work, the one
+section that differs by type — a story's coordinator rules, a task's "report to
+your story with `work_comment_add`", a job's `job_rules` — and then
+`lifecycle_rules`, which every work driven by Pockode gets verbatim. A task's
+section names its story by title as well as ID; the story's description is not
+quoted, since most tasks never need it and `work_get` has it for those that do.
+
+**The role and the work come in two forms, by whether the message sets the work
+going.**
+
+- *Kickoff, restart and reopen* — the work's opening messages (`buildOpening`) —
+  quote the role's instructions and the work's description whole, as they are
+  when the message is built. Every agent needs both before it can begin and the
+  server has both at hand, so naming the ids instead would only buy two calls
+  that are certain to be made — or, for the role, an agent that skips them. An
+  edit to the role made while the work was stopped or closed therefore takes
+  effect on its restart or reopen, which says these instructions replace any
+  given before.
+- *Everything sent while it runs* (`buildBase`) names the role and the work, and
+  the tools that read them (`agent_role_get`, `work_get`) for an agent that no
+  longer has the texts, or the news that there are none. It is worded as that
+  exception, because telling an agent that has them to fetch them would spend the
+  calls the opening saved. For the role it also covers an agent that was *never* given them: the work may have been
+  given another role while it ran, which no notice tells it
+  ([input 9](#input-9-a-notified-change)), and the ID is then one it has not seen.
+
+**What an opening message quotes is marked off and never cut.** Each text sits
+between tags the message names (`<role_instructions>`, `<description>`), numbered
+when either text already contains that tag, so nothing a user wrote can be taken
+for the end of the quote. The 4000-character bound of a
+[notice](#input-9-a-notified-change) does not apply: the agent is told this is
+its whole brief and need not be fetched, so a cut would lose part of it or cost
+the call the message saves (`quoteText`). An empty text is said to be empty.
+
+**An unreadable role fails a start but not a reopen.** A start is rolled back, as
+any failed start is. A reopened work is already `active`, so its message goes out
+regardless and tells the agent to read the role itself. A story whose title
+cannot be read holds nothing back either: its ID is what the task reports to.
 
 **A task is sent to read its story's comments only when it is set going.** The
-kickoff, restart and reopen messages add `task_story_comments` to a task's base
-(`buildOpening`), because that is when it may have missed something. Step
-advances, nudges and `work_updated` do not: while it runs, whoever wants it to
-know of a change [notifies it](#input-9-a-notified-change). Which story it belongs to and
-how to report there stay in the base, so a message that lands in a conversation
+opening messages add `task_story_comments` to a task's base, because that is when
+it may have missed something. Step advances, nudges and `work_updated` do not:
+while it runs, whoever wants it to know of a change
+[notifies it](#input-9-a-notified-change). Which story it belongs to and how to report there stay in the base, so a message that lands in a conversation
 with no memory of the task still says both. A stopped task woken by a person's
 message or answer gets no such message, so a comment left only on its story
 while it was stopped is not pointed out to it.
@@ -2606,7 +2658,7 @@ the work into tasks or looks for a story to report to. So `job_rules` says the
 run has no story above it and no tasks below it, that it does the work itself,
 and that whoever checks on the run reads this chat — the only place a job
 reports to. Its restart, auto-continue and reopen nudges are its own for the
-same reason: a task's would send it to review what it has reported. `buildBase`
+same reason: a task's would send it to review what it has reported. `buildRules`
 and `byType` switch over all three types and panic on any other, so a fourth kind
 cannot silently borrow another's wording.
 
@@ -2716,18 +2768,31 @@ on — and the session then carries on in a fresh one, with a warning saying so
 [the recovery ladder](agent-integration.md#session-recovery-ladder)). Pockode's
 transcript is unaffected; the agent's memory of it is exactly what was lost. A
 follow-up can therefore land in a conversation that has never seen this work, and
-must be able to pick it up from the prompt alone.
+must be able to pick it up from the prompt and the two reads it names.
 
-Auto-continuation additionally restates the current step, so a stepped work
-survives the memory loss. **Restart does not**: `BuildRestartMessage` appends the
-restart nudge but no step. The nudge tells the agent to review what it has done
-so far, and the step number is reachable from neither the prompt nor `work_get`.
-An agent that still has its history re-reads it; one that started over has to
-re-derive its position from the work item and the worktree.
+**Auto-continuation, restart and reopen restate the current step**, because
+nothing else the agent can reach does: `work_get` does not report it, and an
+agent that lost its history would have to guess its position from the worktree.
+A restart or reopen reads the steps from the role when the message is built, and
+a note leads into the step:
 
-**Initial kickoff with steps:**
+- *Restart:* some or all of the step may be done already, so do what is left of it.
+- *Reopen:* the work resumes on the step it closed on and does not go back to
+  earlier ones ([Commands](#commands)). What is needed now may belong to one of
+  those, so the message says to do that as part of this step; otherwise the agent
+  would wait for a step that never comes.
+
+Two cases have no step to quote. When the role has been left with fewer steps
+than the work had reached, the message says so and that `step_done` will close
+the work (`past_last_step_section`), which is what it will do. A kickoff says it
+too: a work whose session is gone is restarted with one, on the step it had
+reached. When a reopen could not read the role, it gives the step's number alone
+(`unread_steps_note`): the role the agent then reads lists the steps, but not
+which one the work is on.
+
+**Kickoff with steps:**
 ```
-[Base message, and for a task the instruction to read its story's comments]
+[Opening base, and for a task the instruction to read its story's comments]
 
 ## Current Step
 Step 1 of 3
@@ -2736,6 +2801,27 @@ Step 1 of 3
 
 When you finish this step:
 - Call step_done with ID xxx to proceed to the next step.
+
+[Comments added or edited with notify before the start, if any]
+```
+
+**Restart or reopen with steps:**
+```
+[Opening base, and for a task the instruction to read its story's comments]
+
+[Restart or reopen nudge]
+
+[Note leading into the step]
+
+## Current Step
+Step 2 of 3
+
+<step 2 instructions>
+
+When you finish this step:
+- Call step_done with ID xxx to proceed to the next step.
+
+[Comments added or edited with notify in the meantime, if any]
 ```
 
 **Step advance message:**
@@ -2777,12 +2863,12 @@ Step 2 of 3
 
 <step 2 instructions>
 
-Your session was interrupted while working on step 2 of 3.
+When you finish this step:
+- Call step_done with ID xxx to proceed to the next step.
 
-Check if you have completed the current step:
-- If YES and this is NOT the last step: Call step_done with ID xxx to proceed to the next step.
-- If YES and this IS the last step: Call step_done with ID xxx to close the work item.
-- If NO: Continue working on this step.
+That turn ended on step 2 of 3 without saying where the work stands.
+
+[What to do if the step is done, blocked on the user or on tasks, or unfinished]
 ```
 
 ### Design Notes
@@ -2852,7 +2938,7 @@ Every action word states a finished fact — something started, continued, reach
 
 **Meta summary** — `NewMessageMeta(w, step, total)` builds that data so the UI never has to read the prompt body (whose first lines are always the MCP boilerplate prefix). It carries `work_id` / `work_type` / `title` from `w`, plus `step` when the send site has real step context (`total > 0` and `1 <= step <= total`); `child_done`, `child_question`, `child_question_settled` and `wait_stranded` additionally carry `child: {id, title}`, so the line can name the subtask without parsing the prompt; the `watched_story_*` subtypes carry `story: {id, title}` instead. A watcher running no work gets a `meta` holding only `story` — there is no receiving work to describe.
 
-Every subtype fills `step`, including the three whose prompt body never restates one — `restart`, `reopen` and `child_done` (see *Prompt Format*). Summary and body answer different questions: the body says what the agent has to act on, the summary says where the work stood, and the UI needs the latter even when the prompt withholds it. `step` is omitted only when there is genuinely no position to report — a stepless role, a failed step lookup (`stepCount` answers 0 for both, since a missing step provider must not block a message), or a `current_step` left out of range by a role whose steps were shortened afterwards.
+Every subtype sent to a work's own agent fills `step`, including those whose prompt body never restates one — `child_done`, for one (see [Prompt Format](#prompt-format)). Summary and body answer different questions: the body says what the agent has to act on, the summary says where the work stood, and the UI needs the latter even when the prompt withholds it. `step` is omitted only when there is genuinely no position to report — a stepless role, a failed step lookup (`roleSteps` answers none for both, since a missing role provider must not block a message), or a `current_step` left out of range by a role whose steps were shortened afterwards.
 
 `w` is the **receiving** work — the one whose session the message is delivered to, which is not always the one the message is about. `child_done` is delivered to the *parent's* session, so its `work_id` is the parent's. That field is what the message's *Details* link opens, so filing the message under the child would send the reader into a work this message was never delivered to. Taking the whole `Work` rather than a loose title and id is what makes that hard to get wrong: every field is derived from one value, so no call site can label one work while keying on another. A `watched_story_*` message is the one whose expanded title and *Details* lead elsewhere — to `meta.story` (`workEventSubject` in `web/src/utils/systemMessage.ts`): it is news of a story the reader started, not of the reader, which is often a plain chat with no work to open, and whose own work, when it has one, is already reachable from the chat.
 
@@ -2926,7 +3012,7 @@ pockode_mcp_prefix: |
   All work_*, story_*, task_* and agent_role_* tools in this session...
 
 role_reference: |
-  Your agent role ID is {{.AgentRoleID}}. Use agent_role_get...
+  Your agent role ID is {{.AgentRoleID}}. If you have been given the instructions of this role...
 
 work_context: |
   You are working on: "{{.Title}}" (Work ID: {{.ID}})...
@@ -2937,10 +3023,12 @@ work_context: |
 | Key | Used In | Placeholders |
 |-----|---------|--------------|
 | `pockode_mcp_prefix` | All messages | (none) |
-| `role_reference` | All messages | `AgentRoleID` |
-| `work_context` | All messages | `Title`, `ID` |
+| `role_reference` | All messages but kickoff, restart and reopen | `AgentRoleID` |
+| `role_instructions` | Kickoff, restart and reopen | `AgentRoleID`, `Unreadable`, `Instructions` (`Tag`, `Text`) |
+| `work_context` | All messages but kickoff, restart and reopen | `Title`, `ID` |
+| `work_description` | Kickoff, restart and reopen | `Title`, `ID`, `TitleChanged`, `DescriptionChanged`, `Description` (`Tag`, `Text`) |
 | `story_behavior_rules` | All messages to a story | (none) |
-| `task_rules` | All messages to a task | `StoryID` |
+| `task_rules` | All messages to a task | `StoryID`, `StoryTitle` |
 | `task_story_comments` | Task kickoff, restart and reopen | `StoryID` |
 | `job_rules` | All messages to a job | (none) |
 | `lifecycle_rules` | All messages | `ID`, `IsStory`, `MaxNudges` |
@@ -2955,16 +3043,20 @@ work_context: |
 | `story_reopen_nudge` | Story reopen | (none) |
 | `task_reopen_nudge` | Task reopen | (none) |
 | `job_reopen_nudge` | Job reopen | (none) |
-| `child_question_nudge` | A subtask's question passed up | `ChildTitle`, `ChildID`, `ChildSessionID`, `Header`, `Question`, `RequestID`, `Options`, `MultiSelect` |
-| `child_question_reminder_nudge` | A story nudged to settle its subtasks' questions | `Questions` (each: `ChildTitle`, `ChildID`, `SessionID`, `RequestID`, `Header`, `Question`) |
+| `child_question_nudge` | A subtask's question passed up | `ChildTitle`, `ChildID`, `ChildSessionID`, `AnyOptions`, `Questions` (each: `Header`, `Question`, `RequestID`, `Options`, `Recommended`, `MultiSelect`) |
+| `child_question_reminder_nudge` | A story nudged to settle its subtasks' questions | `Questions` (each: `ChildTitle`, `ChildID`, `SessionID`, `RequestID`, `Header`, `Question`, `Options`, `Recommended`, `MultiSelect`) |
 | `child_question_settled_nudge` | A subtask's question stopped waiting | `ChildTitle`, `ChildID`, `ChildSessionID`, `AnyAnswered`, `Questions` (each: `Header`, `Question`, `RequestID`, `Outcome`) |
 | `stranded_wait_nudge` | A wait nothing could end | `ChildTitle`, `ChildID`, `ID`, `Exit` |
 | `watched_story_ended` | A watched story closed or was stopped | `Title`, `ID`, `Status` |
-| `watched_story_question` | A watched story's question passed on | `Title`, `ID`, `SessionID`, `Header`, `Question`, `RequestID`, `Options`, `MultiSelect` |
+| `watched_story_question` | A watched story's question passed on | `Title`, `ID`, `SessionID`, `AnyOptions`, `Questions` (each: `Header`, `Question`, `RequestID`, `Options`, `Recommended`, `MultiSelect`) |
 | `watched_story_question_settled` | A watched story's question stopped waiting | `Title`, `ID`, `SessionID`, `Questions` (each: `Header`, `Question`, `RequestID`, `Outcome`) |
-| `work_updates_section` | `work_updated`, and appended to a kickoff, restart or reopen that carries changes | `ID`, `HasTitle`, `Title`, `HasBody`, `Body`, `Comments` (each: `ID`, `CreatedAt`, `Body`, `Edited`), `Omitted`, `Truncated`, `Mark`, `IsStory` |
+| `work_updates_section` | `work_updated`, and appended to a kickoff, restart or reopen that carries changed comments | `ID`, `HasTitle`, `Title`, `HasBody`, `Body`, `Comments` (each: `ID`, `CreatedAt`, `Body`, `Edited`), `Omitted`, `Truncated`, `Mark`, `IsStory` |
 | `step_advance_section` | Step advance | `PrevStep`, `TotalSteps`, `CurrentStep`, `StepPrompt`, `ID` |
-| `current_step_section` | Initial step display | `CurrentStep`, `TotalSteps`, `StepPrompt`, `ID` |
+| `current_step_section` | Kickoff, restart, reopen and auto-continuation, when the role defines steps | `CurrentStep`, `TotalSteps`, `StepPrompt`, `ID` |
+| `restart_step_note` | Restart, before `current_step_section` | (none) |
+| `reopen_step_note` | Reopen, before `current_step_section` | (none) |
+| `past_last_step_section` | Kickoff, restart and reopen, when the role now has fewer steps than the work had reached | `ReachedStep`, `TotalSteps`, `ID` |
+| `unread_steps_note` | Reopen, when the role could not be read | `ReachedStep` |
 | `pockode_lead_skill` | The body of the built-in [`pockode-lead` skill](../pockode-skills.md#pockode-lead), which the user invokes as [`/pockode-lead`](../pockode-commands.md#pockode-lead) | — |
 
 ### Rendering
@@ -3007,6 +3099,7 @@ cached entry needs no additional locking.
 | Data types | `server/work/types.go` |
 | File store | `server/work/store.go` |
 | Undelivered notified changes | `server/work/pending.go` |
+| What a kickoff, restart or reopen is built from | `server/work/opening.go` |
 | State validation | `server/work/validation.go` |
 | Work engine | `server/work/engine.go` |
 | Commands (both transports) | `server/work/operations.go` |

@@ -81,7 +81,9 @@ var promptsYAML []byte
 type promptTemplates struct {
 	PockodeMCPPrefix            string `yaml:"pockode_mcp_prefix"`
 	RoleReference               string `yaml:"role_reference"`
+	RoleInstructions            string `yaml:"role_instructions"`
 	WorkContext                 string `yaml:"work_context"`
+	WorkDescription             string `yaml:"work_description"`
 	StoryBehaviorRules          string `yaml:"story_behavior_rules"`
 	TaskRules                   string `yaml:"task_rules"`
 	TaskStoryComments           string `yaml:"task_story_comments"`
@@ -108,6 +110,10 @@ type promptTemplates struct {
 	WorkUpdatesSection          string `yaml:"work_updates_section"`
 	StepAdvanceSection          string `yaml:"step_advance_section"`
 	CurrentStepSection          string `yaml:"current_step_section"`
+	RestartStepNote             string `yaml:"restart_step_note"`
+	ReopenStepNote              string `yaml:"reopen_step_note"`
+	PastLastStepSection         string `yaml:"past_last_step_section"`
+	UnreadStepsNote             string `yaml:"unread_steps_note"`
 	PockodeLeadSkill            string `yaml:"pockode_lead_skill"`
 }
 
@@ -173,28 +179,34 @@ func lifecycleRules(w Work) string {
 	})
 }
 
-// buildBase builds the common message shared by all prompt types.
+// buildBase builds the common part of the messages sent while a work runs. It
+// names the role and the work, and the tools that read them for an agent that
+// has lost its memory; the texts themselves are in the opening messages only.
+func buildBase(r Recipient) string {
+	return buildRules(r, roleReference(r.AgentRoleID), render(prompts.WorkContext, map[string]string{
+		"Title": r.Title,
+		"ID":    r.ID,
+	}))
+}
+
+// buildRules builds what every message to a work carries, around the given
+// sections about its role and about the work itself.
 //
 // Everything that is true of every work Pockode drives lives in the lifecycle
 // section; what is left in the per-type rules is only what differs — how a
 // coordinator splits a story up, where a task reports to, and that a job has
 // neither. Saying step_done twice in one message was how the old prompts
 // drifted: each send site repeated its own half-remembered version of the rule.
-func buildBase(w Work) string {
-	role := roleReference(w.AgentRoleID)
-
-	workCtx := render(prompts.WorkContext, map[string]string{
-		"Title": w.Title,
-		"ID":    w.ID,
-	})
-
+func buildRules(r Recipient, role, workCtx string) string {
+	w := r.Work
 	sections := []string{render(prompts.PockodeMCPPrefix, nil), role, workCtx}
 	switch w.Type() {
 	case WorkTypeStory:
 		sections = append(sections, storyBehaviorRules())
 	case WorkTypeTask:
 		sections = append(sections, render(prompts.TaskRules, map[string]string{
-			"StoryID": w.StoryID,
+			"StoryID":    w.StoryID,
+			"StoryTitle": r.StoryTitle,
 		}))
 	case WorkTypeJob:
 		sections = append(sections, render(prompts.JobRules, nil))
@@ -207,7 +219,7 @@ func buildBase(w Work) string {
 }
 
 // byType picks the template written for w's type. Every type is named here and
-// in buildBase, so a type added later cannot fall through to another's wording
+// in buildRules, so a type added later cannot fall through to another's wording
 // unnoticed: it panics on the first message built for it.
 func byType(w Work, story, task, job string) string {
 	switch w.Type() {
@@ -227,21 +239,80 @@ func panicNoTemplate(t WorkType) {
 	panic("no prompt template for work type " + string(t))
 }
 
-// buildOpening is the base of the messages that set a work going — kickoff,
-// restart and reopen — as opposed to the ones sent while it runs. It adds what
-// only needs saying then: a task is sent to read its story's comments.
-func buildOpening(w Work) string {
-	base := buildBase(w)
-	if w.Type() != WorkTypeTask {
-		return base
+// quotedText is a text of the user's as a message quotes it whole: between a
+// pair of tags that appear in none of the texts the message quotes whole, so
+// that no heading, tag or instruction in it can be taken for the end of the
+// quote. The template names Tag, and writes Text out without ever parsing it.
+type quotedText struct {
+	Tag  string
+	Text string
+}
+
+// quoteText quotes text, or returns nil when there is nothing to read in it.
+// beside is the other text quoted whole in the same message.
+//
+// The text is never cut, whatever its length, unlike what updateTextLimit
+// holds for. The agent is told that this is its brief and that it need not
+// fetch it, so a cut would either lose part of the brief or cost the very call
+// the message saves, and an agent reading the text with work_get would take in
+// as much. A text too long for the CLI fails the send, which is reported; a cut
+// would pass unnoticed.
+func quoteText(name, text, beside string) *quotedText {
+	if strings.TrimSpace(text) == "" {
+		return nil
 	}
-	return base + "\n\n" + render(prompts.TaskStoryComments, map[string]string{
-		"StoryID": w.StoryID,
+	both := text + "\n" + beside
+	tag := name
+	for n := 2; strings.Contains(both, "<"+tag) || strings.Contains(both, "</"+tag); n++ {
+		tag = fmt.Sprintf("%s-%d", name, n)
+	}
+	return &quotedText{Tag: tag, Text: text}
+}
+
+// buildOpening is the base of the messages that set a work going — kickoff,
+// restart and reopen — as opposed to the ones sent while it runs. It carries
+// the role's instructions and the work's description, so that the agent can
+// begin without fetching either, and sends a task to read its story's comments.
+//
+// instructions are the role's, nil when they could not be read. toldBefore says
+// whether the agent may have been told of the work earlier, which is what makes
+// "it has changed" mean something.
+func buildOpening(c OpeningContent, instructions *string, toldBefore bool) string {
+	roleText := ""
+	if instructions != nil {
+		roleText = *instructions
+	}
+	role := render(prompts.RoleInstructions, map[string]any{
+		"AgentRoleID":  c.AgentRoleID,
+		"Unreadable":   instructions == nil,
+		"Instructions": quoteText("role_instructions", roleText, c.Body),
+	})
+	u := c.Updates
+	workCtx := render(prompts.WorkDescription, map[string]any{
+		"Title":              c.Title,
+		"ID":                 c.ID,
+		"Description":        quoteText("description", c.Body, roleText),
+		"TitleChanged":       toldBefore && u != nil && u.Title != nil,
+		"DescriptionChanged": toldBefore && u != nil && u.Body != nil,
+	})
+
+	msg := buildRules(c.Recipient, role, workCtx)
+	if c.Type() != WorkTypeTask {
+		return msg
+	}
+	return msg + "\n\n" + render(prompts.TaskStoryComments, map[string]string{
+		"StoryID": c.StoryID,
 	})
 }
 
-func BuildKickoffMessage(w Work) string {
-	return buildOpening(w)
+// withOpeningUpdates appends the changes an opening message carries. The title
+// and description are left out: the message has quoted both as they are now,
+// and said there that they changed.
+func withOpeningUpdates(msg string, c OpeningContent) string {
+	if c.Updates == nil {
+		return msg
+	}
+	return withUpdates(msg, c.Work, &PendingUpdates{Comments: c.Updates.Comments})
 }
 
 // updateTextLimit is how many characters of one thing — a description, one
@@ -348,8 +419,8 @@ func withUpdates(msg string, w Work, u *PendingUpdates) string {
 // BuildWorkUpdatedMessage tells a work's agent what changed in its work since
 // it was last told. u must carry something: the engine only sends one for a
 // claim that has changes in it.
-func BuildWorkUpdatedMessage(w Work, u PendingUpdates) string {
-	return withUpdates(buildBase(w), w, &u)
+func BuildWorkUpdatedMessage(r Recipient, u PendingUpdates) string {
+	return withUpdates(buildBase(r), r.Work, &u)
 }
 
 // formatStepSection creates the step instruction section.
@@ -366,60 +437,74 @@ func formatStepSection(workID string, steps []string, stepIndex int) string {
 	})
 }
 
-// BuildKickoffMessageWithSteps creates the kickoff message with step instructions.
-// If steps is non-empty and currentStep (0-indexed) is valid, the step section is appended.
-// updates, when non-nil, are the work's undelivered changes, which this
-// message delivers.
-func BuildKickoffMessageWithSteps(w Work, steps []string, currentStep int, updates *PendingUpdates) string {
-	msg := buildOpening(w)
-
-	if stepSection := formatStepSection(w.ID, steps, currentStep); stepSection != "" {
-		msg += "\n\n" + stepSection
+// withCurrentStep appends the step a work being set going is on, led in by note
+// if there is one, or says that it is past the last one. What it says is what
+// StepDone will do next with the same steps.
+func withCurrentStep(msg, note string, w Work, steps []string) string {
+	if len(steps) == 0 {
+		return msg
 	}
-
-	return withUpdates(msg, w, updates)
+	if section := formatStepSection(w.ID, steps, w.CurrentStep); section != "" {
+		if note != "" {
+			msg += "\n\n" + render(note, nil)
+		}
+		return msg + "\n\n" + section
+	}
+	return msg + "\n\n" + render(prompts.PastLastStepSection, map[string]any{
+		"ReachedStep": w.CurrentStep + 1,
+		"TotalSteps":  len(steps),
+		"ID":          w.ID,
+	})
 }
 
-// BuildRestartMessage appends a restart nudge to the opening
-// when a stopped work item is restarted by the user. updates, when non-nil,
-// are the work's undelivered changes, which this message delivers.
-func BuildRestartMessage(w Work, updates *PendingUpdates) string {
-	base := buildOpening(w)
+// BuildKickoffMessageWithSteps creates the kickoff message with step instructions.
+// instructions are the role's, nil when they could not be read. The step is the
+// one the work is on, which is not always the first: a work whose session is
+// gone is restarted with a kickoff.
+func BuildKickoffMessageWithSteps(c OpeningContent, instructions *string, steps []string) string {
+	return withOpeningUpdates(withCurrentStep(buildOpening(c, instructions, false), "", c.Work, steps), c)
+}
 
-	nudge := render(byType(w, prompts.StoryRestartNudge, prompts.TaskRestartNudge, prompts.JobRestartNudge), nil)
+// BuildRestartMessage appends a restart nudge and the current step to the
+// opening when a stopped work item is restarted. instructions are the role's,
+// nil when they could not be read, and steps are the role's as they are now.
+func BuildRestartMessage(c OpeningContent, instructions *string, steps []string) string {
+	base := buildOpening(c, instructions, true)
 
-	return withUpdates(base+"\n\n"+nudge, w, updates)
+	nudge := render(byType(c.Work, prompts.StoryRestartNudge, prompts.TaskRestartNudge, prompts.JobRestartNudge), nil)
+
+	return withOpeningUpdates(withCurrentStep(base+"\n\n"+nudge, prompts.RestartStepNote, c.Work, steps), c)
 }
 
 // BuildAutoContinuationMessage appends a nudge to the base message when a turn
 // ended without the agent saying it was done or what it is waiting for. The
 // nudge names the three things it was looking for, because "carry on" alone
 // never told an agent how to make the nudging stop.
-func BuildAutoContinuationMessage(w Work) string {
-	base := buildBase(w)
+func BuildAutoContinuationMessage(r Recipient) string {
+	base := buildBase(r)
 
-	nudge := render(byType(w, prompts.StoryAutoContinueNudge, prompts.TaskAutoContinueNudge, prompts.JobAutoContinueNudge), nil)
+	nudge := render(byType(r.Work, prompts.StoryAutoContinueNudge, prompts.TaskAutoContinueNudge, prompts.JobAutoContinueNudge), nil)
 
 	return base + "\n\n" + nudge
 }
 
 // BuildAutoContinuationMessageWithSteps creates the auto-continuation message with step context.
 // When the work has steps configured, the message prompts the agent to check if the current step is complete.
-func BuildAutoContinuationMessageWithSteps(w Work, steps []string, currentStep int) string {
-	base := buildBase(w)
+func BuildAutoContinuationMessageWithSteps(r Recipient, steps []string, currentStep int) string {
+	base := buildBase(r)
 
 	// No steps or invalid index: fall back to standard message
 	if len(steps) == 0 || currentStep < 0 || currentStep >= len(steps) {
-		return BuildAutoContinuationMessage(w)
+		return BuildAutoContinuationMessage(r)
 	}
 
-	stepSection := formatStepSection(w.ID, steps, currentStep)
+	stepSection := formatStepSection(r.ID, steps, currentStep)
 
 	nudge := render(prompts.StepAutoContinueNudge, map[string]any{
 		"CurrentStep": currentStep + 1,
 		"TotalSteps":  len(steps),
-		"ID":          w.ID,
-		"IsStory":     w.Type() == WorkTypeStory,
+		"ID":          r.ID,
+		"IsStory":     r.Type() == WorkTypeStory,
 	})
 
 	return base + "\n\n" + stepSection + "\n\n" + nudge
@@ -445,7 +530,7 @@ func BuildAutoContinuationMessageWithSteps(w Work, steps []string, currentStep i
 // had, and invite it to "wait again" with story_wait when it has nothing it is
 // ready to stop for.
 func BuildChildCompletionMessage(parent, child Work, storyComments []Comment, waitCleared bool) string {
-	base := buildBase(parent)
+	base := buildBase(Recipient{Work: parent})
 
 	report, omitted := newestComments(CommentsBy(storyComments, WorkAuthor(child.ID).Ref()))
 	quoted := make([]quotedReportComment, len(report))
@@ -492,7 +577,7 @@ func BuildChildCompletionMessage(parent, child Work, storyComments []Comment, wa
 // because a fork can leave one request id waiting in two sessions, and a story
 // given only the id would have to spend a refused call to find that out.
 func BuildChildQuestionMessage(parent Work, childTitle, childID, childSessionID string, qs []session.PendingQuestion) string {
-	base := buildBase(parent)
+	base := buildBase(Recipient{Work: parent})
 
 	nudge := render(prompts.ChildQuestionNudge, map[string]any{
 		"ChildTitle":     childTitle,
@@ -613,7 +698,7 @@ func settledOutcome(q agent.SettledQuestion, asker string) string {
 // story asking the user a copy of one withdraws it. qs are the questions one
 // act settled.
 func BuildChildQuestionSettledMessage(parent Work, childTitle, childID, childSessionID string, qs []agent.SettledQuestion) string {
-	base := buildBase(parent)
+	base := buildBase(Recipient{Work: parent})
 
 	nudge := render(prompts.ChildQuestionSettledNudge, map[string]any{
 		"ChildTitle":     childTitle,
@@ -647,7 +732,7 @@ func anyAnswered(qs []agent.SettledQuestion) bool {
 // session it is waiting in and its request id — so that a story with several
 // can answer them without a refusal telling it which is which.
 func BuildChildQuestionReminderMessage(parent Work, pending []childQuestion) string {
-	base := buildBase(parent)
+	base := buildBase(Recipient{Work: parent})
 
 	nudge := render(prompts.ChildQuestionReminderNudge, map[string]any{"Questions": pending})
 
@@ -663,7 +748,7 @@ func BuildChildQuestionReminderMessage(parent Work, pending []childQuestion) str
 // Collapsing them into "the subtask is gone" would send the agent looking for
 // story_start / task_start on an ID that no longer exists.
 func BuildStrandedWaitMessage(parent Work, childTitle, childID string, exit childExit) string {
-	base := buildBase(parent)
+	base := buildBase(Recipient{Work: parent})
 
 	nudge := render(prompts.StrandedWaitNudge, map[string]any{
 		"ChildTitle": childTitle,
@@ -715,29 +800,39 @@ func BuildWatchedStoryQuestionSettledMessage(story Work, qs []agent.SettledQuest
 
 // BuildStepAdvanceMessage creates the message sent when advancing to the next step.
 // stepNum is 1-indexed (the step we are advancing TO), totalSteps is the total count.
-func BuildStepAdvanceMessage(w Work, stepPrompt string, stepNum, totalSteps int) string {
-	base := buildBase(w)
+func BuildStepAdvanceMessage(r Recipient, stepPrompt string, stepNum, totalSteps int) string {
+	base := buildBase(r)
 
 	stepSection := render(prompts.StepAdvanceSection, map[string]any{
 		"PrevStep":    stepNum - 1,
 		"TotalSteps":  totalSteps,
 		"CurrentStep": stepNum,
 		"StepPrompt":  stepPrompt,
-		"ID":          w.ID,
+		"ID":          r.ID,
 	})
 
 	return base + "\n\n" + stepSection
 }
 
-// BuildReopenMessage appends a reopen nudge to the opening
-// when a closed work item is reopened by the user. updates, when non-nil, are
-// the work's undelivered changes, which this message delivers.
-func BuildReopenMessage(w Work, updates *PendingUpdates) string {
-	base := buildOpening(w)
+// BuildReopenMessage appends a reopen nudge and the current step to the opening
+// when a closed work item is reopened. instructions are the role's, nil when
+// they could not be read, and steps are the role's as they are now, empty when
+// it has none or they could not be read.
+//
+// The step is worth telling although the work once finished it: closing and
+// reopening both leave CurrentStep alone, so the work is on the step it closed
+// on, and the next step_done is judged from there. That closes the work again,
+// or, if the role has gained steps since, moves it on to the first new one.
+func BuildReopenMessage(c OpeningContent, instructions *string, steps []string) string {
+	base := buildOpening(c, instructions, true)
 
-	nudge := render(byType(w, prompts.StoryReopenNudge, prompts.TaskReopenNudge, prompts.JobReopenNudge), nil)
+	nudge := render(byType(c.Work, prompts.StoryReopenNudge, prompts.TaskReopenNudge, prompts.JobReopenNudge), nil)
 
-	return withUpdates(base+"\n\n"+nudge, w, updates)
+	msg := withCurrentStep(base+"\n\n"+nudge, prompts.ReopenStepNote, c.Work, steps)
+	if instructions == nil && len(steps) == 0 {
+		msg += "\n\n" + render(prompts.UnreadStepsNote, map[string]int{"ReachedStep": c.CurrentStep + 1})
+	}
+	return withOpeningUpdates(msg, c)
 }
 
 // BuildPockodeLeadSkill is the body of the built-in pockode-lead skill; why it

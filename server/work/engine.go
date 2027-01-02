@@ -35,10 +35,11 @@ func (s staticResolver) ResolveSender(string) (MessageSender, func(), error) {
 	return s.sender, func() {}, nil
 }
 
-// StepProvider provides step information for agent roles.
+// RoleProvider reads what the engine's messages quote of an agent role.
 // The work package uses this interface to avoid importing agentrole.
-type StepProvider interface {
+type RoleProvider interface {
 	GetSteps(agentRoleID string) ([]string, error)
+	GetInstructions(agentRoleID string) (string, error)
 }
 
 // SessionTerminator ends the agent process behind a work's session. Satisfied by
@@ -98,7 +99,7 @@ const DefaultMaxNudges = 3
 type Engine struct {
 	store        Store
 	resolver     atomic.Pointer[SenderResolver]
-	stepProvider atomic.Pointer[StepProvider]
+	roleProvider atomic.Pointer[RoleProvider]
 	terminator   atomic.Pointer[SessionTerminator]
 	turns        atomic.Pointer[TurnSource]
 	endings      atomic.Pointer[EndingSource]
@@ -195,9 +196,9 @@ func (e *Engine) SetSender(sender MessageSender) {
 	e.SetSenderResolver(staticResolver{sender: sender})
 }
 
-// SetStepProvider sets the provider for agent role step information.
-func (e *Engine) SetStepProvider(sp StepProvider) {
-	e.stepProvider.Store(&sp)
+// SetRoleProvider sets where the engine reads agent roles.
+func (e *Engine) SetRoleProvider(rp RoleProvider) {
+	e.roleProvider.Store(&rp)
 }
 
 // SetSessionTerminator installs what ends the processes of work that has left
@@ -241,8 +242,8 @@ func (e *Engine) getResolver() SenderResolver {
 	return nil
 }
 
-func (e *Engine) getStepProvider() StepProvider {
-	if p := e.stepProvider.Load(); p != nil {
+func (e *Engine) getRoleProvider() RoleProvider {
+	if p := e.roleProvider.Load(); p != nil {
 		return *p
 	}
 	return nil
@@ -417,20 +418,43 @@ func (e *Engine) resolveSender(worktree string) (sender MessageSender, release f
 	return sender, release, true
 }
 
-// stepCount is the number of steps the work's role defines, or 0 when that is
+// roleSteps reads the steps the work's role defines, or none when they are
 // unknown. Unknown and stepless are deliberately the same answer: both mean
 // "no step context to report", and a missing provider must not block a message.
-func (e *Engine) stepCount(w Work) int {
-	sp := e.getStepProvider()
-	if sp == nil {
-		return 0
+func (e *Engine) roleSteps(w Work) []string {
+	rp := e.getRoleProvider()
+	if rp == nil {
+		return nil
 	}
-	steps, err := sp.GetSteps(w.AgentRoleID)
+	steps, err := rp.GetSteps(w.AgentRoleID)
 	if err != nil {
-		slog.Warn("failed to get steps for message meta", "agentRoleId", w.AgentRoleID, "error", err)
-		return 0
+		slog.Warn("failed to get a role's steps for a message", "workId", w.ID, "agentRoleId", w.AgentRoleID, "error", err)
+		return nil
 	}
-	return len(steps)
+	return steps
+}
+
+// stepCount is how many steps roleSteps finds.
+func (e *Engine) stepCount(w Work) int {
+	return len(e.roleSteps(w))
+}
+
+// roleInstructions reads the instructions of w's role for an opening message,
+// or nil when they cannot be read. A nil does not hold the message back: the
+// work is active already, and a message that sends the agent to read them
+// itself is worth more than none.
+func (e *Engine) roleInstructions(w Work) *string {
+	rp := e.getRoleProvider()
+	if rp == nil {
+		return nil
+	}
+	instructions, err := rp.GetInstructions(w.AgentRoleID)
+	if err != nil {
+		slog.Warn("could not read a role's instructions for a message; its agent is told to read them itself",
+			"workId", w.ID, "agentRoleId", w.AgentRoleID, "error", err)
+		return nil
+	}
+	return &instructions
 }
 
 // --- Input 1: a turn ended ---
@@ -637,14 +661,15 @@ func (e *Engine) sendChildQuestionReminder(w Work, pending []childQuestion, nudg
 func (e *Engine) sendAutoContinuation(w Work, nudge int) {
 	var msg string
 	totalSteps := 0
-	if sp := e.getStepProvider(); sp != nil {
-		if steps, err := sp.GetSteps(w.AgentRoleID); err == nil && len(steps) > 0 {
-			msg = BuildAutoContinuationMessageWithSteps(w, steps, w.CurrentStep)
+	to := recipientOf(e.store, w)
+	if rp := e.getRoleProvider(); rp != nil {
+		if steps, err := rp.GetSteps(w.AgentRoleID); err == nil && len(steps) > 0 {
+			msg = BuildAutoContinuationMessageWithSteps(to, steps, w.CurrentStep)
 			totalSteps = len(steps)
 		}
 	}
 	if msg == "" {
-		msg = BuildAutoContinuationMessage(w)
+		msg = BuildAutoContinuationMessage(to)
 	}
 	e.sendNudge(w, msg, totalSteps, nudge, "empty turn")
 }
@@ -1861,7 +1886,7 @@ func (e *Engine) deliverUpdates(w Work, intoOpenTurn bool) bool {
 	if u.Title != nil {
 		w.Title = *u.Title
 	}
-	msg := BuildWorkUpdatedMessage(w, u)
+	msg := BuildWorkUpdatedMessage(recipientOf(e.store, w), u)
 	meta := NewMessageMeta(w, w.CurrentStep+1, e.stepCount(w))
 	if err := sender.SendSystemMessage(e.ctx, w.SessionID, msg, MessageSubtypeWorkUpdated, meta); err != nil {
 		if e.ctx.Err() == nil {
@@ -1900,31 +1925,31 @@ func (e *Engine) NotifyPendingUpdates(workID string, delivered, more bool) {
 // event, because only the caller knows the advance is the one it just made.
 // Safe to call when the work has closed: sendStepAdvance bounds-checks the step.
 func (e *Engine) NotifyStepDone(w Work) {
-	sp := e.getStepProvider()
+	rp := e.getRoleProvider()
 	// Only prompt the next step while the work is still being driven: a
 	// concurrent transition may have landed between the caller's StepDone and
 	// its re-read.
-	if e.getResolver() == nil || sp == nil || w.SessionID == "" || w.Status != StatusActive {
+	if e.getResolver() == nil || rp == nil || w.SessionID == "" || w.Status != StatusActive {
 		return
 	}
-	e.goFollowUp(func() { e.sendStepAdvance(w, sp) })
+	e.goFollowUp(func() { e.sendStepAdvance(w, rp) })
 }
 
 // NotifyReopen sends the reopen message after an in-process work_reopen,
-// carrying the work's changes the caller claimed for it.
-func (e *Engine) NotifyReopen(w Work, updates *PendingUpdates) {
+// built from the opening the caller took for it.
+func (e *Engine) NotifyReopen(w Work, opening *Opening) {
 	if e.getResolver() == nil || w.SessionID == "" || !e.enter() {
-		settleForMessage(context.WithoutCancel(e.ctx), e.store, updates, false)
+		opening.Settle(context.WithoutCancel(e.ctx), false)
 		return
 	}
 	go func() {
 		defer e.leave()
-		e.sendReopen(w, updates)
+		e.sendReopen(w, opening)
 	}()
 }
 
-func (e *Engine) sendStepAdvance(w Work, sp StepProvider) {
-	steps, err := sp.GetSteps(w.AgentRoleID)
+func (e *Engine) sendStepAdvance(w Work, rp RoleProvider) {
+	steps, err := rp.GetSteps(w.AgentRoleID)
 	if err != nil {
 		if e.ctx.Err() == nil {
 			slog.Warn("failed to get steps for step advance", "agentRoleId", w.AgentRoleID, "error", err)
@@ -1943,7 +1968,7 @@ func (e *Engine) sendStepAdvance(w Work, sp StepProvider) {
 	}
 	defer release()
 
-	msg := BuildStepAdvanceMessage(w, steps[w.CurrentStep], w.CurrentStep+1, len(steps))
+	msg := BuildStepAdvanceMessage(recipientOf(e.store, w), steps[w.CurrentStep], w.CurrentStep+1, len(steps))
 	meta := NewMessageMeta(w, w.CurrentStep+1, len(steps))
 	if err := sender.SendSystemMessage(e.ctx, w.SessionID, msg, MessageSubtypeStepAdvance, meta); err != nil {
 		if e.ctx.Err() != nil {
@@ -1955,19 +1980,28 @@ func (e *Engine) sendStepAdvance(w Work, sp StepProvider) {
 	slog.Info("step advance message sent", "workId", w.ID, "sessionId", w.SessionID, "step", w.CurrentStep+1, "totalSteps", len(steps))
 }
 
-func (e *Engine) sendReopen(w Work, updates *PendingUpdates) {
+func (e *Engine) sendReopen(w Work, opening *Opening) {
 	sender, release, ok := e.resolveSender(w.Worktree)
 	settleCtx := context.WithoutCancel(e.ctx)
 	if !ok {
-		settleForMessage(settleCtx, e.store, updates, false)
+		opening.Settle(settleCtx, false)
 		return
 	}
 	defer release()
 
-	msg := BuildReopenMessage(w, updates)
-	meta := NewMessageMeta(w, w.CurrentStep+1, e.stepCount(w))
-	err := sender.SendSystemMessage(e.ctx, w.SessionID, msg, MessageSubtypeReopen, meta)
-	e.chaseUpdates(w.ID, err == nil, settleForMessage(settleCtx, e.store, updates, err == nil))
+	content, err := opening.Read(settleCtx)
+	if err != nil {
+		slog.Warn("failed to read a reopened work for its message", "workId", w.ID, "error", err)
+		opening.Settle(settleCtx, false)
+		return
+	}
+	w = content.Work
+	// One read for the message and its metadata, so they name the same step.
+	steps := e.roleSteps(w)
+	msg := BuildReopenMessage(content, e.roleInstructions(w), steps)
+	meta := NewMessageMeta(w, w.CurrentStep+1, len(steps))
+	err = sender.SendSystemMessage(e.ctx, w.SessionID, msg, MessageSubtypeReopen, meta)
+	e.chaseUpdates(w.ID, err == nil, opening.Settle(settleCtx, err == nil))
 	if err != nil {
 		if e.ctx.Err() != nil {
 			return

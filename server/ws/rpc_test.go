@@ -188,7 +188,7 @@ func newTestEnvWithAgent(t *testing.T, mock *mockAgent, ag agent.Agent, workDir 
 	workStore.AddOnChangeListener(worktreeManager)
 	t.Cleanup(workEngine.Stop)
 	workStarter := worktree.NewWorkStarter(worktreeManager, agentRoleStore, settingsStore)
-	workOps := work.NewOperations(workStore, workStarter, workEngine, agentrole.Steps{Store: agentRoleStore})
+	workOps := work.NewOperations(workStore, workStarter, workEngine, agentrole.Reader{Store: agentRoleStore})
 	workOps.SetSessionDeleter(worktreeManager)
 	scheduleStore, err := schedule.NewFileStore(dataDir, agentRoleStore)
 	if err != nil {

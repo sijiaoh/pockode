@@ -17,6 +17,7 @@ type sentMessage struct {
 	sessionID string
 	subtype   agent.MessageSubtype
 	content   string
+	meta      *agent.MessageMeta
 }
 
 type recordingSender struct {
@@ -24,10 +25,10 @@ type recordingSender struct {
 	sent []sentMessage
 }
 
-func (r *recordingSender) SendSystemMessage(_ context.Context, sessionID, content string, subtype agent.MessageSubtype, _ *agent.MessageMeta) error {
+func (r *recordingSender) SendSystemMessage(_ context.Context, sessionID, content string, subtype agent.MessageSubtype, meta *agent.MessageMeta) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.sent = append(r.sent, sentMessage{sessionID: sessionID, subtype: subtype, content: content})
+	r.sent = append(r.sent, sentMessage{sessionID: sessionID, subtype: subtype, content: content, meta: meta})
 	return nil
 }
 
@@ -162,7 +163,8 @@ func (s *stubTurns) answer(sessionID string) {
 
 type fixedSteps []string
 
-func (f fixedSteps) GetSteps(string) ([]string, error) { return f, nil }
+func (f fixedSteps) GetSteps(string) ([]string, error)      { return f, nil }
+func (f fixedSteps) GetInstructions(string) (string, error) { return testInstructions, nil }
 
 // engineFixture is a store, an engine wired to it, and the two things the engine
 // talks to.
@@ -1186,7 +1188,7 @@ func TestEngine_LeavesTheSessionOfAWorkStillBeingDriven(t *testing.T) {
 
 func TestEngine_StepAdvanceAndReopenMessages(t *testing.T) {
 	f := newEngineFixture(t)
-	f.engine.SetStepProvider(fixedSteps{"first", "second"})
+	f.engine.SetRoleProvider(fixedSteps{"first", "second"})
 	ops := NewOperations(f.store, nil, f.engine, fixedSteps{"first", "second"})
 	story := f.startedStory(t, "sess-1")
 
@@ -1214,11 +1216,66 @@ func TestEngine_StepAdvanceAndReopenMessages(t *testing.T) {
 	}
 }
 
+// What a reopened work is told of its step, in the message and in its metadata,
+// is what the next step_done then does, whatever became of the role's steps
+// while the work was closed.
+func TestEngine_AReopenedWorkIsToldWhatStepDoneWillDo(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		now      fixedSteps
+		want     string
+		wantStep *agent.StepInfo
+		advances bool
+	}{
+		{"steps unchanged", fixedSteps{"first", "second"}, "Step 2 of 2\n\nsecond", &agent.StepInfo{Current: 2, Total: 2}, false},
+		{"a step added", fixedSteps{"first", "second", "third"}, "Step 2 of 3\n\nsecond", &agent.StepInfo{Current: 2, Total: 3}, true},
+		{"a step removed", fixedSteps{"first"}, "had reached step 2, and your agent role now defines only 1 step.", nil, false},
+		{"all steps removed", nil, "This story has been reopened", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newEngineFixture(t)
+			story := f.startedStory(t, "sess-1")
+			before := NewOperations(f.store, nil, nil, fixedSteps{"first", "second"})
+			for range 2 {
+				if _, _, err := before.StepDone(ctx, story.ID); err != nil {
+					t.Fatalf("StepDone: %v", err)
+				}
+			}
+
+			f.engine.SetRoleProvider(tc.now)
+			ops := NewOperations(f.store, nil, f.engine, tc.now)
+			if err := ops.ReopenWork(ctx, story.ID); err != nil {
+				t.Fatalf("ReopenWork: %v", err)
+			}
+			waitFor(t, func() bool { return f.sender.count() > 0 })
+			f.drain()
+
+			sent := f.sender.sent[0]
+			assertContains(t, sent.content, tc.want, "step")
+			if len(tc.now) == 0 && strings.Contains(sent.content, "## Current Step") {
+				t.Errorf("a work without steps is told of one:\n%s", sent.content)
+			}
+			if got := sent.meta.Step; (got == nil) != (tc.wantStep == nil) || (got != nil && *got != *tc.wantStep) {
+				t.Errorf("meta step = %+v, want %+v", got, tc.wantStep)
+			}
+
+			advanced, _, err := ops.StepDone(ctx, story.ID)
+			if err != nil {
+				t.Fatalf("StepDone after the reopen: %v", err)
+			}
+			if advanced != tc.advances {
+				t.Errorf("step_done advanced = %v, want %v", advanced, tc.advances)
+			}
+		})
+	}
+}
+
 // A step advance is progress, so the nudges collected before it are no longer
 // evidence that the agent is stuck.
 func TestEngine_AStepAdvanceStartsTheNudgeAllowanceOver(t *testing.T) {
 	f := newEngineFixture(t)
-	f.engine.SetStepProvider(fixedSteps{"first", "second"})
+	f.engine.SetRoleProvider(fixedSteps{"first", "second"})
 	ops := NewOperations(f.store, nil, f.engine, fixedSteps{"first", "second"})
 	story := f.startedStory(t, "sess-1")
 

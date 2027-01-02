@@ -6,15 +6,55 @@
 pockode_mcp_prefix: |
   All work_*, story_*, task_* and agent_role_* tools in this session belong to Pockode's project management system. Use them exactly as described below.
 
-# Agent role reference template
+# The role, in a message sent while the work runs. The opening message gave the
+# agent its instructions (role_instructions), so this one only says how to get
+# them back: it can land in a conversation that has lost them. Nor does the
+# agent have them when the work was given another role while it ran, which
+# nothing else tells it; the ID here is then one it has not seen.
 # Placeholders: {{.AgentRoleID}}
 role_reference: |
-  Your agent role ID is {{.AgentRoleID}}. Use agent_role_get with this ID to retrieve your role instructions.
+  Your agent role ID is {{.AgentRoleID}}. If you have been given the instructions of this role, keep following them; if you have been told it has none, there is nothing to read. Only if you have been told neither, or that is no longer in your context, read them with agent_role_get and this ID.
 
-# Work context template
+# The role, in a message that sets a work going: kickoff, restart, reopen. The
+# instructions are quoted whole. Instructions is absent when there are none;
+# Unreadable says they could not be read, which is not the same.
+# Placeholders: {{.AgentRoleID}}, {{.Unreadable}}, {{.Instructions}} (Tag, Text)
+role_instructions: |
+  Your agent role ID is {{.AgentRoleID}}.
+  {{- if .Unreadable}} Pockode could not read its instructions while preparing this message. Before you start, read them with agent_role_get and this ID; if that fails too, tell the user and ask how to proceed with question_post.
+  {{- else if .Instructions}} These are its instructions, in full and as they are now; they replace any you were given before. They are everything between `<{{.Instructions.Tag}}>` and `</{{.Instructions.Tag}}>`.
+
+  <{{.Instructions.Tag}}>
+
+  {{.Instructions.Text}}
+
+  </{{.Instructions.Tag}}>
+  {{- else}} It has no instructions at present, whatever you were given before: go by the description of the work and the rest of this message.
+  {{- end}}
+
+# The work, in a message sent while it runs; see role_reference.
 # Placeholders: {{.Title}}, {{.ID}}
 work_context: |
-  You are working on: "{{.Title}}" (Work ID: {{.ID}}). Use work_get with this ID to read the full details before starting.
+  You are working on: "{{.Title}}" (Work ID: {{.ID}}). You have already been given its description, or told that it has none. Only if that is no longer in your context, read it with work_get and this ID.
+
+# The work, in a message that sets it going; see role_instructions. A title or
+# description changed while the work was not running is pointed out here, and
+# is then not repeated in work_updates_section.
+# Placeholders: {{.Title}}, {{.ID}}, {{.TitleChanged}}, {{.DescriptionChanged}},
+# {{.Description}} (Tag, Text; absent when the work has none)
+work_description: |
+  You are working on: "{{.Title}}" (Work ID: {{.ID}}).
+  {{- if .TitleChanged}} This title is new: it was changed since you were last told about this work.{{end}}
+  {{- if .Description}} This is its description, in full and as it is now{{if .DescriptionChanged}}; it was changed since you were last told about this work, so take the new text into account{{end}}. It is everything between `<{{.Description.Tag}}>` and `</{{.Description.Tag}}>`.
+
+  <{{.Description.Tag}}>
+
+  {{.Description.Text}}
+
+  </{{.Description.Tag}}>
+  {{- else if .DescriptionChanged}} It no longer has a description: it was removed since you were last told about this work.
+  {{- else}} It has no description: the title is all that was written.
+  {{- end}}
 
 # Story coordinator behavior rules.
 # Coordination only: how a story is *driven* is in lifecycle_rules, which every
@@ -29,9 +69,10 @@ story_behavior_rules: |
 
 # Task rules: which story a task belongs to and how it reports back. Every task
 # belongs to a story, so this is the whole of what differs from a story's rules.
-# Placeholders: {{.StoryID}}
+# StoryTitle is empty when the story could not be read.
+# Placeholders: {{.StoryID}}, {{.StoryTitle}}
 task_rules: |
-  This task belongs to a story (ID: {{.StoryID}}). When you have results or status for your story, report them by calling work_comment_add with work_id {{.StoryID}} (the story). That comment is how the story learns what you did — the story agent does not read this chat.
+  This task belongs to {{if .StoryTitle}}the story "{{.StoryTitle}}" (ID: {{.StoryID}}){{else}}a story whose title could not be read (ID: {{.StoryID}}){{end}}. When you have results or status for your story, report them by calling work_comment_add with work_id {{.StoryID}} (the story). That comment is how the story learns what you did — the story agent does not read this chat.
 
 # Sent to a task only when it is started, restarted or reopened: the moments it
 # may have missed what was written on its story. In between, whoever wants the
@@ -157,8 +198,10 @@ job_reopen_nudge: |
 
 # What changed in this work since its agent was last told: sent on its own as
 # work_updated — at once, into a running turn if there is one — and appended
-# to a kickoff, restart or reopen that carries the changes instead. Everything is quoted as it is now, not as
-# it was at each edit, and anything too long is cut short with a pointer to
+# to a kickoff, restart or reopen that carries the changes instead, which
+# leaves the title and description out because it quotes them itself
+# (work_description). Everything is quoted as it is now, not as it was at each
+# edit, and anything too long is cut short with a pointer to
 # where the rest is: work_get for the title and description, work_comment_list
 # for the comments. A story is told its wait is untouched, as
 # child_question_settled tells it: a notice that lands on a story waiting for
@@ -421,7 +464,8 @@ step_advance_section: |
   - Call step_done with ID {{.ID}} to proceed to the next step.
   {{- end}}
 
-# Current step section (shown at kickoff with steps)
+# Current step section (kickoff, restart, reopen and auto-continuation, when
+# the role defines steps)
 # Placeholders: {{.CurrentStep}}, {{.TotalSteps}}, {{.StepPrompt}}, {{.ID}}
 current_step_section: |
   ## Current Step
@@ -435,6 +479,33 @@ current_step_section: |
   {{- else}}
   - Call step_done with ID {{.ID}} to proceed to the next step.
   {{- end}}
+
+# Leads from the restart nudge into current_step_section.
+restart_step_note: |
+  Your agent role defines steps, and this work is still on the one below, given as the role defines it now. Some or all of it may have been done before the stop: do what is left of it, not the whole step again.
+
+# Leads from the reopen nudge into current_step_section. A reopen does not go
+# back to the first step (BuildReopenMessage says why), so whatever the work now
+# needs has to be done on this one, and the agent is told so: otherwise it would
+# wait for a step that never comes, or skip work that an earlier step covers.
+reopen_step_note: |
+  Your agent role defines steps, and this work resumes on the one it was closed on, given below as the role defines it now. It does not go back to earlier steps: if what is needed now belongs to one of them, do that as part of this step, then see that this step's own instructions hold for the result.
+
+# In place of current_step_section in a kickoff, restart or reopen, when the
+# role has been left with fewer steps than the work had reached. step_done then
+# closes the work. A kickoff can need it because a work whose session is gone is
+# restarted with one, on the step it had reached.
+# Placeholders: {{.ReachedStep}}, {{.TotalSteps}}, {{.ID}}
+past_last_step_section: |
+  ## Current Step
+  None: this work had reached step {{.ReachedStep}}, and your agent role now defines only {{.TotalSteps}} step{{if ne .TotalSteps 1}}s{{end}}. Do what this work still needs, then call step_done with ID {{.ID}} to close the work item.
+
+# In place of current_step_section in a reopen whose role could not be read. The
+# message sends the agent to read the role itself (role_instructions), which
+# lists the steps but not which of them this work is on.
+# Placeholders: {{.ReachedStep}}
+unread_steps_note: |
+  If the role you read defines steps, this work resumes on step {{.ReachedStep}}, the one it was closed on. It does not go back to earlier steps: if what is needed now belongs to one of them, do that as part of this step.
 
 # pockode-lead: the body of the built-in pockode-lead skill (the pockodeskill
 # package). The user has settled what to build with the agent in this chat and

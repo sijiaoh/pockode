@@ -166,12 +166,16 @@ stops end a process exactly as a user's Stop does
 `WorkStarter` implements `WorkStartHandler` and performs the session initialization sequence for work items that have already been claimed (`status=active`, `sessionID` set).
 
 **Fresh start sequence:**
-1. Validate `agent_role_id` exists.
-2. Acquire the work's worktree (`w.Worktree`; empty = main), so the session, its
+1. Acquire the work's worktree (`w.Worktree`; empty = main), so the session, its
    process, and cwd live in the worktree the work is bound to.
-3. Check if a session with the `sessionID` already exists. If not (fresh start):
-4. Create a new chat session on the role's engine, set its title (best-effort).
-5. Send `BuildKickoffMessage`. On failure, the session is cleaned up (deleted).
+2. Check if a session with the `sessionID` already exists.
+3. Read the work (`Opening.Read`) and its role. A work without an
+   `agent_role_id`, or whose role cannot be read, fails the start. This comes
+   after the steps that can take time, so the message quotes both as they are
+   when it is built ([work-system.md](../code/work-system.md#input-9-a-notified-change)).
+4. If there is no session (fresh start), create one on the role's engine and set
+   its title (best-effort).
+5. Send `BuildKickoffMessageWithSteps`. On failure, the session is cleaned up (deleted).
 
 **Restart sequence** (session already exists, e.g. stopped work restarted):
 1–3 same as above, but the existing session is detected, so:
@@ -234,15 +238,16 @@ an existing one.
 
 ## Prompt Builders
 
-The prompt builders generate messages for different lifecycle events. All share a common base structure:
+The prompt builders generate messages for different lifecycle events. All but the
+`watched_story_*` ones share a common base structure:
 
 **Base (`buildBase`):**
-- Agent role reference (instructs agent to fetch its role via `agent_role_get`)
-- Work context (title, ID, instruction to read full details via `work_get`)
+- Agent role reference (its ID, and `agent_role_get` for an agent that does not have its instructions)
+- Work context (title, ID, and `work_get` for an agent that no longer has the description)
 - What differs by work type — derived from `schedule_id` and `story_id`, so the
   three cases below are the only ones there are (any other panics):
   - **Story:** Coordinator rules — break the story into tasks, start them, do not implement anything yourself, do not call `step_done` on a task; a task reports as a comment on the story, and the message that it closed carries what it wrote.
-  - **Task:** Which story it belongs to, and that results are reported there with `work_comment_add`, because the story agent does not read this chat.
+  - **Task:** Which story it belongs to, by title and ID, and that results are reported there with `work_comment_add`, because the story agent does not read this chat.
   - **Job:** One run of a scheduled prompt — do the work yourself; there is no story above and no tasks below, so create none and report to none; say in this chat what you did and found, because whoever checks on the run reads it ([work-system.md](../code/work-system.md#jobs)).
 - The lifecycle rules (`lifecycle_rules`), identical for every work Pockode
   drives: what the four statuses mean, that `question_post` is how the agent
@@ -260,16 +265,19 @@ The prompt builders generate messages for different lifecycle events. All share 
   [work-system.md](../code/work-system.md#prompt-format).
 
 **Opening (`buildOpening`):** the base of the kickoff, restart and reopen
-messages. For a task it adds the instruction to read its story's comments
-(`task_story_comments`); for a story or a job it is the base alone.
-
-### BuildKickoffMessage
-
-Returns the opening. Used when a work item is first started (without steps).
+messages. In place of the role reference and work context it quotes the role's
+instructions and the work's description in full, and for a task it adds the
+instruction to read its story's comments (`task_story_comments`). Why the two
+forms differ, and how the texts are quoted, is in
+[work-system.md](../code/work-system.md#prompt-format). Each of the three
+messages ends with the comments changed with `notify` since the agent was last
+told, if there are any.
 
 ### BuildKickoffMessageWithSteps
 
-Opening + step section if the agent role has steps. Format:
+Used when a work item is first started, or restarted after its session is gone.
+Opening + step section if the agent role has steps; without steps, the opening
+alone. Format with steps:
 ```
 [Opening]
 
@@ -278,8 +286,6 @@ Step 1 of N
 
 <step instructions>
 ```
-
-Used when a work item's agent role has `steps` defined. Falls back to `BuildKickoffMessage` if no steps.
 
 ### BuildStrandedWaitMessage
 
@@ -344,9 +350,19 @@ what it says when there is no comment are in
 
 ### BuildRestartMessage
 
-Opening + a restart nudge appropriate to the work type:
+Opening + a restart nudge appropriate to the work type + the current step, if the
+role has steps ([work-system.md](../code/work-system.md#prompt-format)):
 - **Story:** "Your story was stopped and is now being restarted. While a story is stopped Pockode sends it nothing…" — the story has to re-read `task_list` and `work_comment_list`, and its tasks' unanswered questions with `work_get`, because a stopped story is never told that a task closed or that one asked something.
 - **Task:** "Your task was stopped and is now being restarted. Review what you have done so far…"
+- **Job:** the same, pointed at this chat and the worktree, since a job reports nowhere else.
+
+### BuildReopenMessage
+
+Opening + a reopen nudge appropriate to the work type + the step the work was
+closed on, if the role has steps. The nudge says the work was closed and someone
+wants more from it, and sends the agent to review what was done: a story its
+tasks, their reports and their unanswered questions, a task its previous work, a
+job this chat and the worktree.
 
 ### BuildAutoContinuationMessage
 

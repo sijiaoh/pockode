@@ -24,7 +24,7 @@ import (
 // kickoff side effects belong to integration tests in the worktree package.
 type stubWorkStarter struct{}
 
-func (stubWorkStarter) HandleWorkStart(context.Context, work.Work, *work.PendingUpdates) error {
+func (stubWorkStarter) HandleWorkStart(context.Context, work.Work, *work.Opening) error {
 	return nil
 }
 
@@ -33,7 +33,7 @@ var errStartFailed = errors.New("start handler failed")
 // failingWorkStarter always fails, to exercise the rollback path in a start.
 type failingWorkStarter struct{ err error }
 
-func (f failingWorkStarter) HandleWorkStart(context.Context, work.Work, *work.PendingUpdates) error {
+func (f failingWorkStarter) HandleWorkStart(context.Context, work.Work, *work.Opening) error {
 	return f.err
 }
 
@@ -156,9 +156,9 @@ func (q *stubQuestions) CancelQuestion(_ context.Context, sessionID, requestID s
 // stubNotifier satisfies work.Notifier as a no-op.
 type stubNotifier struct{}
 
-func (stubNotifier) NotifyStepDone(work.Work)                     {}
-func (stubNotifier) NotifyReopen(work.Work, *work.PendingUpdates) {}
-func (stubNotifier) NotifyPendingUpdates(string, bool, bool)      {}
+func (stubNotifier) NotifyStepDone(work.Work)                {}
+func (stubNotifier) NotifyReopen(work.Work, *work.Opening)   {}
+func (stubNotifier) NotifyPendingUpdates(string, bool, bool) {}
 
 // spyNotifier records the works passed to each notification so tests can assert
 // the in-process MCP path requests the follow-up messages.
@@ -168,7 +168,7 @@ type spyNotifier struct {
 }
 
 func (s *spyNotifier) NotifyStepDone(w work.Work) { s.stepDone = append(s.stepDone, w) }
-func (s *spyNotifier) NotifyReopen(w work.Work, _ *work.PendingUpdates) {
+func (s *spyNotifier) NotifyReopen(w work.Work, _ *work.Opening) {
 	s.reopen = append(s.reopen, w)
 }
 func (*spyNotifier) NotifyPendingUpdates(string, bool, bool) {}
@@ -206,7 +206,7 @@ func newStoresWithRole(t *testing.T, role agentrole.AgentRole) (work.Store, agen
 func newExecWithRole(t *testing.T, role agentrole.AgentRole) (*Executor, work.Store, string) {
 	t.Helper()
 	store, arStore, settingsStore, roleID := newStoresWithRole(t, role)
-	return NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Steps{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{}), store, roleID
+	return NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Reader{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{}), store, roleID
 }
 
 func newTestExec(t *testing.T) testExec {
@@ -339,7 +339,7 @@ func TestRoleAssignment_RefusesARoleOfTheWrongWorkType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Steps{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
+	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Reader{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
 	call := func(name string, args map[string]any) error {
 		raw, err := json.Marshal(args)
 		if err != nil {
@@ -1430,7 +1430,7 @@ func TestExecute_UnknownTool(t *testing.T) {
 // not get stuck active with a dangling session.
 func TestStoryStart_RollbackOnHandlerFailure(t *testing.T) {
 	store, arStore, settingsStore, roleID := newStoresWithRole(t, agentrole.AgentRole{Name: "Eng", RolePrompt: "x"})
-	exec := NewExecutor(store, arStore, work.NewOperations(store, failingWorkStarter{err: errStartFailed}, stubNotifier{}, agentrole.Steps{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
+	exec := NewExecutor(store, arStore, work.NewOperations(store, failingWorkStarter{err: errStartFailed}, stubNotifier{}, agentrole.Reader{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
 
 	created := callTool(t, exec, "story_create", map[string]string{
 		"title": "Story", "agent_role_id": roleID,
@@ -1458,7 +1458,7 @@ func TestStepDone_NotifiesNextStep(t *testing.T) {
 		Name: "Eng", RolePrompt: "x", Steps: []string{"Plan", "Build"},
 	})
 	spy := &spyNotifier{}
-	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, spy, agentrole.Steps{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
+	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, spy, agentrole.Reader{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
 
 	storyID := extractID(t, toolText(callTool(t, exec, "story_create", map[string]string{
 		"title": "S", "agent_role_id": roleID,
@@ -1485,7 +1485,7 @@ func TestStepDone_NoNotifyOnClose(t *testing.T) {
 		Name: "Eng", RolePrompt: "x", Steps: []string{"Only"},
 	})
 	spy := &spyNotifier{}
-	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, spy, agentrole.Steps{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
+	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, spy, agentrole.Reader{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
 
 	storyID := extractID(t, toolText(callTool(t, exec, "story_create", map[string]string{
 		"title": "S", "agent_role_id": roleID,
@@ -1505,7 +1505,7 @@ func TestStepDone_NoNotifyOnClose(t *testing.T) {
 func TestWorkReopen_NotifiesReopen(t *testing.T) {
 	store, arStore, settingsStore, roleID := newStoresWithRole(t, agentrole.AgentRole{Name: "Eng", RolePrompt: "x"})
 	spy := &spyNotifier{}
-	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, spy, agentrole.Steps{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
+	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, spy, agentrole.Reader{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
 
 	id := extractID(t, toolText(callTool(t, exec, "story_create", map[string]string{
 		"title": "S", "agent_role_id": roleID,
@@ -1531,7 +1531,7 @@ func TestAgentRoleResetDefaults_UpdatesDefaultRole(t *testing.T) {
 	if err := settingsStore.Update(settings.Settings{DefaultAgentRoleID: "stale-role-id"}); err != nil {
 		t.Fatal(err)
 	}
-	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Steps{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
+	exec := NewExecutor(store, arStore, work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Reader{Store: arStore}), settingsStore, &stubWorktrees{}, &stubSessions{})
 
 	if res := callTool(t, exec, "agent_role_reset_defaults", map[string]string{}); res.IsError {
 		t.Fatalf("unexpected error: %s", toolText(res))
@@ -1679,7 +1679,7 @@ func TestWorkDelete_CascadesToSessionsLikeTheUsersDelete(t *testing.T) {
 	store, arStore, settingsStore, roleID := newStoresWithRole(t, agentrole.AgentRole{
 		Name: "Test Engineer", RolePrompt: "You are a test engineer.",
 	})
-	ops := work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Steps{Store: arStore})
+	ops := work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Reader{Store: arStore})
 	deleter := &countingDeleter{}
 	ops.SetSessionDeleter(deleter)
 	exec := NewExecutor(store, arStore, ops, settingsStore, &stubWorktrees{}, &stubSessions{})
@@ -1709,7 +1709,7 @@ func newExecWithWorktrees(t *testing.T) (*Executor, work.Store, string, *stubWor
 	t.Helper()
 	store, arStore, settingsStore, roleID := newStoresWithRole(t, agentrole.AgentRole{Name: "Eng", RolePrompt: "x"})
 	worktrees := &stubWorktrees{}
-	ops := work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Steps{Store: arStore})
+	ops := work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Reader{Store: arStore})
 	return NewExecutor(store, arStore, ops, settingsStore, worktrees, &stubSessions{}), store, roleID, worktrees
 }
 

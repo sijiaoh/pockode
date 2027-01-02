@@ -50,7 +50,7 @@ type starter struct {
 	fail      error
 }
 
-func (s *starter) HandleWorkStart(_ context.Context, w work.Work, _ *work.PendingUpdates) error {
+func (s *starter) HandleWorkStart(_ context.Context, w work.Work, _ *work.Opening) error {
 	s.startedMu.Lock()
 	defer s.startedMu.Unlock()
 	if s.fail != nil {

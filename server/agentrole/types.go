@@ -87,24 +87,35 @@ type OnChangeListener interface {
 	OnAgentRoleChange(event ChangeEvent)
 }
 
-// Steps adapts a Store to the "how many steps does this role define" question,
-// which is the only thing the work layer ever asks of a role. It satisfies
-// work.StepProvider and work.StepCounter structurally, so the work package does
-// not have to import this one.
-type Steps struct {
+// Reader adapts a Store to what the work layer asks of a role: its steps and
+// its instructions. It satisfies work.RoleProvider and work.StepCounter
+// structurally, so the work package does not have to import this one.
+type Reader struct {
 	Store Store
 }
 
 // GetSteps returns the role's steps. A role that does not exist is an error and
 // not an empty list: a work whose role has been deleted must not quietly become
 // a stepless one, whose very first step_done would close it.
-func (s Steps) GetSteps(agentRoleID string) ([]string, error) {
-	role, found, err := s.Store.Get(agentRoleID)
+func (r Reader) GetSteps(agentRoleID string) ([]string, error) {
+	role, err := r.get(agentRoleID)
+	return role.Steps, err
+}
+
+// GetInstructions returns the role's instructions, which may be empty. A role
+// that does not exist is an error, so that the two can be told apart.
+func (r Reader) GetInstructions(agentRoleID string) (string, error) {
+	role, err := r.get(agentRoleID)
+	return role.RolePrompt, err
+}
+
+func (r Reader) get(agentRoleID string) (AgentRole, error) {
+	role, found, err := r.Store.Get(agentRoleID)
 	if err != nil {
-		return nil, err
+		return AgentRole{}, err
 	}
 	if !found {
-		return nil, fmt.Errorf("%w: %s", ErrNotFound, agentRoleID)
+		return AgentRole{}, fmt.Errorf("%w: %s", ErrNotFound, agentRoleID)
 	}
-	return role.Steps, nil
+	return role, nil
 }

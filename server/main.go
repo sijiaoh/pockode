@@ -425,9 +425,9 @@ Flags:
 		slog.Warn("failed to start agent role store file watcher", "error", err)
 	}
 
-	steps := agentrole.Steps{Store: agentRoleStore}
+	roles := agentrole.Reader{Store: agentRoleStore}
 	workEngine := work.NewEngine(workStore, work.DefaultMaxNudges)
-	workEngine.SetStepProvider(steps)
+	workEngine.SetRoleProvider(roles)
 	// Before anything can create a session: work the last run left active is
 	// dealt with by what it was waiting for, not by what its dead process was
 	// doing.
@@ -513,7 +513,7 @@ Flags:
 	workStarter := worktree.NewWorkStarter(worktreeManager, agentRoleStore, settingsStore)
 	// Single implementation of every work command, shared by the WebSocket
 	// handler (user actions) and the MCP Executor (AI actions).
-	workOps := work.NewOperations(workStore, workStarter, workEngine, steps)
+	workOps := work.NewOperations(workStore, workStarter, workEngine, roles)
 	// Deleting a work deletes the sessions under it, on both entry points.
 	workOps.SetSessionDeleter(worktreeManager)
 	// A completed step withdraws the questions asked during it.

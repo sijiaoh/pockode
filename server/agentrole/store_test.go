@@ -864,8 +864,11 @@ func TestUpdateKeepsStaleEngine(t *testing.T) {
 func TestSteps_MissingRoleIsAnError(t *testing.T) {
 	store := newTestStore(t)
 
-	if _, err := (Steps{Store: store}).GetSteps("no-such-role"); !errors.Is(err, ErrNotFound) {
+	if _, err := (Reader{Store: store}).GetSteps("no-such-role"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	if _, err := (Reader{Store: store}).GetInstructions("no-such-role"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetInstructions err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -880,7 +883,7 @@ func TestSteps_ReturnsTheRolesSteps(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	steps, err := (Steps{Store: store}).GetSteps(role.ID)
+	steps, err := (Reader{Store: store}).GetSteps(role.ID)
 	if err != nil {
 		t.Fatalf("GetSteps: %v", err)
 	}
