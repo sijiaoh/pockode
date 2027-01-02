@@ -77,7 +77,7 @@ engine its sessions run on.
 | ----------- | ---------- | -------------------------------------------- |
 | id          | string     | UUIDv7                                       |
 | name        | string     | Display name (required)                      |
-| role_prompt | string     | System prompt for the agent                  |
+| role_prompt | string     | The agent's instructions, quoted in the message that starts, restarts or reopens a work ([work-system](../code/work-system.md#prompt-format)) |
 | steps       | []string   | Optional ordered list of step instructions   |
 | agent_type  | AgentType  | Agent to run on; empty = the global default  |
 | model       | string     | Agent-specific model id; empty = CLI decides |

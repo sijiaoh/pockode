@@ -475,7 +475,7 @@ func TestEngine_SendsAChangeMadeDuringADeliveryAfterIt(t *testing.T) {
 // startDuring runs during in the middle of a kickoff.
 type startDuring func()
 
-func (s startDuring) HandleWorkStart(context.Context, Work, *PendingUpdates) error {
+func (s startDuring) HandleWorkStart(context.Context, Work, *Opening) error {
 	s()
 	return nil
 }

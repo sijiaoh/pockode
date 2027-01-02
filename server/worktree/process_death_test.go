@@ -241,9 +241,9 @@ func newWorkEnv(t *testing.T) workEnv {
 	agents.Register(session.AgentTypeClaude, claude.New(profiles))
 	agents.Register(session.AgentTypeCodex, codex.New(profiles))
 
-	steps := agentrole.Steps{Store: roles}
+	steps := agentrole.Reader{Store: roles}
 	engine := work.NewEngine(works, work.DefaultMaxNudges)
-	engine.SetStepProvider(steps)
+	engine.SetRoleProvider(steps)
 	manager := NewManager(NewRegistry(initGitRepo(t), dataDir), agents, dataDir, session.LeaseBudgets{})
 	t.Cleanup(func() {
 		engine.Stop()

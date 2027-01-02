@@ -42,9 +42,29 @@ func (s *idleSession) SendInterrupt() error { return nil }
 func (s *idleSession) Close()               { close(s.events) }
 
 type starterEnv struct {
-	starter      *WorkStarter
 	roles        agentrole.Store
 	sessionStore session.Store
+	works        work.Store
+	ops          *work.Operations
+}
+
+// start creates a story for a role and starts it as the server does.
+func (e starterEnv) start(t *testing.T, roleID string) (work.Work, error) {
+	t.Helper()
+	w, err := e.works.Create(context.Background(), work.Work{Title: "do a thing", Body: "the first brief", AgentRoleID: roleID})
+	if err != nil {
+		t.Fatalf("create work: %v", err)
+	}
+	return e.ops.StartWork(context.Background(), w.ID, nil)
+}
+
+func (e starterEnv) sessionCount(t *testing.T) int {
+	t.Helper()
+	sessions, err := e.sessionStore.List()
+	if err != nil {
+		t.Fatalf("list sessions: %v", err)
+	}
+	return len(sessions)
 }
 
 // newStarterEnv wires a WorkStarter onto a real session store in the main
@@ -99,8 +119,15 @@ func newStarterEnv(t *testing.T, defaults settings.Settings, seed ...agentrole.A
 		t.Fatalf("settings Update: %v", err)
 	}
 
+	works, err := work.NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("work.NewFileStore: %v", err)
+	}
+	starter := NewWorkStarter(wm, roleStore, settingsStore)
+
 	return starterEnv{
-		starter:      NewWorkStarter(wm, roleStore, settingsStore),
+		works:        works,
+		ops:          work.NewOperations(works, starter, nil, nil),
 		roles:        roleStore,
 		sessionStore: sessionStore,
 	}
@@ -191,12 +218,12 @@ func TestWorkStarter_SessionEngineComesFromRole(t *testing.T) {
 			env := newStarterEnv(t, tt.defaults)
 			role := newRole(t, env.roles, tt.role)
 
-			w := work.Work{ID: "w1", Title: "do a thing", SessionID: "sess-1", AgentRoleID: role.ID}
-			if err := env.starter.HandleWorkStart(context.Background(), w, nil); err != nil {
-				t.Fatalf("HandleWorkStart: %v", err)
+			w, err := env.start(t, role.ID)
+			if err != nil {
+				t.Fatalf("start: %v", err)
 			}
 
-			got, found, err := env.sessionStore.Get("sess-1")
+			got, found, err := env.sessionStore.Get(w.SessionID)
 			if err != nil || !found {
 				t.Fatalf("Get session: found=%v err=%v", found, err)
 			}
@@ -222,15 +249,14 @@ func TestWorkStarter_RejectsStaleGlobalEngine(t *testing.T) {
 	}
 	env := newStarterEnv(t, defaults, role)
 
-	w := work.Work{ID: "w1", Title: "do a thing", SessionID: "sess-1", AgentRoleID: role.ID}
-	err := env.starter.HandleWorkStart(context.Background(), w, nil)
+	_, err := env.start(t, role.ID)
 	if err == nil {
 		t.Fatal("expected an error for a global model the agent cannot run")
 	}
 	if !strings.Contains(err.Error(), "global defaults") {
 		t.Errorf("error %q does not point at the settings the value lives in", err)
 	}
-	if _, found, _ := env.sessionStore.Get("sess-1"); found {
+	if env.sessionCount(t) != 0 {
 		t.Error("a session was created despite the invalid engine")
 	}
 }
@@ -243,8 +269,8 @@ func TestWorkStarter_RestartKeepsSessionEngine(t *testing.T) {
 	env := newStarterEnv(t, defaults)
 	role := newRole(t, env.roles, agentrole.AgentRole{Name: "engineer", AgentType: session.AgentTypeClaude, Model: "opus", Effort: "high"})
 
-	w := work.Work{ID: "w1", Title: "do a thing", SessionID: "sess-1", AgentRoleID: role.ID}
-	if err := env.starter.HandleWorkStart(context.Background(), w, nil); err != nil {
+	w, err := env.start(t, role.ID)
+	if err != nil {
 		t.Fatalf("first start: %v", err)
 	}
 
@@ -253,11 +279,14 @@ func TestWorkStarter_RestartKeepsSessionEngine(t *testing.T) {
 		t.Fatalf("switch role agent: %v", err)
 	}
 
-	if err := env.starter.HandleWorkStart(context.Background(), w, nil); err != nil {
+	if err := env.ops.StopWork(context.Background(), w.ID); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if _, err := env.ops.StartWork(context.Background(), w.ID, nil); err != nil {
 		t.Fatalf("restart: %v", err)
 	}
 
-	got, _, err := env.sessionStore.Get("sess-1")
+	got, _, err := env.sessionStore.Get(w.SessionID)
 	if err != nil {
 		t.Fatalf("Get session: %v", err)
 	}
@@ -279,15 +308,68 @@ func TestWorkStarter_RejectsEngineTheAgentCannotRun(t *testing.T) {
 	defaults := settings.Settings{DefaultAgentType: session.AgentTypeClaude, DefaultMode: session.ModeDefault}
 	env := newStarterEnv(t, defaults, stale)
 
-	w := work.Work{ID: "w1", Title: "do a thing", SessionID: "sess-1", AgentRoleID: stale.ID}
-	err := env.starter.HandleWorkStart(context.Background(), w, nil)
+	_, err := env.start(t, stale.ID)
 	if err == nil {
 		t.Fatal("expected an error for a model the agent cannot run")
 	}
 	if !strings.Contains(err.Error(), stale.Name) || !strings.Contains(err.Error(), stale.ID) {
 		t.Errorf("error %q does not name the role to fix", err)
 	}
-	if _, found, _ := env.sessionStore.Get("sess-1"); found {
+	if env.sessionCount(t) != 0 {
 		t.Error("a session was created despite the invalid engine")
+	}
+}
+
+// A role, its steps and a description edited while the work was stopped are what its
+// restart carries.
+func TestWorkStarter_RestartCarriesTheCurrentRoleAndDescription(t *testing.T) {
+	ctx := context.Background()
+	env := newStarterEnv(t, settings.Settings{DefaultAgentType: session.AgentTypeClaude, DefaultMode: session.ModeDefault})
+	role := newRole(t, env.roles, agentrole.AgentRole{Name: "engineer", RolePrompt: "the first instructions", Steps: []string{"build it", "check it"}})
+
+	w, err := env.start(t, role.ID)
+	if err != nil {
+		t.Fatalf("first start: %v", err)
+	}
+	if _, err := env.works.StepDone(ctx, w.ID, 2); err != nil {
+		t.Fatalf("step done: %v", err)
+	}
+	if err := env.ops.StopWork(ctx, w.ID); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	instructions, brief := "the second instructions", "the second brief"
+	steps := []string{"build it", "check it twice", "write it up"}
+	if err := env.roles.Update(ctx, role.ID, agentrole.UpdateFields{RolePrompt: &instructions, Steps: &steps}); err != nil {
+		t.Fatalf("edit role: %v", err)
+	}
+	if err := env.works.Update(ctx, w.ID, work.UpdateFields{Body: &brief}, false); err != nil {
+		t.Fatalf("edit work: %v", err)
+	}
+	if _, err := env.ops.StartWork(ctx, w.ID, nil); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+
+	records, err := env.sessionStore.GetHistory(ctx, w.SessionID)
+	if err != nil {
+		t.Fatalf("GetHistory: %v", err)
+	}
+	var messages []string
+	for _, r := range records {
+		if strings.Contains(string(r), "How Pockode drives this work") {
+			messages = append(messages, string(r))
+		}
+	}
+	if len(messages) != 2 {
+		t.Fatalf("recorded %d work messages, want a kickoff and a restart", len(messages))
+	}
+	for i, want := range [][]string{
+		{"the first instructions", "the first brief", "Step 1 of 2", "build it", `"step":{"current":1,"total":2}`},
+		{instructions, brief, "Step 2 of 3", "check it twice", `"step":{"current":2,"total":3}`},
+	} {
+		for _, text := range want {
+			if !strings.Contains(messages[i], text) {
+				t.Errorf("message %d lacks %q:\n%s", i, text, messages[i])
+			}
+		}
 	}
 }

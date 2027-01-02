@@ -236,12 +236,12 @@ type OnCommentChangeListener interface {
 // (create session, set title, send kickoff message).
 // For restarts (reused sessionID), the implementation should detect the
 // existing session and send a restart message instead.
-// updates, when non-nil, are the work's undelivered changes, claimed for this
-// message: the kickoff or restart carries them, and the caller settles the
-// claim by whether the start succeeded.
+// The message is built from opening.Read, called when it is built: w is the
+// work as it was claimed, and may have been edited since. The caller settles
+// opening by whether the start succeeded.
 // Satisfied by worktree integration code in the main server.
 type WorkStartHandler interface {
-	HandleWorkStart(ctx context.Context, w Work, updates *PendingUpdates) error
+	HandleWorkStart(ctx context.Context, w Work, opening *Opening) error
 }
 
 // Normalize brings a work record read from disk up to the current model, and is

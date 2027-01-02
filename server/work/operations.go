@@ -13,11 +13,9 @@ import (
 // Notifier delivers the agent-facing follow-up messages that accompany a work
 // transition. Satisfied by the Engine.
 type Notifier interface {
-	// NotifyReopen sends the reopen message. updates, when non-nil, is a claim
-	// on the work's undelivered changes for that message to carry, and the
-	// notifier settles it (Store.SettlePendingUpdates) whether or not the
-	// message goes.
-	NotifyReopen(w Work, updates *PendingUpdates)
+	// NotifyReopen sends the reopen message, built from opening, and settles
+	// opening whether or not the message goes.
+	NotifyReopen(w Work, opening *Opening)
 	NotifyStepDone(w Work)
 	// NotifyPendingUpdates is told how a claim taken for a kickoff or a
 	// restart was settled, and more is what the settle reported: changes that
@@ -194,23 +192,26 @@ func (o *Operations) start(ctx context.Context, id string, watcher *Watcher) (Wo
 	// client/AI CLI must not cancel session creation midway, which would orphan a
 	// half-created session. The claim and kickoff run to completion regardless.
 	startCtx := context.WithoutCancel(ctx)
-	// The changes are claimed before the work turns active, so that a change
-	// landing while the kickoff is on its way finds them taken (input 9 of the
-	// Engine) and follows the kickoff once it has gone, rather than racing
-	// ahead of it as a notice of its own. Not for a work already active, which
-	// Claim refuses: a claim out on it would read to its turn's end as a notice
-	// on its way, and that end would send neither the notice nor a nudge.
-	var updates *PendingUpdates
-	if current, found, err := o.store.Get(id); err == nil && found && current.Status != StatusActive {
-		updates = claimForMessage(startCtx, o.store, id)
-	}
-	w, restart, err := o.store.Claim(startCtx, id, watcher)
+	// Taken before the work turns active, so that no change can slip ahead of
+	// the kickoff as a notice of its own (Opening).
+	current, found, err := o.store.Get(id)
 	if err != nil {
-		settleForMessage(startCtx, o.store, updates, false)
 		return Work{}, err
 	}
-	err = o.starter.HandleWorkStart(startCtx, w, updates)
-	more := settleForMessage(startCtx, o.store, updates, err == nil)
+	if !found {
+		return Work{}, ErrWorkNotFound
+	}
+	if err := ValidateStartable(current.Status); err != nil {
+		return Work{}, fmt.Errorf("cannot start work %s: %w", id, err)
+	}
+	opening := NewOpening(startCtx, o.store, id)
+	w, restart, err := o.store.Claim(startCtx, id, watcher)
+	if err != nil {
+		opening.Settle(startCtx, false)
+		return Work{}, err
+	}
+	err = o.starter.HandleWorkStart(startCtx, w, opening)
+	more := opening.Settle(startCtx, err == nil)
 	if o.notifier != nil {
 		o.notifier.NotifyPendingUpdates(id, err == nil, more)
 	}
@@ -260,23 +261,30 @@ func (o *Operations) ReopenWork(ctx context.Context, id string) error {
 }
 
 func (o *Operations) reopen(ctx context.Context, id string) error {
-	// Claimed before the reopen, and only for a closed work, for the reasons
-	// start gives.
-	var updates *PendingUpdates
-	if current, found, err := o.store.Get(id); err == nil && found && current.Status == StatusClosed {
-		updates = claimForMessage(ctx, o.store, id)
+	// Taken before the reopen for the reason start gives, and only for a closed
+	// work, the only kind Reopen does not refuse.
+	current, found, err := o.store.Get(id)
+	if err != nil {
+		return err
 	}
+	if !found {
+		return ErrWorkNotFound
+	}
+	if current.Status != StatusClosed {
+		return o.store.Reopen(ctx, id)
+	}
+	opening := NewOpening(ctx, o.store, id)
 	if err := o.store.Reopen(ctx, id); err != nil {
-		settleForMessage(ctx, o.store, updates, false)
+		opening.Settle(ctx, false)
 		return err
 	}
 	if o.notifier != nil {
 		if w, found, err := o.store.Get(id); err == nil && found {
-			o.notifier.NotifyReopen(w, updates)
+			o.notifier.NotifyReopen(w, opening)
 			return nil
 		}
 	}
-	settleForMessage(ctx, o.store, updates, false)
+	opening.Settle(ctx, false)
 	return nil
 }
 

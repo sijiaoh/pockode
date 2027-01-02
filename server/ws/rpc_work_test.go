@@ -411,14 +411,15 @@ func TestHandler_WorkStart(t *testing.T) {
 		t.Error("expected non-empty session_id after start")
 	}
 
-	// Verify kickoff message references agent role ID (not inline prompt)
 	msgs := mock.sentMessages()
 	if len(msgs) == 0 {
 		t.Fatal("expected at least one message sent to agent")
 	}
 	kickoff := msgs[0]
-	if !strings.Contains(kickoff, "agent_role_get") {
-		t.Errorf("expected agent_role_get reference in kickoff message, got %q", kickoff)
+	for _, want := range []string{"You are a test engineer.", `the story "Feature X"`} {
+		if !strings.Contains(kickoff, want) {
+			t.Errorf("kickoff message lacks %q:\n%s", want, kickoff)
+		}
 	}
 }
 

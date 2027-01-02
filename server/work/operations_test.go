@@ -19,10 +19,14 @@ type recordingStarter struct {
 	gotUpdates *PendingUpdates
 }
 
-func (r *recordingStarter) HandleWorkStart(ctx context.Context, _ Work, updates *PendingUpdates) error {
+func (r *recordingStarter) HandleWorkStart(ctx context.Context, _ Work, opening *Opening) error {
 	r.calls++
 	r.gotCtx = ctx
-	r.gotUpdates = updates
+	content, err := opening.Read(ctx)
+	if err != nil {
+		return err
+	}
+	r.gotUpdates = content.Updates
 	return r.err
 }
 
@@ -31,7 +35,7 @@ type recordingNotifier struct {
 	advanced []Work
 }
 
-func (n *recordingNotifier) NotifyReopen(w Work, _ *PendingUpdates) {
+func (n *recordingNotifier) NotifyReopen(w Work, _ *Opening) {
 	n.reopened = append(n.reopened, w)
 }
 func (n *recordingNotifier) NotifyStepDone(w Work)                 { n.advanced = append(n.advanced, w) }

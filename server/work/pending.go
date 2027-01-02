@@ -3,7 +3,7 @@ package work
 import (
 	"context"
 	"errors"
-	"log/slog"
+	"fmt"
 )
 
 // ErrUpdatesInFlight is ClaimPendingUpdates refusing because another delivery
@@ -191,9 +191,54 @@ func (s *FileStore) ClaimPendingUpdates(_ context.Context, id string) (PendingUp
 		return PendingUpdates{}, false, nil
 	}
 
+	return s.claimLocked(idx), true, nil
+}
+
+// ClaimForOpening is ClaimPendingUpdates for a message that is going out
+// whether or not anything is pending (Opening): it claims even when nothing
+// is, so that a change landing while that message is prepared waits for it.
+func (s *FileStore) ClaimForOpening(_ context.Context, id string) (PendingUpdates, error) {
+	s.worksMu.Lock()
+	defer s.worksMu.Unlock()
+
+	if _, busy := s.inflight[id]; busy {
+		return PendingUpdates{}, ErrUpdatesInFlight
+	}
+	idx := s.findIndex(id)
+	if idx < 0 {
+		return PendingUpdates{}, ErrWorkNotFound
+	}
+	return s.claimLocked(idx), nil
+}
+
+// RenewClaim moves a claim that is still out up to now, and returns it with
+// the work read at the same instant: the claim covers exactly the changes that
+// are in the returned work and comments.
+func (s *FileStore) RenewClaim(_ context.Context, claim PendingUpdates) (Work, PendingUpdates, error) {
+	s.worksMu.Lock()
+	defer s.worksMu.Unlock()
+
+	idx := s.findIndex(claim.WorkID)
+	if idx < 0 {
+		return Work{}, PendingUpdates{}, ErrWorkNotFound
+	}
+	if cur, out := s.inflight[claim.WorkID]; !out || cur != claim.claim {
+		return Work{}, PendingUpdates{}, fmt.Errorf("the claim on work %s's updates has already been settled", claim.WorkID)
+	}
+	return s.works[idx], s.claimLocked(idx), nil
+}
+
+// claimLocked puts out a claim on everything pending for the work at idx,
+// replacing one already out. Caller holds worksMu for writing.
+func (s *FileStore) claimLocked(idx int) PendingUpdates {
 	w := s.works[idx]
 	s.claimSeq++
-	u := PendingUpdates{WorkID: id, claim: inflightClaim{upTo: s.revision, seq: s.claimSeq}}
+	u := PendingUpdates{WorkID: w.ID, claim: inflightClaim{upTo: s.revision, seq: s.claimSeq}}
+	s.inflight[w.ID] = u.claim
+	p, ok := s.pending[w.ID]
+	if !ok {
+		return u
+	}
 	if p.Title > 0 {
 		title := w.Title
 		u.Title = &title
@@ -207,8 +252,7 @@ func (s *FileStore) ClaimPendingUpdates(_ context.Context, id string) (PendingUp
 			u.Comments = append(u.Comments, PendingComment{Comment: c, Edited: revs.Added == 0})
 		}
 	}
-	s.inflight[id] = u.claim
-	return u, true, nil
+	return u
 }
 
 // SettlePendingUpdates ends a claim. delivered says whether the notice reached
@@ -294,42 +338,4 @@ func (s *FileStore) RestorePendingUpdates(_ context.Context, delivered PendingUp
 		return err
 	}
 	return nil
-}
-
-// claimForMessage claims a work's undelivered changes for a message that is
-// about to go to its agent anyway — a kickoff, a restart, a reopen — so the
-// changes ride on it instead of following as a notice of their own. nil when
-// there is nothing to carry, including when another delivery already has it:
-// that one will send it. Whatever is returned must be passed to
-// settleForMessage once the message has or has not gone.
-//
-// A failure is logged rather than returned: the message is worth sending
-// without the changes, which stay pending for the next delivery.
-func claimForMessage(ctx context.Context, store Store, workID string) *PendingUpdates {
-	u, ok, err := store.ClaimPendingUpdates(ctx, workID)
-	if err != nil && !errors.Is(err, ErrUpdatesInFlight) {
-		slog.Warn("failed to claim a work's undelivered changes", "workId", workID, "error", err)
-	}
-	if !ok {
-		return nil
-	}
-	return &u
-}
-
-// settleForMessage ends a claim claimForMessage took, and reports whether
-// changes the message did not carry are pending: ones that landed while it
-// was on its way, for the caller to have sent once it went. A nil claim is
-// nothing, and a settle that could not be saved reports none, so a store that
-// keeps failing is not asked again in a loop.
-func settleForMessage(ctx context.Context, store Store, u *PendingUpdates, delivered bool) (more bool) {
-	if u == nil {
-		return false
-	}
-	more, err := store.SettlePendingUpdates(ctx, *u, delivered)
-	if err != nil {
-		slog.Warn("failed to record a delivery of a work's changes; they may be told again",
-			"workId", u.WorkID, "delivered", delivered, "error", err)
-		return false
-	}
-	return more
 }

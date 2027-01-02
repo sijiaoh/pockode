@@ -25,7 +25,7 @@ func newQuestionExec(t *testing.T) (*Executor, *stubSessions, work.Store, string
 		Name: "Engineer", RolePrompt: "engineer",
 	})
 	sessions := &stubSessions{}
-	ops := work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Steps{Store: arStore})
+	ops := work.NewOperations(store, stubWorkStarter{}, stubNotifier{}, agentrole.Reader{Store: arStore})
 	return NewExecutor(store, arStore, ops, settingsStore, &stubWorktrees{}, sessions), sessions, store, roleID
 }
 
